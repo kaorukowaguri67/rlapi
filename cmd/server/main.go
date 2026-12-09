@@ -1174,6 +1174,19 @@ func perfSnapshot(a *App) map[string]interface{} {
  return map[string]interface{}{"beta":true,"dependencies":dependencySnapshot(),"revision":os.Getenv("RENDER_GIT_COMMIT"),"sampled_at":time.Now().UTC(),"uptime_seconds":time.Since(perfStarted).Seconds(),"requests":count,"server_errors":failures,"bytes":bytes,"in_flight":active,"routes":routes,"go_version":runtime.Version(),"logical_cpus":runtime.NumCPU(),"gomaxprocs":runtime.GOMAXPROCS(0),"goroutines":runtime.NumGoroutine(),"heap_bytes":memory.HeapAlloc,"heap_reserved_bytes":memory.HeapSys,"runtime_sys_bytes":memory.Sys,"gc_cycles":memory.NumGC,"gc_pause_total_ms":float64(memory.PauseTotalNs)/1e6,"go_cpu_seconds":cpu,"go_capacity_seconds":capacity,"game_connected":connected,"cache":cache}
 }
 
+// dashboardVisitorMode keeps owner authentication exclusive to diagnostic routes.
+// The public site and read-only stats endpoints remain accessible to visitors.
+func dashboardVisitorMode(path string, debugRequested, authorized bool) (className string, requiresLogin bool) {
+ debugTest := path == "/debug/test"
+ debugEntry := path == "/debug" || debugRequested
+ if !authorized && (debugTest || debugEntry) {
+  return "debug-entry login-required", true
+ }
+ if debugTest { return "debug-test", false }
+ if debugEntry { return "debug-entry debug-authorized", false }
+ return "", false
+}
+
 func main() {
 	app := &App{
 		egs:       rlapi.NewEGS(),
@@ -1229,30 +1242,18 @@ func main() {
 	dashboardHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=UTF-8")
 		w.Header().Set("Cache-Control", "no-store, max-age=0")
-		debugTest := r.URL.Path == "/debug/test"
-		debugEntry := r.URL.Path == "/debug" || r.URL.Query().Get("debug") == "1"
-		authorized := debugAuthorized(r)
+		className, requiresLogin := dashboardVisitorMode(r.URL.Path, r.URL.Query().Get("debug") == "1", debugAuthorized(r))
 		page := versionedHTML
-		var className string
-		switch {
-		case !authorized:
-			className = "debug-entry login-required"
-			if !debugTest && !debugEntry {
-				className += " site-entry"
-			}
+		if requiresLogin {
 			page = strings.Replace(loginHTML, `aria-label="Owner debug login" hidden`, `aria-label="Owner debug login"`, 1)
 			message := "Sign in with your owner credentials."
 			if !debugConfigured() {
 				message = "Owner sign-in is unavailable. Configure DEBUG_USERNAME and DEBUG_PASSWORD."
 			}
 			page = strings.Replace(page, `<p id="perfLoginStatus" role="status"></p>`, `<p id="perfLoginStatus" role="status">`+message+`</p>`, 1)
-		case debugTest:
-			className = "debug-test"
-			if r.URL.Query().Get("safe") == "1" {
-				className += " debug-safe"
-			}
-		case debugEntry:
-			className = "debug-entry debug-authorized"
+		}
+		if className == "debug-test" && r.URL.Query().Get("safe") == "1" {
+			className += " debug-safe"
 		}
 		if className != "" {
 			page = strings.Replace(page, `<html lang="en">`, `<html lang="en" class="`+className+`">`, 1)
@@ -1264,7 +1265,7 @@ func main() {
 	mux.HandleFunc("GET /stats", dashboardHandler)
 	mux.HandleFunc("GET /debug", dashboardHandler)
 	mux.HandleFunc("GET /debug/test", dashboardHandler)
-	mux.HandleFunc("GET /player-profile", ownerDashboardOnly(playerProfileHandler))
+	mux.HandleFunc("GET /player-profile", playerProfileHandler)
 	mux.HandleFunc("GET /twitch-live", twitchLiveHandler)
 
 	mux.Handle("GET /badges/", http.StripPrefix(
@@ -1399,13 +1400,13 @@ func main() {
   if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
  })
- mux.HandleFunc("GET /mmr-history",ownerDashboardOnly(func(w http.ResponseWriter,r *http.Request){
+ mux.HandleFunc("GET /mmr-history",func(w http.ResponseWriter,r *http.Request){
   data,err:=historyBridge(http.MethodGet,nil)
   if err!=nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"History unavailable"});return}
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(data)
- }))
+ })
 
-	mux.HandleFunc("GET /get-skills", ownerDashboardOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /get-skills", func(w http.ResponseWriter, r *http.Request) {
 		phaseStart:=time.Now()
 		snapshot, stale, err := app.sharedStats(r.Context())
 		w.Header().Set("Server-Timing",fmt.Sprintf("stats;dur=%.2f",float64(time.Since(phaseStart))/float64(time.Millisecond)))
@@ -1422,9 +1423,9 @@ func main() {
 		response["StatsFetchedAt"], _ = json.Marshal(snapshot.fetchedAt)
 		response["StatsStale"], _ = json.Marshal(stale)
 		writeJSON(w, http.StatusOK, response)
-	}))
+	})
 
-	mux.HandleFunc("GET /get-rank", ownerDashboardOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /get-rank", func(w http.ResponseWriter, r *http.Request) {
 		snapshot, stale, err := app.sharedStats(r.Context())
 		if err != nil {
 			writeText(w, http.StatusServiceUnavailable, "Rank unavailable: statistics temporarily unavailable")
@@ -1450,7 +1451,7 @@ func main() {
 		message := fmt.Sprintf("1s: %s | 2s: %s", onesText, twosText)
 		if stale { message += " (cached; live update unavailable)" }
 		writeText(w, http.StatusOK, message)
-	}))
+	})
 
 	port := os.Getenv("PORT")
 	if port == "" {
