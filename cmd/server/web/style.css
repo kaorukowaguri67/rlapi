@@ -43,7 +43,7 @@
   --error-bg:#49232e; --error-border:#b96982; --error-text:#ffdee8;
   --ok-bg:#392b39; --ok-border:#b47b95; --ok-text:#fff0f5;
 }
-/* Theme 3: hidden dark theme (Akatsuki clouds + chakra particles) */
+/* Theme 3: hidden dark theme with a uniform background */
 :root[data-theme="naruto"] {
   color-scheme:dark;
   --bg:#030303; --panel:rgba(10,10,10,.58); --panel2:rgba(22,22,22,.62);
@@ -85,40 +85,12 @@ body {
 @media(max-aspect-ratio:1/1) {
   .bg-bw { background-size:auto,cover; background-position:0 0,center bottom; }
 }
-.bg-naruto {
-  background:
-    radial-gradient(ellipse 90% 55% at 50% 118%,rgba(130,8,18,.34),transparent 70%),
-    radial-gradient(ellipse 70% 45% at 8% -8%,rgba(90,6,14,.22),transparent 70%),
-    radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(0,0,0,.65) 100%);
-}
 :root[data-theme="bw"] .bg-bw { opacity:1; }
 :root[data-theme="kaoruko"] .bg-kaoruko { opacity:1; }
-:root[data-theme="naruto"] .bg-naruto { opacity:1; }
 
-/* Akatsuki-style clouds: removed from rendering (display:none) unless the Naruto theme is active. */
-.bg-clouds { position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; display:none; }
-:root[data-theme="naruto"] .bg-clouds { display:block; }
-.cloud {
-  position:absolute; left:0; top:var(--y); width:var(--w); opacity:var(--o);
-  aspect-ratio:240/140;
-  transform:translate3d(-100vw,0,0);
-  animation:cloudDrift var(--d) linear var(--dl) infinite;
-}
-.cloud svg { display:block; width:100%; height:100%; filter:blur(var(--b,0px)); }
-:root.naruto-intro-covered .cloud { animation-play-state:paused; }
-@keyframes cloudDrift {
-  from { transform:translate3d(-100vw,0,0); }
-  to { transform:translate3d(105vw,0,0); }
-}
-@media(max-width:700px) {
-  .cloud { width:calc(var(--w) * 1.6); }
-  .cloud:nth-child(n+6) { display:none; }
-}
-#embers {
-  position:fixed; inset:0; width:100%; height:100%; z-index:0; pointer-events:none;
-  opacity:0; transition:opacity 800ms ease;
-}
-#embers.on { opacity:1; }
+/* Keep the Naruto dashboard and browser overscroll on the same solid color. */
+:root[data-theme="naruto"],
+:root[data-theme="naruto"] body { background:var(--bg); }
 
 body:not(.revealed) main { visibility:hidden; }
 main { position:relative; z-index:1; width:min(1050px,100%); margin:auto; padding:35px 20px 60px; }
@@ -543,7 +515,6 @@ body.kamui-revealing main { visibility:visible; }
   .cake-img,.cake-fallback,.sparkle,.loader-clock { animation:none; }
   .ring-fg { animation:none; stroke-dashoffset:0; }
   .sparkle { opacity:.8; }
-  .cloud { animation:none; transform:translate3d(var(--x,10vw),0,0); }
   .revealed .reveal-item,.revealed .featured.reveal-item,.revealed .featured::before,.shake { animation:none; }
   .card,.reward-box { transition:none; }
   .card:hover,.reward-box:hover { transform:none; }

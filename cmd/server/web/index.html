@@ -275,24 +275,6 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 
 <div class="bg-layer bg-bw" aria-hidden="true"></div>
 <div class="bg-layer bg-kaoruko" aria-hidden="true"></div>
-<div class="bg-layer bg-naruto" aria-hidden="true"></div>
-<div class="bg-clouds" aria-hidden="true">
-  <svg width="0" height="0" style="position:absolute" focusable="false">
-    <defs>
-      <symbol id="akCloud" viewBox="0 0 240 140">
-        <path d="M30 100C10 100 6 70 30 66C28 40 60 30 76 46C86 20 126 18 138 42C158 26 196 36 192 64C220 60 232 96 208 102C214 124 180 130 168 116C152 134 118 134 108 118C90 134 56 128 56 112C44 120 28 114 30 100Z" fill="#7a0a12" stroke="#efe6e6" stroke-width="4" stroke-linejoin="round"/>
-        <path d="M70 82c10-15 30-6 23 9M128 70c13-17 34-3 25 11M164 96c9-10 23-3 17 7" fill="none" stroke="#efe6e6" stroke-width="3.5" stroke-linecap="round"/>
-      </symbol>
-    </defs>
-  </svg>
-  <div class="cloud" style="--w:46vw;--y:4%;--o:.12;--d:150s;--dl:-35s;--b:1px;--x:8vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-  <div class="cloud" style="--w:28vw;--y:26%;--o:.10;--d:115s;--dl:-85s;--b:2px;--x:55vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-  <div class="cloud" style="--w:58vw;--y:44%;--o:.13;--d:180s;--dl:-120s;--b:1.5px;--x:30vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-  <div class="cloud" style="--w:24vw;--y:68%;--o:.15;--d:100s;--dl:-18s;--b:0px;--x:70vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-  <div class="cloud" style="--w:38vw;--y:82%;--o:.11;--d:135s;--dl:-65s;--b:1px;--x:20vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-  <div class="cloud" style="--w:20vw;--y:15%;--o:.14;--d:90s;--dl:-50s;--b:0px;--x:85vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
-</div>
-<canvas id="embers" aria-hidden="true"></canvas>
 
 <main>
 <header>
@@ -326,7 +308,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   </div>
 
   <div class="header-actions">
-    <button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button><button class="secondary-btn perf-open" id="perfOpen" type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button>
+    <button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button>
     <a class="twitch-live" id="twitchLive" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="il3mrr is live on Twitch — watch stream" hidden><span class="twitch-live-dot" aria-hidden="true"></span> LIVE <span aria-hidden="true">&#8599;</span></a>
   </div>
 </header>
@@ -534,7 +516,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <section data-perf-page="tools" id="perfTools" hidden>
 <div class="perf-section-head"><div><h3>Controlled testing</h3><small>Reproduce, isolate and compare performance</small></div></div>
 <div class="perf-tool-grid"><div class="perf-module"><h3>Failure injection</h3><p class="perf-note">Runs the real frontend error-handling path using a one-shot local response. No simulated request reaches the server.</p><select id="perfInjectMode"><option value="http">HTTP 500</option><option value="json">Malformed JSON</option><option value="schema">Missing Skills array</option><option value="timeout">Timeout (1 s test)</option><option value="offline">Network rejection</option></select><div class="perf-actions"><button id="perfInject" type="button">Inject once</button><button id="perfRestore" type="button">Retry real API</button></div><pre id="perfInjectResult"></pre></div><div class="perf-module"><h3>Functional tests</h3><p class="perf-note">Checks graph controls, rank preview, theme dialog and refresh recovery. Changes preview controls only.</p><button id="perfFunctionalRun" type="button">Run functional suite</button><pre id="perfFunctionalResult"></pre></div><div class="perf-module"><h3>Interaction replay</h3><p class="perf-note">Records allowlisted preview controls only. No text, credentials, or external links.</p><div class="perf-actions"><button id="perfRecord" type="button">Record</button><button id="perfReplay" type="button">Replay</button><button id="perfStopReplay" type="button">Stop</button></div><pre id="perfReplayResult"></pre></div><div class="perf-module"><h3>Safe mode</h3><p class="perf-note">Fresh authenticated startup with optional motion disabled. Compare functionality against the regular intro.</p><div class="perf-actions"><button id="perfSafe" type="button">Open safe mode</button><button id="perfNormal" type="button">Normal intro</button></div></div><div class="perf-module"><h3>Rank benchmark</h3><p class="perf-note">Run four standardized rank transitions, excluding SSL.</p><button id="perfBench" type="button">Run rank benchmark</button><pre id="perfBenchResult"></pre></div>
-<div class="perf-module"><h3>Effect isolation</h3><p class="perf-note">Temporarily remove a class of effects during testing.</p><label>Mode <select id="perfIsolation"><option value="">Normal rendering</option><option value="rank">Skip rank effects</option><option value="embers">Pause embers</option><option value="css">Pause CSS effects</option></select></label></div>
+<div class="perf-module"><h3>Effect isolation</h3><p class="perf-note">Temporarily remove a class of effects during testing.</p><label>Mode <select id="perfIsolation"><option value="">Normal rendering</option><option value="rank">Skip rank effects</option><option value="css">Pause CSS effects</option></select></label></div>
 <div class="perf-module"><h3>Regression baseline</h3><p class="perf-note">Store current measurements on this device for comparison against a later build.</p><div class="perf-actions"><button id="perfBaseline" type="button">Save baseline</button><button id="perfClearBase" type="button">Clear baseline</button></div></div>
 <div class="perf-module"><h3>Diagnostic report</h3><p class="perf-note">Export local measurements and sanitized service telemetry.</p><div class="perf-actions"><button id="perfCopy" type="button">Copy report</button><button id="perfDownload" type="button">Download JSON</button><button id="perfReset" type="button">Reset local samples</button></div></div></div>
 </section>

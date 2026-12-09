@@ -587,7 +587,7 @@ const rlPerf=(()=>{
   document.addEventListener("rl:boot-recovered",()=>{if(debugTest)void refresh();});
   function close(){window.rlBoot?.delegateFrames?.(false);setPhase("");sampledPhase="";actionToken++;recording=false;injected="";cleanupPending.clear();if(hud)hud.hidden=true;hudRecent.length=0;hudWasFX=false;stressToken++;benchRun++;benchmarking=false;isolation="";document.documentElement.classList.remove("perf-isolate-css");$("perfIsolation").value="";enabled=false;cancelAnimationFrame(raf);raf=0;clearInterval(timer);last=0;active.clear();if(fetchAbort)fetchAbort.abort();fetchAbort=null;observer?.disconnect();eventObserver?.disconnect();loafObserver?.disconnect();shiftObserver?.disconnect();observer=eventObserver=loafObserver=shiftObserver=null;$("perfDashboard").hidden=true;$("perfOpen").setAttribute("aria-expanded","false");}
   document.addEventListener("visibilitychange",()=>{if(!enabled)return;cancelAnimationFrame(raf);raf=0;last=0;sampledPhase="";window.rlBoot?.resetFrame?.();active.clear();if(document.hidden){if(hud)hud.hidden=true;if(fetchAbort)fetchAbort.abort();}else{raf=requestAnimationFrame(tick);refreshWhenReady();}});
-  $("perfOpen")?.addEventListener("click",()=>enabled?close():checkSession());$("perfClose")?.addEventListener("click",close);$("perfRefresh")?.addEventListener("click",refresh);$("perfReset")?.addEventListener("click",reset);
+  if(debugTest){const trigger=$("perfOpen");if(trigger){trigger.hidden=false;trigger.addEventListener("click",()=>enabled?close():checkSession());}}$("perfClose")?.addEventListener("click",close);$("perfRefresh")?.addEventListener("click",refresh);$("perfReset")?.addEventListener("click",reset);
   $("perfCopy")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report(),null,2));$("perfStatus").textContent="Report copied.";}catch(_){$("perfStatus").textContent="Clipboard unavailable on this browser.";}});
   let authBusy=false;
   function showLogin(message=""){if(debugTest){location.replace("/debug");return;}if(debugEntry){document.documentElement.classList.add("debug-entry");testing=false;$("perfWorkspace").textContent="Test website";} $("perfLogin").hidden=false;$("perfLoginStatus").textContent=message;}
@@ -729,107 +729,12 @@ function applyTheme(name) {
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta) meta.setAttribute("content",THEME_COLORS[next]);
   updatePicker();
-  syncEmbers();
 }
 
-/* ---------- Chakra particles (hidden dark theme only) ---------- */
-const embersCanvas=document.getElementById("embers");
-let embersCtx, chakra=[], embersRAF=0, embersLast=0, embersStop=0, ew=0, eh=0;
-let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe");
+/* ---------- Former Naruto background transition cleanup ---------- */
 function uncoverNarutoBackground() {
-  narutoIntroCovered=false;
   document.documentElement.classList.remove("naruto-intro-covered");
-  syncEmbers();
 }
-const chakraSprites={};
-/* Glow is pre-rendered once per colour, so no per-frame shadowBlur. */
-function chakraSprite(rgb) {
-  if(chakraSprites[rgb]) return chakraSprites[rgb];
-  const s=64,c=document.createElement("canvas");
-  c.width=s; c.height=s;
-  const x=c.getContext("2d"),g=x.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
-  g.addColorStop(0,"rgba("+rgb+",1)");
-  g.addColorStop(.18,"rgba("+rgb+",.85)");
-  g.addColorStop(.45,"rgba("+rgb+",.28)");
-  g.addColorStop(1,"rgba("+rgb+",0)");
-  x.fillStyle=g; x.fillRect(0,0,s,s);
-  chakraSprites[rgb]=c;
-  return c;
-}
-function sizeEmbers() {
-  const dpr=Math.min(window.devicePixelRatio||1,1.5);
-  ew=window.innerWidth; eh=window.innerHeight;
-  embersCanvas.width=Math.round(ew*dpr); embersCanvas.height=Math.round(eh*dpr);
-  embersCtx.setTransform(dpr,0,0,dpr,0,0);
-}
-/* Picks a new drift direction; the particle eases toward it, so turns are gentle. */
-function chakraHeading(p) {
-  const a=Math.random()*6.2832;
-  p.tvx=Math.cos(a)*p.speed;
-  p.tvy=Math.sin(a)*p.speed-p.speed*.35; /* slight upward bias */
-  p.turn=2.5+Math.random()*5;
-}
-function newChakra() {
-  const size=1.6+Math.random()*4.2; /* bigger = closer = faster */
-  const p={x:Math.random()*ew,y:Math.random()*eh,vx:0,vy:0,size:size,speed:5+size*4,
-    white:Math.random()<.32,life:Math.random()*8,span:7+Math.random()*9,turn:0,tvx:0,tvy:0};
-  chakraHeading(p);
-  p.vx=p.tvx; p.vy=p.tvy;
-  return p;
-}
-function emberFrame(ts) {
-  if(rlPerf.isolated("embers")){embersRAF=requestAnimationFrame(emberFrame);return;}
-  const dt=Math.min(.05,(ts-embersLast)/1000)||.016;
-  embersLast=ts;
-  embersCtx.clearRect(0,0,ew,eh);
-  const red=chakraSprite("225,28,40"),white=chakraSprite("255,238,238");
-  for(let i=0;i<chakra.length;i++) {
-    const p=chakra[i];
-    p.life+=dt; p.turn-=dt;
-    if(p.life>=p.span) { chakra[i]=newChakra(); chakra[i].life=0; continue; }
-    if(p.turn<=0) chakraHeading(p);
-    const k=Math.min(1,dt*.7);
-    p.vx+=(p.tvx-p.vx)*k; p.vy+=(p.tvy-p.vy)*k;
-    p.x+=p.vx*dt; p.y+=p.vy*dt;
-    if(p.x<-20) p.x=ew+20; else if(p.x>ew+20) p.x=-20;
-    if(p.y<-20) p.y=eh+20; else if(p.y>eh+20) p.y=-20;
-    embersCtx.globalAlpha=Math.sin(Math.PI*p.life/p.span)*(p.white?.55:.8); /* fade in, then out */
-    const d=p.size*6;
-    embersCtx.drawImage(p.white?white:red,p.x-d/2,p.y-d/2,d,d);
-  }
-  embersCtx.globalAlpha=1;
-  embersRAF=requestAnimationFrame(emberFrame);
-}
-emberFrame=rlPerf.wrap("Theme embers",emberFrame);
-function syncEmbers() {
-  const on=currentTheme()==="naruto" && !narutoIntroCovered && !reduceMotion && !document.hidden;
-  if(on) {
-    clearTimeout(embersStop);
-    embersStop=0;
-    if(!embersRAF) {
-      embersCtx ||= embersCanvas.getContext("2d");
-      if(!embersCtx)return;
-      sizeEmbers();
-      chakra=Array.from({length:Math.round(Math.min(44,Math.max(22,ew/32)))},newChakra);
-      embersLast=performance.now();
-      embersRAF=requestAnimationFrame(emberFrame);
-      embersCanvas.classList.add("on");
-    }
-  } else if(embersRAF) {
-    cancelAnimationFrame(embersRAF);
-    embersRAF=0;
-    chakra=[];
-    // Keep the last frame during the opacity transition, then release the backing store.
-    embersCanvas.classList.remove("on");
-    embersStop=setTimeout(()=>{
-      embersStop=0;
-      embersCanvas.width=0;
-      embersCanvas.height=0;
-    },850);
-  }
-}
-document.addEventListener("visibilitychange",syncEmbers);
-window.addEventListener("resize",()=>{if(embersRAF)sizeEmbers();});
 
 /* ---------- Theme-switch effects: ninja scroll (Naruto) / pink ribbon (Kaoruko) ---------- */
 function fxSetup() {
