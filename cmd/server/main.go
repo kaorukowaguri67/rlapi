@@ -1285,6 +1285,77 @@ func main() {
 	mux.HandleFunc("GET /debug/session",func(w http.ResponseWriter,r *http.Request){
 	 writeJSON(w,200,map[string]bool{"configured":debugConfigured(),"authenticated":debugAuthorized(r)})
 	})
+	// Owner-only, on-demand capability probe. Never returns replay links or player identities.
+	var matchProbeMu sync.Mutex
+	var matchProbeAt time.Time
+	mux.HandleFunc("GET /debug/match-history", ownerDashboardOnly(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !matchProbeMu.TryLock() {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error":"Match history probe already running"})
+			return
+		}
+		defer matchProbeMu.Unlock()
+		if time.Since(matchProbeAt) < 30*time.Second {
+			w.Header().Set("Retry-After", "30")
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error":"Wait 30 seconds between probes"})
+			return
+		}
+		if !app.mu.TryLock() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Authentication or statistics request busy; retry"})
+			return
+		}
+		if app.rpc == nil || !app.rpc.IsConnected() || !time.Now().Before(app.expiresAt) {
+			app.mu.Unlock()
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"No active authenticated PsyNet connection"})
+			return
+		}
+		rpc := app.rpc
+		app.mu.Unlock()
+		matchProbeAt = time.Now()
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		started := time.Now()
+		matches, err := rpc.GetMatchHistory(ctx)
+		elapsed := time.Since(started).Milliseconds()
+		if err != nil {
+			category := "rpc_error"
+			if ctx.Err() != nil { category = "timeout_or_cancelled" } else if strings.Contains(strings.ToLower(err.Error()), "unmarshal") { category = "response_decode_error" } else if strings.Contains(strings.ToLower(err.Error()), "permission") || strings.Contains(strings.ToLower(err.Error()), "unauthorized") || strings.Contains(strings.ToLower(err.Error()), "forbidden") { category = "access_denied" }
+			writeJSON(w, http.StatusBadGateway, map[string]interface{}{"status":"failed","category":category,"duration_ms":elapsed,"replay_download_tested":false})
+			return
+		}
+		type sample struct {
+			Playlist int `json:"playlist"`
+			Goals int `json:"goals"`
+			Assists int `json:"assists"`
+			Shots int `json:"shots"`
+			Saves int `json:"saves"`
+			Demolitions int `json:"demolitions"`
+			Score int `json:"score"`
+			ReplayURLPresent bool `json:"replay_url_present"`
+		}
+		samples := make([]sample, 0, 5)
+		replayCount, httpsCount, trackedCount := 0, 0, 0
+		for _, entry := range matches {
+			hasReplay := strings.TrimSpace(entry.ReplayUrl) != ""
+			if hasReplay {
+				replayCount++
+				if u, e := url.Parse(entry.ReplayUrl); e == nil && u.Scheme == "https" && u.Host != "" { httpsCount++ }
+			}
+			for _, player := range entry.Match.Players {
+				if rankPlayerID == "" || player.PlayerID != rankPlayerID { continue }
+				trackedCount++
+				if len(samples) < 5 { samples = append(samples, sample{entry.Match.Playlist,player.Goals,player.Assists,player.Shots,player.Saves,player.Demolishes,player.Score,hasReplay}) }
+				break
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"status":"ok","duration_ms":elapsed,"match_count":len(matches),
+			"replay_url_count":replayCount,"https_replay_url_count":httpsCount,
+			"tracked_player_match_count":trackedCount,"tracked_player_samples":samples,
+			"replay_download_tested":false,
+			"note":"Typed statistics may default to zero when upstream fields are absent; URL presence does not prove download access.",
+		})
+	}))
 	mux.HandleFunc("GET /debug/performance",func(w http.ResponseWriter,r *http.Request){
 	 if !debugAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
 	 writeJSON(w,http.StatusOK,perfSnapshot(app))
