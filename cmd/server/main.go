@@ -1263,6 +1263,8 @@ func main() {
 
 	mux.HandleFunc("GET /", dashboardHandler)
 	mux.HandleFunc("GET /stats", dashboardHandler)
+	mux.HandleFunc("GET /matches", replayView)
+	mux.HandleFunc("GET /matches/{hash}", replayView)
 	mux.HandleFunc("GET /debug", dashboardHandler)
 	mux.HandleFunc("GET /debug/test", dashboardHandler)
 	mux.HandleFunc("GET /player-profile", playerProfileHandler)
