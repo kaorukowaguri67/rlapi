@@ -15,6 +15,7 @@ import (
 var betaFiles embed.FS
 
 func registerBeta(mux *http.ServeMux) error {
+	registerReplayViewer(mux)
 	page, err := betaFiles.ReadFile("web/beta/index.html")
 	if err != nil {
 		return err

@@ -1,0 +1,81 @@
+package main
+
+import (
+    "context"
+    "crypto/sha256"
+    "encoding/hex"
+    "encoding/json"
+    "errors"
+    "io"
+    "net/http"
+    "net/url"
+    "strings"
+)
+
+const replayTrajectoryLimit = 8 * 1024 * 1024
+
+func registerReplayViewer(mux *http.ServeMux) {
+    mux.HandleFunc("GET /beta/matches", replayView)
+    mux.HandleFunc("GET /beta/matches/{hash}", replayView)
+    mux.HandleFunc("GET /beta/replay-api/{hash}/{part}", replayViewerAPI)
+}
+
+func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("Cache-Control", "private, no-store")
+    w.Header().Set("X-Content-Type-Options", "nosniff")
+    w.Header().Set("Referrer-Policy", "no-referrer")
+    if !debugAuthorized(r) { http.Error(w,"Unauthorized",401); return }
+    hash, part := r.PathValue("hash"),r.PathValue("part")
+    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory") || r.URL.RawQuery!="" {
+        http.Error(w,"Invalid replay request",400); return
+    }
+    c,err:=configuredReplay()
+    if err!=nil {http.Error(w,"Replay service not configured",503);return}
+    select {case replayReadGate<-struct{}{}:defer func(){<-replayReadGate}(); default:http.Error(w,"Replay service busy",429);return}
+    if part=="status" {
+        var value struct {
+            Schema int `json:"schema_version"`
+            Hash string `json:"sha256"`
+            Analysis map[string]struct {
+                State string `json:"state"`
+                Attempts int `json:"attempts"`
+            } `json:"analysis"`
+        }
+        err:=replayFetch(r.Context(),replayHTTP,c,"/v1/analysis/"+c.owner+"/"+hash+"/status",url.Values{},&value)
+        if err!=nil || value.Hash!=hash || value.Schema!=1 || len(value.Analysis)!=2 {http.Error(w,"Replay status unavailable",503);return}
+        for _,mode:=range []string{"stats","trajectory"} {
+            item,ok:=value.Analysis[mode]
+            if !ok || item.Attempts<0 || item.Attempts>3 {http.Error(w,"Invalid replay status",502);return}
+            switch item.State {case "queued","running","done","failed","pending","not_queued":default:http.Error(w,"Invalid replay status",502);return}
+        }
+        w.Header().Set("Content-Type","application/json")
+        _=json.NewEncoder(w).Encode(value)
+        return
+    }
+    data,digest,code,err:=fetchReplayTrajectory(r.Context(),replayHTTP,c,hash)
+    if err!=nil {http.Error(w,"Replay trajectory unavailable",code);return}
+    w.Header().Set("Content-Type","application/gzip")
+    w.Header().Set("X-Trajectory-SHA256",digest)
+    _,_=w.Write(data)
+}
+
+func fetchReplayTrajectory(ctx context.Context,client *http.Client,c replayConfig,hash string)([]byte,string,int,error){
+    bad:=errors.New("invalid trajectory response")
+    if !replayHashPattern.MatchString(hash)||!replayOwnerPattern.MatchString(c.owner){return nil,"",400,bad}
+    u:=*c.origin;u.Path="/v1/analysis/"+c.owner+"/"+hash+"/trajectory";u.RawPath="";u.RawQuery=""
+    req,err:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
+    if err!=nil{return nil,"",503,bad}
+    req.Header.Set("Authorization","Bearer "+c.token)
+    req.Header.Set("Accept","application/gzip")
+    req.Header.Set("Accept-Encoding","identity")
+    res,err:=client.Do(req);if err!=nil{return nil,"",503,bad};defer res.Body.Close()
+    if res.StatusCode==404{return nil,"",404,bad}
+    if res.StatusCode!=200{return nil,"",503,bad}
+    digest:=res.Header.Get("X-Trajectory-SHA256")
+    if !replayHashPattern.MatchString(digest)||res.Header.Get("Content-Type")!="application/gzip"||res.Header.Get("Content-Encoding")!=""||res.ContentLength>replayTrajectoryLimit{return nil,"",502,bad}
+    data,err:=io.ReadAll(io.LimitReader(res.Body,replayTrajectoryLimit+1))
+    if err!=nil||len(data)<2||len(data)>replayTrajectoryLimit||data[0]!=0x1f||data[1]!=0x8b{return nil,"",502,bad}
+    sum:=sha256.Sum256(data)
+    if !strings.EqualFold(hex.EncodeToString(sum[:]),digest){return nil,"",502,bad}
+    return data,digest,200,nil
+}
