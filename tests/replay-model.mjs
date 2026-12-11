@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import {validate,bracket,position,rotation} from "../cmd/server/web/beta/replay-assets/model.mjs";
+const hash="a".repeat(64),p=[0,0,10,128,0,0,0,0,1];
+const d={schema_version:1,kind:"trajectory",sha256:hash,boost_scale:255,player_count:1,frames:Array.from({length:12},(_,i)=>[i/10,300-i/10,[i*10,0,100],[p]]),goals:[]};
+assert.equal(validate(d,hash),d);assert.throws(()=>validate(d,"b".repeat(64)));
+assert.deepEqual(position([0,0,0],[10,20,30],.5),[5,10,15]);assert.equal(position(null,[1,2,3],.5),null);
+assert.deepEqual(position([0,0,0],[3000,0,0],.5),[0,0,0]);assert.deepEqual(rotation(p,p,.5),[0,0,0,1]);
+assert.ok(Math.abs(bracket(d.frames,.15)[2]-.5)<1e-9);assert.equal(bracket([[0,0,null,[]],[1,0,null,[]]],.5)[2],0);
+const bad=structuredClone(d);bad.frames[2][3][0][4]=2;assert.throws(()=>validate(bad,hash));
+console.log("Replay schema, interpolation, gap and identity tests passed");

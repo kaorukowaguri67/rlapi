@@ -11,11 +11,12 @@ import (
 	"time"
 )
 
-//go:embed web/beta/index.html web/beta/beta.css web/beta/beta.js web/beta/background.webp web/beta/replay3d.html
+//go:embed web/beta/index.html web/beta/beta.css web/beta/beta.js web/beta/background.webp web/beta/replay3d.html web/beta/recorded.html web/beta/replay-assets/*.mjs
 var betaFiles embed.FS
 
 func registerBeta(mux *http.ServeMux) error {
 	registerReplayViewer(mux)
+	if err := registerRecordedReplay(mux); err != nil { return err }
 	page, err := betaFiles.ReadFile("web/beta/index.html")
 	if err != nil {
 		return err

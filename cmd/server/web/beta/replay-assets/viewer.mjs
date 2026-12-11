@@ -1,0 +1,58 @@
+import {loadTrajectory,bracket,position,rotation} from "./model.mjs";
+const $=id=>document.getElementById(id),hash=location.pathname.split("/").pop(),base="/beta/replay-api/"+hash;
+const stage=$("stage"),canvas=$("pitch"),ctx=canvas.getContext("2d");
+let data=null,t=0,playing=false,raf=0,last=0,render3d=null,loading=false,closed=false,abort=null;
+const colors=["#72b6ff","#ffab65"],color=p=>colors[p?.[4]]??"#b1bbc7";
+const fmt=n=>{const sign=n<0?"−":"";n=Math.floor(Math.abs(n));return sign+Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
+const stop=()=>{playing=false;cancelAnimationFrame(raf);raf=0;last=0;$("play").textContent="Play"};
+function state(){
+ const [a,b,k]=bracket(data.frames,t);
+ return {clock:a[1],ball:position(a[2],b[2],k),players:a[3].map((p,i)=>p?{position:position(p,b[3][i],k),rotation:rotation(p,b[3][i],k),boost:p[3],team:p[4]}:null)};
+}
+function draw2d(s){
+ const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(devicePixelRatio||1,1.5);
+ if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
+ ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle="#101b29";ctx.fillRect(0,0,w,h);
+ const scale=Math.min((w-28)/8192,(h-28)/11500),x=v=>w/2+v*scale,y=v=>h/2-v*scale;
+ ctx.fillStyle="#235542";ctx.fillRect(x(-4096),y(5120),8192*scale,10240*scale);
+ ctx.strokeStyle="#9dc6b3";ctx.lineWidth=1;ctx.strokeRect(x(-4096),y(5120),8192*scale,10240*scale);ctx.beginPath();ctx.moveTo(x(-4096),y(0));ctx.lineTo(x(4096),y(0));ctx.stroke();ctx.beginPath();ctx.arc(x(0),y(0),900*scale,0,Math.PI*2);ctx.stroke();
+ for(const [side,c] of [[-1,colors[0]],[1,colors[1]]]){ctx.strokeStyle=c;ctx.strokeRect(x(-893),y(side===1?5700:-5120),1786*scale,580*scale);}
+ s.players.forEach((p,i)=>{if(!p)return;const [px,py]=p.position,r=p.rotation;
+ ctx.save();ctx.translate(x(px),y(py));ctx.fillStyle=colors[p.team]??"#b1bbc7";
+ const heading=r?Math.atan2(2*(r[3]*r[2]+r[0]*r[1]),1-2*(r[1]*r[1]+r[2]*r[2])):0;ctx.rotate(-heading);
+ ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-5,-5);ctx.lineTo(-5,5);ctx.closePath();ctx.fill();ctx.restore();
+ ctx.fillStyle="#fff";ctx.font="11px system-ui";ctx.fillText(String(i+1),x(px)+9,y(py)-7);});
+ if(s.ball){const [bx,by,bz]=s.ball;ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(x(bx),y(by),5,0,Math.PI*2);ctx.fill();ctx.fillStyle="#ffdb83";ctx.font="11px system-ui";ctx.fillText(Math.round(bz/100)+"m",x(bx)+8,y(by)+12);}
+}
+function draw(){
+ if(!data||closed)return;const s=state();
+ if($("view").value==="3d"&&render3d)render3d.draw(s,$("camera").value,Number($("player").value));else draw2d(s);
+ $("clock").textContent=fmt(s.clock);
+ let score=null;for(const g of data.goals){if(g.time>t)break;score=g;}
+ $("blue").textContent=score?.blue_score??0;$("orange").textContent=score?.orange_score??0;
+ $("elapsed").textContent=fmt(t-data.frames[0][0])+" / "+fmt(data.frames.at(-1)[0]-data.frames[0][0])+" elapsed";$("scrub").value=t;
+ s.players.forEach((p,i)=>{const el=$("slot"+i);el.style.color=colors[p?.team]??"#b1bbc7";el.querySelector("meter").value=p?p.boost/255:0;el.querySelector("span").textContent=p?Math.round(p.boost/255*100)+"%":"—";});
+}
+function seek(v){stop();if(!data)return;t=Math.max(data.frames[0][0],Math.min(data.frames.at(-1)[0],v));draw();}
+function tick(now){if(!playing)return;if(last)t=Math.min(data.frames.at(-1)[0],t+Math.min(.15,(now-last)/1000)*Number($("speed").value));last=now;draw();if(t>=data.frames.at(-1)[0])stop();else raf=requestAnimationFrame(tick);}
+$("play").onclick=()=>{if(playing){stop();return}if(t>=data.frames.at(-1)[0])t=data.frames[0][0];playing=true;$("play").textContent="Pause";raf=requestAnimationFrame(tick)};
+$("scrub").oninput=e=>seek(Number(e.target.value));$("back").onclick=()=>seek(t-5);$("next").onclick=()=>seek(t+5);
+$("camera").onchange=$("player").onchange=draw;
+$("view").onchange=async()=>{stop();const use3d=$("view").value==="3d";$("view").disabled=true;try{if(use3d&&!render3d){const module=await import("./arena3d.mjs");if(closed)return;render3d=await module.createArena(stage,draw);}
+ if(closed)return;canvas.hidden=use3d;render3d?.show(use3d);$("camera").disabled=!use3d;$("player").disabled=!use3d;draw();
+ }catch(e){$("view").value="2d";canvas.hidden=false;render3d?.show(false);$("status").textContent="3D unavailable; 2D remains available.";draw();}finally{$("view").disabled=false}};
+function setup(d){data=d;t=d.frames[0][0];$("scrub").min=t;$("scrub").max=d.frames.at(-1)[0];
+ for(let i=0;i<d.player_count;i++){const option=document.createElement("option");option.value=i;option.textContent="Slot "+(i+1);$("player").append(option);const slot=document.createElement("div");slot.className="slot";slot.id="slot"+i;slot.append("P"+(i+1)+" ");const meter=document.createElement("meter");meter.min=0;meter.max=1;meter.value=0;meter.setAttribute("aria-label","Boost");slot.append(meter," ");const span=document.createElement("span");slot.append(span);$("players").append(slot);}
+ for(const g of d.goals){const btn=document.createElement("button");btn.textContent=fmt(g.time)+" · "+(g.team===0?"Blue":"Orange")+" "+g.blue_score+"–"+g.orange_score;btn.onclick=()=>seek(g.time);$("goals").append(btn);}
+ if(!d.goals.length)$("goals").textContent="No recorded goal events.";
+ for(const id of ["play","back","next","view","scrub"])$(id).disabled=false;$("overlay").hidden=true;$("reload").hidden=true;draw();}
+async function check(){if(loading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
+ if(!/^[a-f0-9]{64}$/.test(hash))throw Error("Invalid replay ID");
+ const res=await fetch(base+"/status",{cache:"no-store",credentials:"same-origin",signal:abort.signal});if(!res.ok)throw Error("Status unavailable ("+res.status+")");const s=await res.json();
+ if(s.sha256!==hash||s.schema_version!==1)throw Error("Invalid replay status");
+ const status=s.analysis?.trajectory?.state;$("status").textContent="Trajectory: "+status+" · Statistics: "+s.analysis?.stats?.state;
+ if(status==="done"){const d=await loadTrajectory(base+"/trajectory",hash,abort.signal);if(!closed)setup(d);}
+ else $("overlay").textContent=status==="failed"?"Trajectory analysis failed.":"Analysis not ready. Refresh status to check again.";
+ }catch(e){if(!closed){$("overlay").textContent=e.message;$("status").textContent="Replay unavailable";}}finally{loading=false;$("reload").disabled=false;}}
+$("reload").onclick=check;new ResizeObserver(()=>{if(data)draw()}).observe(stage);document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
+window.addEventListener("pagehide",()=>{closed=true;stop();abort?.abort();render3d?.dispose()});check();

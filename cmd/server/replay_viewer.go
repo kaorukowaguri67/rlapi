@@ -79,3 +79,28 @@ func fetchReplayTrajectory(ctx context.Context,client *http.Client,c replayConfi
     if !strings.EqualFold(hex.EncodeToString(sum[:]),digest){return nil,"",502,bad}
     return data,digest,200,nil
 }
+
+func registerRecordedReplay(mux *http.ServeMux) error {
+    page,err:=betaFiles.ReadFile("web/beta/recorded.html");if err!=nil{return err}
+    mux.HandleFunc("GET /beta/recorded/{hash}",func(w http.ResponseWriter,r *http.Request){
+        w.Header().Set("Cache-Control","private, no-store")
+        if !debugAuthorized(r){http.Redirect(w,r,"/beta",http.StatusSeeOther);return}
+        if !replayHashPattern.MatchString(r.PathValue("hash")){http.NotFound(w,r);return}
+        w.Header().Set("Content-Type","text/html; charset=utf-8")
+        w.Header().Set("X-Content-Type-Options","nosniff")
+        w.Header().Set("Referrer-Policy","no-referrer")
+        w.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+        _,_=w.Write(page)
+    })
+    for _,name:=range []string{"model.mjs","viewer.mjs","arena3d.mjs"}{
+        data,err:=betaFiles.ReadFile("web/beta/replay-assets/"+name);if err!=nil{return err}
+        mux.HandleFunc("GET /beta/replay-assets/"+name,func(w http.ResponseWriter,r *http.Request){
+            w.Header().Set("Cache-Control","private, no-store")
+            w.Header().Set("X-Content-Type-Options","nosniff")
+            if !debugAuthorized(r){http.Error(w,"Unauthorized",401);return}
+            w.Header().Set("Content-Type","text/javascript; charset=utf-8")
+            _,_=w.Write(data)
+        })
+    }
+    return nil
+}
