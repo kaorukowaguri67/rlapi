@@ -10,7 +10,7 @@ export async function createArena(stage,redraw){
  const cars=[];for(let i=0;i<16;i++){const group=new T.Group();const body=box(.32,.12,.19,0xffffff,0,0,0,group);box(.13,.09,.16,0x26364a,-.025,.1,0,group);group.visible=false;scene.add(group);cars.push({group,body});}
  const ball=new T.Mesh(new T.SphereGeometry(.23,20,12),mat(0xece5d0));scene.add(ball);
  const target=new T.Vector3(),basis=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2),inverse=basis.clone().invert(),q=new T.Quaternion();
- // UE coordinates: x lateral, y longitudinal, z up; rotate +? mapping (x,z,-y) is -90 degrees about X.
+ // UE coordinates: x lateral, y longitudinal, z up; mapping (x,z,-y) is -90 degrees about X.
  const set=(v,p)=>v.set(p[0]/400,p[2]/400,-p[1]/400);
  let az=.75,elev=.72,dist=36,drag=null,activeMode="orbit",visible=true;
  renderer.domElement.onpointerdown=e=>{if(activeMode!=="orbit")return;drag=[e.clientX,e.clientY];renderer.domElement.setPointerCapture(e.pointerId);};

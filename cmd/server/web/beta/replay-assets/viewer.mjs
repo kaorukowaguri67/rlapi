@@ -2,7 +2,7 @@ import {loadTrajectory,bracket,position,rotation} from "./model.mjs";
 const $=id=>document.getElementById(id),hash=location.pathname.split("/").pop(),base="/beta/replay-api/"+hash;
 const stage=$("stage"),canvas=$("pitch"),ctx=canvas.getContext("2d");
 let data=null,t=0,playing=false,raf=0,last=0,render3d=null,loading=false,closed=false,abort=null;
-const colors=["#72b6ff","#ffab65"],color=p=>colors[p?.[4]]??"#b1bbc7";
+const colors=["#72b6ff","#ffab65"];
 const fmt=n=>{const sign=n<0?"−":"";n=Math.floor(Math.abs(n));return sign+Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 const stop=()=>{playing=false;cancelAnimationFrame(raf);raf=0;last=0;$("play").textContent="Play"};
 function state(){
@@ -13,14 +13,14 @@ function draw2d(s){
  const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(devicePixelRatio||1,1.5);
  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);}
  ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle="#101b29";ctx.fillRect(0,0,w,h);
- const scale=Math.min((w-28)/8192,(h-28)/11500),x=v=>w/2+v*scale,y=v=>h/2-v*scale;
+ const scale=Math.max(0.00001,Math.min((w-28)/8192,(h-28)/11500)),x=v=>w/2+v*scale,y=v=>h/2-v*scale;
  ctx.fillStyle="#235542";ctx.fillRect(x(-4096),y(5120),8192*scale,10240*scale);
  ctx.strokeStyle="#9dc6b3";ctx.lineWidth=1;ctx.strokeRect(x(-4096),y(5120),8192*scale,10240*scale);ctx.beginPath();ctx.moveTo(x(-4096),y(0));ctx.lineTo(x(4096),y(0));ctx.stroke();ctx.beginPath();ctx.arc(x(0),y(0),900*scale,0,Math.PI*2);ctx.stroke();
  for(const [side,c] of [[-1,colors[0]],[1,colors[1]]]){ctx.strokeStyle=c;ctx.strokeRect(x(-893),y(side===1?5700:-5120),1786*scale,580*scale);}
  s.players.forEach((p,i)=>{if(!p)return;const [px,py]=p.position,r=p.rotation;
  ctx.save();ctx.translate(x(px),y(py));ctx.fillStyle=colors[p.team]??"#b1bbc7";
  const heading=r?Math.atan2(2*(r[3]*r[2]+r[0]*r[1]),1-2*(r[1]*r[1]+r[2]*r[2])):0;ctx.rotate(-heading);
- ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(-5,-5);ctx.lineTo(-5,5);ctx.closePath();ctx.fill();ctx.restore();
+ ctx.beginPath();if(r){ctx.moveTo(8,0);ctx.lineTo(-5,-5);ctx.lineTo(-5,5);ctx.closePath();}else ctx.arc(0,0,5,0,Math.PI*2);ctx.fill();ctx.restore();
  ctx.fillStyle="#fff";ctx.font="11px system-ui";ctx.fillText(String(i+1),x(px)+9,y(py)-7);});
  if(s.ball){const [bx,by,bz]=s.ball;ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(x(bx),y(by),5,0,Math.PI*2);ctx.fill();ctx.fillStyle="#ffdb83";ctx.font="11px system-ui";ctx.fillText(Math.round(bz/100)+"m",x(bx)+8,y(by)+12);}
 }
@@ -38,7 +38,7 @@ function tick(now){if(!playing)return;if(last)t=Math.min(data.frames.at(-1)[0],t
 $("play").onclick=()=>{if(playing){stop();return}if(t>=data.frames.at(-1)[0])t=data.frames[0][0];playing=true;$("play").textContent="Pause";raf=requestAnimationFrame(tick)};
 $("scrub").oninput=e=>seek(Number(e.target.value));$("back").onclick=()=>seek(t-5);$("next").onclick=()=>seek(t+5);
 $("camera").onchange=$("player").onchange=draw;
-$("view").onchange=async()=>{stop();const use3d=$("view").value==="3d";$("view").disabled=true;try{if(use3d&&!render3d){const module=await import("./arena3d.mjs");if(closed)return;render3d=await module.createArena(stage,draw);}
+$("view").onchange=async()=>{stop();const use3d=$("view").value==="3d";$("view").disabled=true;try{if(use3d&&!render3d){const module=await import("./arena3d.mjs");if(closed)return;render3d=await module.createArena(stage,draw);if(closed){render3d.dispose();return;}}
  if(closed)return;canvas.hidden=use3d;render3d?.show(use3d);$("camera").disabled=!use3d;$("player").disabled=!use3d;draw();
  }catch(e){$("view").value="2d";canvas.hidden=false;render3d?.show(false);$("status").textContent="3D unavailable; 2D remains available.";draw();}finally{$("view").disabled=false}};
 function setup(d){data=d;t=d.frames[0][0];$("scrub").min=t;$("scrub").max=d.frames.at(-1)[0];
