@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+import {readFile} from "node:fs/promises";
+const origin=process.env.REPLAY_BROWSER_ORIGIN;
+const hash="a".repeat(64),bad="b".repeat(64),pending="d".repeat(64);
+const browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
+try{
+ const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:390,height:844},deviceScaleFactor:2});
+ // Use the exact pinned Three.js package locally to avoid CDN outages in CI.
+ await context.route("https://cdn.jsdelivr.net/npm/three@0.169.0/build/**",async route=>{
+  const file=new URL(route.request().url()).pathname.split("/").pop();
+  if(!["three.module.js","three.core.js"].includes(file))return route.abort();
+  const body=await readFile(new URL("../node_modules/three/build/"+file,import.meta.url));
+  await route.fulfill({status:200,contentType:"text/javascript",headers:{"Access-Control-Allow-Origin":"*"},body});
+ });
+ const page=await context.newPage(),errors=[];
+ page.on("pageerror",e=>errors.push(e.message));
+ const unauth=await context.request.get(origin+"/beta/replay-api/"+hash+"/trajectory");
+ assert.equal(unauth.status(),401);
+ const login=await context.request.post(origin+"/debug/login",{headers:{Origin:origin},data:{Username:"fixture-owner",Password:"fixture-password"}});
+ assert.equal(login.status(),200);
+ let trajectoryRequests=0;page.on("request",r=>{if(r.url().endsWith("/trajectory"))trajectoryRequests++;});
+ await page.goto(origin+"/beta/recorded/"+hash);
+ await page.locator("#play:enabled").waitFor();
+ assert.equal(await page.locator("#players .slot").count(),2);
+ assert.equal(await page.locator("#slot0 span").textContent(),"50%");
+ assert.equal(await page.locator("#slot1 span").textContent(),"100%");
+ assert.equal(await page.locator("#clock").textContent(),"5:00");
+ await page.locator("#goals button").click();assert.equal(await page.locator("#blue").textContent(),"1");
+ assert.equal(await page.locator("#clock").textContent(),"4:48");
+ await page.locator("#back").click();assert.equal(await page.locator("#blue").textContent(),"0");
+ await page.locator("#play").click();await page.waitForFunction(()=>Number(document.querySelector("#scrub").value)>7.15);
+ await page.locator("#play").click();const paused=await page.locator("#scrub").inputValue();
+ await page.waitForTimeout(200);assert.equal(await page.locator("#scrub").inputValue(),paused);
+ await page.locator("#view").selectOption("3d");
+ await page.locator("#camera:enabled").waitFor({timeout:20000});
+ assert.equal(await page.locator("#pitch").isVisible(),false);
+ const webgl=page.locator("#stage canvas:not(#pitch)");
+ assert.equal(await webgl.count(),1);assert.ok(await webgl.isVisible());
+ for(const mode of ["chase","ball","top","orbit"])await page.locator("#camera").selectOption(mode);
+ await page.locator("#player").selectOption("1");
+ await page.locator("#view").selectOption("2d");await page.locator("#view:enabled").waitFor();
+ assert.equal(await page.locator("#pitch").isVisible(),true);assert.equal(await webgl.isVisible(),false);
+ assert.equal(trajectoryRequests,1);
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ assert.deepEqual(errors,[]);
+ await page.goto(origin+"/beta/recorded/"+pending);
+ await page.waitForFunction(()=>document.querySelector("#overlay").textContent.includes("not ready"));
+ assert.equal(await page.locator("#play").isDisabled(),true);
+ assert.equal(trajectoryRequests,1);
+ await page.goto(origin+"/beta/recorded/"+bad);
+ await page.waitForFunction(()=>document.querySelector("#overlay").textContent.includes("502"));
+ assert.equal(await page.locator("#play").isDisabled(),true);
+ assert.deepEqual(errors,[]);
+ console.log("BROWSER_PLAYBACK_VERIFIED mobile layout, owner login, gzip proxy, 2D/3D, cameras, seeking, pause, one download, pending and corrupt results");
+ await context.close();
+}finally{await browser.close();}

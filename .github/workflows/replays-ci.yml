@@ -16,3 +16,11 @@ jobs:
       - run: go test ./cmd/server -run 'TestReplay' -count=1
       - run: go build ./cmd/server
       - run: node --check cmd/server/web/beta/replay-assets/viewer.mjs && node --check cmd/server/web/beta/replay-assets/arena3d.mjs && node tests/replay-model.mjs
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1 three@0.169.0
+          npx playwright install --with-deps chromium
+      - name: Verify private replay playback in Chromium
+        env:
+          REPLAY_BROWSER_TEST: '1'
+        run: go test ./cmd/server -run '^TestReplayBrowser$' -count=1 -v -timeout=3m
