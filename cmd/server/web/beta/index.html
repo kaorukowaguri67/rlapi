@@ -76,6 +76,7 @@
     <a href="#history" aria-label="MMR history" title="MMR history"><svg><use href="#chart"/></svg><span>History</span></a>
     <a href="#analysis" aria-label="Statistics" title="Statistics"><svg><use href="#bars"/></svg><span>Stats</span></a>
     <a href="#records" aria-label="Personal records" title="Personal records"><svg><use href="#grid"/></svg><span>Records</span></a>
+    <a href="#replay-analytics" aria-label="Replay analytics" title="Replay analytics"><svg><use href="#pulse"/></svg><span>Replays</span></a>
     <a href="#diagnostics" aria-label="Performance Lab" title="Performance Lab"><svg><use href="#pulse"/></svg><span>Lab</span></a>
   </div>
   <a href="/" class="original" title="Original website">Original site ↗</a>
@@ -122,6 +123,25 @@
       <div class="pager"><button id="previous-page" type="button" disabled>Previous</button><button id="next-page" type="button" disabled>Next</button></div>
     </section>
     <section class="details-grid" aria-label="Additional statistics"><details class="panel"><summary>Season rewards and playlist statistics</summary><p id="rewards">Season reward data is unavailable.</p><div id="modes" class="table-wrap"></div></details><details class="panel"><summary>Personal bests by playlist</summary><div id="peaks">Personal best data is unavailable.</div></details></section>
+    <section id="replay-analytics" class="panel records" aria-labelledby="replay-analytics-title">
+      <div class="panel-head"><div><p class="eyebrow">Replay intelligence · Beta</p><h2 id="replay-analytics-title">Match analytics</h2><p>Analyze individual matches using saved replay data, not MMR observations.</p></div></div>
+      <p class="status" role="status">Analytics preview — replay data integration is not connected to this dashboard yet.</p>
+      <div class="rank-grid" aria-label="Match summary preview">
+        <article class="panel rank-card"><p>Match score</p><strong>—</strong><small>Awaiting replay</small></article>
+        <article class="panel rank-card"><p>Shot conversion</p><strong>—</strong><small>Goals / shots</small></article>
+        <article class="panel rank-card"><p>Boost efficiency</p><strong>—</strong><small>Requires frame analysis</small></article>
+        <article class="panel rank-card"><p>Ball possession</p><strong>—</strong><small>Requires touch analysis</small></article>
+      </div>
+      <div class="details-grid" aria-label="Replay analytics modules">
+        <details class="panel"><summary>Scoreboard &amp; shooting</summary><p>Goals, assists, saves, shots, score, conversion rate and shot speed. Conversion is unavailable when no shots are recorded.</p></details>
+        <details class="panel"><summary>Boost &amp; movement</summary><p>Boost collected and used, time at zero or full boost, speed distribution, supersonic time and distance traveled.</p></details>
+        <details class="panel"><summary>Positioning &amp; rotation</summary><p>Time in each field zone, distance to teammates and ball, defensive coverage and positioning heatmaps. Rotation indicators are estimates, not official game statistics.</p></details>
+        <details class="panel"><summary>Possession &amp; pressure</summary><p>Ball touches, possession intervals, turnovers and pressure indicators. Possession requires an explicit attribution rule.</p></details>
+        <details class="panel"><summary>Mechanics &amp; aerials</summary><p>Aerial time, jumps, dodges and detected mechanics. Detections require validated replay events and may be incomplete.</p></details>
+        <details class="panel"><summary>Match timeline &amp; replay viewer</summary><p>Goals, saves, touches and boost events on a match timeline; optional on-demand player and ball trajectories.</p></details>
+      </div>
+      <p class="range-stat">Design preview only. Missing measurements remain unavailable; no estimated performance scores or fabricated match data are shown. Detailed analytics will load only when requested.</p>
+    </section>
     <details class="panel lab" id="diagnostics">
       <summary>Performance Lab</summary>
       <div class="lab-actions"><button id="sample-frames" type="button" aria-pressed="false">Measure frames</button><button id="replay-loader" type="button">Replay loader</button><button id="server-snapshot" type="button">Server sample</button><button id="export-report" type="button">Export report</button><a href="/debug">Original diagnostic tools ↗</a></div>
