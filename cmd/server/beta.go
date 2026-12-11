@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-//go:embed web/beta/index.html web/beta/beta.css web/beta/beta.js web/beta/background.webp
+//go:embed web/beta/index.html web/beta/beta.css web/beta/beta.js web/beta/background.webp web/beta/replay3d.html
 var betaFiles embed.FS
 
 func registerBeta(mux *http.ServeMux) error {
@@ -56,6 +56,15 @@ func registerBeta(mux *http.ServeMux) error {
 		}
 		_, _ = w.Write(body.Bytes())
 	}
+	preview, err := betaFiles.ReadFile("web/beta/replay3d.html")
+	if err != nil { return err }
+	mux.HandleFunc("GET /beta/3d", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if !debugAuthorized(r) { http.Redirect(w,r,"/beta",http.StatusSeeOther); return }
+		w.Header().Set("Content-Type","text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options","nosniff")
+		_, _ = w.Write(preview)
+	})
 	mux.HandleFunc("GET /beta", handler)
 	mux.HandleFunc("GET /beta/{$}", handler)
 	mux.HandleFunc("GET /beta/", http.NotFound)
