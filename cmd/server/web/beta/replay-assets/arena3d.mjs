@@ -1,6 +1,6 @@
 export async function createArena(stage,redraw){
  const T=await import("https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js");
- const scene=new T.Scene();scene.background=new T.Color(0x101b30);const renderer=new T.WebGLRenderer({antialias:true,powerPreference:"low-power"});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));stage.prepend(renderer.domElement);
+ const scene=new T.Scene();scene.background=new T.Color(0x101b30);const mobile=matchMedia("(pointer: coarse)").matches;const renderer=new T.WebGLRenderer({antialias:!mobile,powerPreference:"default"});renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1:1.5));stage.prepend(renderer.domElement);
  const cam=new T.PerspectiveCamera(48,1,.1,150);scene.add(new T.HemisphereLight(0xdce9ff,0x233040,2));const light=new T.DirectionalLight(0xffffff,2);light.position.set(5,15,8);scene.add(light);
  const mat=c=>new T.MeshStandardMaterial({color:c,roughness:.75});function box(w,h,d,c,x,y,z,parent=scene){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);parent.add(m);return m;}
  box(20.48,.12,25.6,0x235542,0,-.06,0);
