@@ -47,14 +47,19 @@ func TestReplayBrowser(t *testing.T){
         if err:=gz.Close();err!=nil{t.Fatal(err)};return buf.Bytes()
     }
     packed,badPacked:=makePacked(hash),makePacked(badHash)
+    realHash:="709c0cde2286a1ae0df40de7d58e650371e103f2b4dbf9c8316ac3d53913fc6e"
+    raw,err:=os.ReadFile("../../tests/fixtures/public-rlcs-trajectory.json");if err!=nil{t.Fatal(err)}
+    var realBuffer bytes.Buffer;realZip:=gzip.NewWriter(&realBuffer);if _,err=realZip.Write(raw);err!=nil{t.Fatal(err)};if err=realZip.Close();err!=nil{t.Fatal(err)}
+    realPacked:=realBuffer.Bytes()
     upstream:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
         if r.Header.Get("Authorization")!="Bearer "+secret{t.Error("missing private upstream credential");w.WriteHeader(401);return}
         switch r.URL.Path {
-        case "/v1/analysis/legacy/"+hash+"/status","/v1/analysis/legacy/"+badHash+"/status","/v1/analysis/legacy/"+pendingHash+"/status":
+        case "/v1/analysis/legacy/"+hash+"/status","/v1/analysis/legacy/"+badHash+"/status","/v1/analysis/legacy/"+pendingHash+"/status","/v1/analysis/legacy/"+realHash+"/status":
             h:=strings.Split(r.URL.Path,"/")[4];state:="done";if h==pendingHash{state="queued"}
             w.Header().Set("Content-Type","application/json");_ = json.NewEncoder(w).Encode(map[string]any{"schema_version":1,"sha256":h,"analysis":map[string]any{"stats":map[string]any{"state":"done","attempts":1},"trajectory":map[string]any{"state":state,"attempts":1}}})
-        case "/v1/analysis/legacy/"+hash+"/trajectory","/v1/analysis/legacy/"+badHash+"/trajectory":
+        case "/v1/analysis/legacy/"+hash+"/trajectory","/v1/analysis/legacy/"+badHash+"/trajectory","/v1/analysis/legacy/"+realHash+"/trajectory":
             body:=packed;sum:=fmt.Sprintf("%x",sha256.Sum256(packed))
+            if strings.Contains(r.URL.Path,realHash){body=realPacked;sum=fmt.Sprintf("%x",sha256.Sum256(body))}
             if strings.Contains(r.URL.Path,badHash){body=badPacked;sum=strings.Repeat("0",64)}
             w.Header().Set("Content-Type","application/gzip");w.Header().Set("X-Trajectory-SHA256",sum);_,_=w.Write(body)
         default: t.Errorf("unexpected upstream path: %s",r.URL.Path);w.WriteHeader(404)

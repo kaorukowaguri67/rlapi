@@ -52,6 +52,16 @@ try{
  await page.waitForFunction(()=>document.querySelector("#overlay").textContent.includes("502"));
  assert.equal(await page.locator("#play").isDisabled(),true);
  assert.deepEqual(errors,[]);
+ const realHash="709c0cde2286a1ae0df40de7d58e650371e103f2b4dbf9c8316ac3d53913fc6e";
+ await page.goto(origin+"/beta/recorded/"+realHash);
+ await page.locator("#play:enabled").waitFor();
+ assert.equal(await page.locator("#players .slot").count(),6);
+ assert.equal(await page.locator("#slot0 span").textContent(),"33%");
+ await page.locator("#view").selectOption("3d");await page.locator("#camera:enabled").waitFor({timeout:20000});
+ assert.ok(await page.locator("#stage canvas:not(#pitch)").isVisible());
+ await page.locator("#camera").selectOption("chase");
+ assert.deepEqual(errors,[]);
+ console.log("REAL_PUBLIC_REPLAY_EXCERPT_VERIFIED six recorded player slots and 3D rendering");
  console.log("BROWSER_PLAYBACK_VERIFIED mobile layout, owner login, gzip proxy, 2D/3D, cameras, seeking, pause, one download, pending and corrupt results");
  await context.close();
 }finally{await browser.close();}
