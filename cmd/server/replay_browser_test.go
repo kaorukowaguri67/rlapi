@@ -51,6 +51,7 @@ func TestReplayBrowser(t *testing.T){
     raw,err:=os.ReadFile("../../tests/fixtures/public-rlcs-trajectory.json");if err!=nil{t.Fatal(err)}
     var realBuffer bytes.Buffer;realZip:=gzip.NewWriter(&realBuffer);if _,err=realZip.Write(raw);err!=nil{t.Fatal(err)};if err=realZip.Close();err!=nil{t.Fatal(err)}
     realPacked:=realBuffer.Bytes()
+    summary:=[]byte(fmt.Sprintf(`{"schema_version":1,"sha256":"%s","analyzer":"subtr-actor-1.0.0","players":[{"slot":1,"metrics":{"core":{"score":123}}},{"slot":2,"metrics":{"core":{"score":456}}}]}`,hash))
     upstream:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
         if r.Header.Get("Authorization")!="Bearer "+secret{t.Error("missing private upstream credential");w.WriteHeader(401);return}
         switch r.URL.Path {
@@ -62,6 +63,13 @@ func TestReplayBrowser(t *testing.T){
             if strings.Contains(r.URL.Path,realHash){body=realPacked;sum=fmt.Sprintf("%x",sha256.Sum256(body))}
             if strings.Contains(r.URL.Path,badHash){body=badPacked;sum=strings.Repeat("0",64)}
             w.Header().Set("Content-Type","application/gzip");w.Header().Set("X-Trajectory-SHA256",sum);_,_=w.Write(body)
+        case "/v1/analysis/legacy/"+hash+"/player-mapping":
+            w.Header().Set("Content-Type","application/json")
+            _=json.NewEncoder(w).Encode(map[string]any{"schema_version":2,"kind":"player_mapping","sha256":hash,"stats_sha256":fmt.Sprintf("%x",sha256.Sum256(summary)),"trajectory_sha256":fmt.Sprintf("%x",sha256.Sum256(packed)),"trajectory_to_stats_slots":[]int{2,1}})
+        case "/v1/analysis/legacy/"+hash:
+            w.Header().Set("Content-Type","application/json");_,_=w.Write(summary)
+        case "/v1/analysis/legacy/"+realHash+"/player-mapping":
+            w.WriteHeader(404)
         default: t.Errorf("unexpected upstream path: %s",r.URL.Path);w.WriteHeader(404)
         }
     }));defer upstream.Close()
