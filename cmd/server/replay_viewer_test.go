@@ -16,7 +16,7 @@ import (
 
 func TestReplayViewerAuth(t *testing.T){
     mux:=http.NewServeMux();registerReplayViewer(mux)
-    for _,part:=range []string{"status","trajectory"}{
+    for _,part:=range []string{"status","trajectory","player-mapping","statistics"}{
         res:=httptest.NewRecorder()
         mux.ServeHTTP(res,httptest.NewRequest("GET","/beta/replay-api/"+strings.Repeat("a",64)+"/"+part,nil))
         if res.Code!=401 || !strings.Contains(res.Header().Get("Cache-Control"),"no-store"){t.Fatal("private endpoint exposed")}
@@ -63,4 +63,40 @@ func TestReplayRecordedRoutes(t *testing.T){
             if !strings.Contains(w.Header().Get("Cache-Control"),"no-store"){t.Fatal("private response cacheable")}
         }
     }
+}
+
+func TestReplayMappingProxy(t *testing.T){
+    owner,hash,token:=strings.Repeat("a",32),strings.Repeat("b",64),strings.Repeat("c",64)
+    valid:=fmt.Sprintf(`{"schema_version":2,"kind":"player_mapping","sha256":"%s","stats_sha256":"%s","trajectory_sha256":"%s","trajectory_to_stats_slots":[2,1]}`,hash,strings.Repeat("d",64),strings.Repeat("e",64))
+    for _,tc:=range []struct{name,body string; upstream,want int}{
+        {"valid",valid,200,200},
+        {"duplicate",strings.Replace(valid,"[2,1]","[2,2]",1),200,502},
+        {"zero",strings.Replace(valid,"[2,1]","[0,1]",1),200,502},
+        {"wrong hash",strings.Replace(valid,hash,strings.Repeat("f",64),1),200,502},
+        {"trailing",valid+" {}",200,502},
+        {"oversized",valid+strings.Repeat(" ",1024),200,502},
+        {"unknown field",strings.TrimSuffix(valid,"}")+`,"private_identities":[]}`,200,502},
+        {"missing","{}",404,404},
+        {"stale","{}",409,404},
+    }{t.Run(tc.name,func(t *testing.T){
+        s:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+            if r.URL.Path!="/v1/analysis/"+owner+"/"+hash+"/player-mapping"||r.Header.Get("Authorization")!="Bearer "+token{t.Error("scope or auth")}
+            w.WriteHeader(tc.upstream);_,_=w.Write([]byte(tc.body))
+        }));defer s.Close()
+        u,_:=url.Parse(s.URL)
+        m,code,err:=fetchReplayMapping(context.Background(),s.Client(),replayConfig{u,owner,token},hash)
+        if code!=tc.want||(err==nil)!=(tc.want==200){t.Fatalf("code %d err %v",code,err)}
+        if tc.want==200&&(len(m.Slots)!=2||m.Slots[0]!=2){t.Fatal("incorrect mapping")}
+    })}
+}
+func TestReplayStatisticsExactBytes(t *testing.T){
+    owner,hash,token:=strings.Repeat("a",32),strings.Repeat("b",64),strings.Repeat("c",64)
+    raw:=fmt.Sprintf(`{ "schema_version":1, "sha256":"%s","analyzer":"subtr-actor-1.0.0","players":[{"slot":1,"metrics":{"core":{"score":10}}}]} `,hash)
+    s:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+        if r.URL.Path!="/v1/analysis/"+owner+"/"+hash||r.Header.Get("Authorization")!="Bearer "+token{t.Error("scope or auth")}
+        _,_=w.Write([]byte(raw))
+    }));defer s.Close()
+    u,_:=url.Parse(s.URL)
+    data,code,err:=fetchReplayStatistics(context.Background(),s.Client(),replayConfig{u,owner,token},hash)
+    if err!=nil||code!=200||string(data)!=raw{t.Fatal("statistics bytes changed",code,err)}
 }
