@@ -23,6 +23,10 @@ try{
  await page.goto(origin+"/beta/recorded/"+hash);
  await page.locator("#play:enabled").waitFor();
  assert.equal(await page.locator("#players .slot").count(),2);
+ await page.locator("#slot0 details").waitFor({state:"attached"});
+ assert.match(await page.locator("#slot0 summary").textContent(),/analytics slot 2/);
+ assert.equal(await page.locator("#slot0 dd").textContent(),"456");
+ assert.equal(await page.locator("#slot1 dd").textContent(),"123");
  assert.equal(await page.locator("#slot0 span").textContent(),"50%");
  assert.equal(await page.locator("#slot1 span").textContent(),"100%");
  assert.equal(await page.locator("#clock").textContent(),"5:00");
@@ -56,6 +60,8 @@ try{
  await page.goto(origin+"/beta/recorded/"+realHash);
  await page.locator("#play:enabled").waitFor();
  assert.equal(await page.locator("#players .slot").count(),6);
+ await page.getByText("Verified player statistics unavailable.",{exact:false}).waitFor();
+ assert.equal(await page.locator("#players details").count(),0);
  assert.equal(await page.locator("#slot0 span").textContent(),"33%");
  await page.locator("#view").selectOption("3d");await page.locator("#camera:enabled").waitFor({timeout:20000});
  assert.ok(await page.locator("#stage canvas:not(#pitch)").isVisible());
