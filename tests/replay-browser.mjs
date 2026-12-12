@@ -26,6 +26,8 @@ try{
  await page.locator("#slot0 details").waitFor({state:"attached"});
  assert.match(await page.locator("#slot0 summary").textContent(),/analytics slot 2/);
  assert.equal(await page.locator("#slot0 dd").textContent(),"456");
+ assert.equal(await page.locator("#slot0 dt").textContent(),"Network-observed score (not final scoreboard)");
+ assert.equal(await page.getByRole("link",{name:"View official recorded final scoreboard"}).getAttribute("href"),"/beta/matches/"+hash);
  assert.equal(await page.locator("#slot1 dd").textContent(),"123");
  assert.equal(await page.locator("#slot0 span").textContent(),"50%");
  assert.equal(await page.locator("#slot1 span").textContent(),"100%");
