@@ -48,5 +48,36 @@ export async function loadTrajectory(path,hash,signal){
  if(digest!==expected)throw Error("Checksum mismatch");
  if(typeof DecompressionStream!=="function")throw Error("Browser does not support replay decompression");
  const raw=await readBounded(new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")));
- return validate(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw)),hash);
+ const data=validate(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw)),hash);
+ Object.defineProperty(data,"wireDigest",{value:digest,enumerable:false});
+ return data;
+}
+
+const digestPattern=/^[a-f0-9]{64}$/;
+export function synchronizePlayers(mapping,summary,trajectory,statsDigest){
+ const keys=["schema_version","kind","sha256","stats_sha256","trajectory_sha256","trajectory_to_stats_slots"];
+ if(!mapping||Object.keys(mapping).length!==keys.length||!keys.every(k=>Object.hasOwn(mapping,k))||
+    mapping.schema_version!==2||mapping.kind!=="player_mapping"||mapping.sha256!==trajectory.sha256||
+    !digestPattern.test(statsDigest??"")||!digestPattern.test(trajectory.wireDigest??"")||
+    mapping.stats_sha256!==statsDigest||mapping.trajectory_sha256!==trajectory.wireDigest)throw Error("Mapping integrity mismatch");
+ const slots=mapping.trajectory_to_stats_slots,n=trajectory.player_count;
+ if(!Array.isArray(slots)||slots.length!==n||n<1||n>16||!slots.every(v=>Number.isInteger(v)&&v>=1&&v<=n)||new Set(slots).size!==n)throw Error("Invalid mapping slots");
+ if(!summary||summary.schema_version!==1||summary.sha256!==trajectory.sha256||summary.analyzer!=="subtr-actor-1.0.0"||
+    !Array.isArray(summary.players)||summary.players.length!==n||!summary.players.every((p,i)=>p&&p.slot===i+1&&p.metrics&&typeof p.metrics==="object"&&!Array.isArray(p.metrics)))throw Error("Invalid player statistics");
+ return slots.map(slot=>summary.players[slot-1]);
+}
+async function smallJSON(path,limit,signal){
+ const response=await fetch(path,{cache:"no-store",credentials:"same-origin",signal});
+ if(!response.ok||!response.body)throw Error("Statistics mapping unavailable");
+ const reader=response.body.getReader(),chunks=[];let size=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit)throw Error("Mapping response too large");chunks.push(value);}}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ return {bytes,value:JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes))};
+}
+export async function loadPlayerMapping(base,trajectory,signal){
+ const mapping=await smallJSON(base+"/player-mapping",1024,signal);
+ const stats=await smallJSON(base+"/statistics",65536,signal);
+ const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",stats.bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+ return synchronizePlayers(mapping.value,stats.value,trajectory,digest);
 }
