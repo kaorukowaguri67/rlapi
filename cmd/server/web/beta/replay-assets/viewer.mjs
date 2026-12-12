@@ -48,6 +48,7 @@ function setup(d){data=d;t=d.frames[0][0];$("scrub").min=t;$("scrub").max=d.fram
  for(const id of ["play","back","next","view","scrub"])$(id).disabled=false;$("overlay").hidden=true;$("reload").hidden=true;draw();}
 async function synchronize(d,signal){
  const notice=document.createElement("p");notice.className="notice";notice.textContent="Checking verified player statistics…";$("players").after(notice);
+ const scoreboard=document.createElement("a");scoreboard.href="/beta/matches/"+hash;scoreboard.textContent="View official recorded final scoreboard";notice.after(scoreboard);
  try{
   const players=await loadPlayerMapping(base,d,signal);
   if(closed||data!==d)return;
@@ -60,12 +61,12 @@ async function synchronize(d,signal){
     for(const [key,value] of Object.entries(fields)){
      if(count>=256||typeof value!=="number"||!Number.isFinite(value)||value<0||value>1e12)continue;
      const dt=document.createElement("dt"),dd=document.createElement("dd");
-     dt.textContent=(group+" · "+key).replaceAll("_"," ");dd.textContent=value.toLocaleString(undefined,{maximumFractionDigits:2});list.append(dt,dd);count++;
+     dt.textContent=group==="core"&&key==="score"?"Network-observed score (not final scoreboard)":(group+" · "+key).replaceAll("_"," ");dd.textContent=value.toLocaleString(undefined,{maximumFractionDigits:2});list.append(dt,dd);count++;
     }
    }
    details.append(list);$("slot"+i).append(details);
   });
-  notice.textContent="Verified playback-to-statistics mapping. Metrics are whole-match totals, not live values. Players remain anonymous.";
+  notice.textContent="Verified playback-to-statistics mapping. Metrics summarize observed replay frames, not live values or official final scoreboard totals. Players remain anonymous.";
  }catch(e){if(!closed)notice.textContent="Verified player statistics unavailable. Playback remains usable; no slot matching was assumed.";}
 }
 async function check(){if(loading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
