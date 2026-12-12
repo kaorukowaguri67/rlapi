@@ -1,4 +1,4 @@
-import {loadTrajectory,bracket,position,rotation} from "./model.mjs";
+import {loadTrajectory,loadPlayerMapping,bracket,position,rotation} from "./model.mjs";
 const $=id=>document.getElementById(id),hash=location.pathname.split("/").pop(),base="/beta/replay-api/"+hash;
 const stage=$("stage"),canvas=$("pitch"),ctx=canvas.getContext("2d");
 let data=null,t=0,playing=false,raf=0,last=0,render3d=null,loading=false,closed=false,abort=null;
@@ -46,12 +46,34 @@ function setup(d){data=d;t=d.frames[0][0];$("scrub").min=t;$("scrub").max=d.fram
  for(const g of d.goals){const btn=document.createElement("button");btn.textContent=fmt(g.time)+" · "+(g.team===0?"Blue":"Orange")+" "+g.blue_score+"–"+g.orange_score;btn.onclick=()=>seek(g.time);$("goals").append(btn);}
  if(!d.goals.length)$("goals").textContent="No recorded goal events.";
  for(const id of ["play","back","next","view","scrub"])$(id).disabled=false;$("overlay").hidden=true;$("reload").hidden=true;draw();}
+async function synchronize(d,signal){
+ const notice=document.createElement("p");notice.className="notice";notice.textContent="Checking verified player statistics…";$("players").after(notice);
+ try{
+  const players=await loadPlayerMapping(base,d,signal);
+  if(closed||data!==d)return;
+  players.forEach((p,i)=>{
+   const details=document.createElement("details"),heading=document.createElement("summary");
+   heading.textContent="Match statistics · analytics slot "+p.slot;details.append(heading);
+   const list=document.createElement("dl");let count=0;
+   for(const [group,fields] of Object.entries(p.metrics)){
+    if(!fields||typeof fields!=="object"||Array.isArray(fields))continue;
+    for(const [key,value] of Object.entries(fields)){
+     if(count>=256||typeof value!=="number"||!Number.isFinite(value)||value<0||value>1e12)continue;
+     const dt=document.createElement("dt"),dd=document.createElement("dd");
+     dt.textContent=(group+" · "+key).replaceAll("_"," ");dd.textContent=value.toLocaleString(undefined,{maximumFractionDigits:2});list.append(dt,dd);count++;
+    }
+   }
+   details.append(list);$("slot"+i).append(details);
+  });
+  notice.textContent="Verified playback-to-statistics mapping. Metrics are whole-match totals, not live values. Players remain anonymous.";
+ }catch(e){if(!closed)notice.textContent="Verified player statistics unavailable. Playback remains usable; no slot matching was assumed.";}
+}
 async function check(){if(loading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
  if(!/^[a-f0-9]{64}$/.test(hash))throw Error("Invalid replay ID");
  const res=await fetch(base+"/status",{cache:"no-store",credentials:"same-origin",signal:abort.signal});if(!res.ok)throw Error("Status unavailable ("+res.status+")");const s=await res.json();
  if(s.sha256!==hash||s.schema_version!==1)throw Error("Invalid replay status");
  const status=s.analysis?.trajectory?.state;$("status").textContent="Trajectory: "+status+" · Statistics: "+s.analysis?.stats?.state;
- if(status==="done"){const d=await loadTrajectory(base+"/trajectory",hash,abort.signal);if(!closed)setup(d);}
+ if(status==="done"){const d=await loadTrajectory(base+"/trajectory",hash,abort.signal);if(!closed){setup(d);await synchronize(d,abort.signal);}}
  else $("overlay").textContent=status==="failed"?"Trajectory analysis failed.":"Analysis not ready. Refresh status to check again.";
  }catch(e){if(!closed){$("overlay").textContent=e.message;$("status").textContent="Replay unavailable";}}finally{loading=false;$("reload").disabled=false;}}
 $("reload").onclick=check;new ResizeObserver(()=>{if(data)draw()}).observe(stage);document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
