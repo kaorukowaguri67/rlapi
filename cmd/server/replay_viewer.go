@@ -26,12 +26,19 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Referrer-Policy", "no-referrer")
     if !debugAuthorized(r) { http.Error(w,"Unauthorized",401); return }
     hash, part := r.PathValue("hash"),r.PathValue("part")
-    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory") || r.URL.RawQuery!="" {
+    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory" && part!="player-mapping") || r.URL.RawQuery!="" {
         http.Error(w,"Invalid replay request",400); return
     }
     c,err:=configuredReplay()
     if err!=nil {http.Error(w,"Replay service not configured",503);return}
     select {case replayReadGate<-struct{}{}:defer func(){<-replayReadGate}(); default:http.Error(w,"Replay service busy",429);return}
+    if part=="player-mapping" {
+        value,code,err:=fetchReplayMapping(r.Context(),replayHTTP,c,hash)
+        if err!=nil {http.Error(w,"Replay mapping unavailable",code);return}
+        w.Header().Set("Content-Type","application/json")
+        _=json.NewEncoder(w).Encode(value)
+        return
+    }
     if part=="status" {
         var value struct {
             Schema int `json:"schema_version"`
@@ -57,6 +64,36 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Content-Type","application/gzip")
     w.Header().Set("X-Trajectory-SHA256",digest)
     _,_=w.Write(data)
+}
+
+type replayMapping struct {
+    Schema int `json:"schema_version"`
+    Kind string `json:"kind"`
+    Hash string `json:"sha256"`
+    StatsHash string `json:"stats_sha256"`
+    TrajectoryHash string `json:"trajectory_sha256"`
+    Slots []int `json:"trajectory_to_stats_slots"`
+}
+
+func fetchReplayMapping(ctx context.Context,client *http.Client,c replayConfig,hash string)(replayMapping,int,error){
+    var m replayMapping
+    bad:=errors.New("invalid replay mapping")
+    if !replayHashPattern.MatchString(hash)||!replayOwnerPattern.MatchString(c.owner){return m,400,bad}
+    u:=*c.origin;u.Path="/v1/analysis/"+c.owner+"/"+hash+"/player-mapping";u.RawPath="";u.RawQuery=""
+    req,err:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
+    if err!=nil{return m,503,bad}
+    req.Header.Set("Authorization","Bearer "+c.token)
+    req.Header.Set("Accept","application/json")
+    res,err:=client.Do(req);if err!=nil{return m,503,bad};defer res.Body.Close()
+    if res.StatusCode==404||res.StatusCode==409{return m,404,bad}
+    if res.StatusCode!=200{return m,503,bad}
+    data,err:=io.ReadAll(io.LimitReader(res.Body,1025))
+    if err!=nil||len(data)>1024{return m,502,bad}
+    decoder:=json.NewDecoder(strings.NewReader(string(data)));decoder.DisallowUnknownFields()
+    if decoder.Decode(&m)!=nil||decoder.Decode(new(any))!=io.EOF||m.Schema!=2||m.Kind!="player_mapping"||m.Hash!=hash||!replayHashPattern.MatchString(m.StatsHash)||!replayHashPattern.MatchString(m.TrajectoryHash)||len(m.Slots)<1||len(m.Slots)>16{return m,502,bad}
+    seen:=make(map[int]bool,len(m.Slots))
+    for _,slot:=range m.Slots{if slot<1||slot>len(m.Slots)||seen[slot]{return m,502,bad};seen[slot]=true}
+    return m,200,nil
 }
 
 func fetchReplayTrajectory(ctx context.Context,client *http.Client,c replayConfig,hash string)([]byte,string,int,error){
