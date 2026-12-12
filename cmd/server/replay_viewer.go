@@ -26,12 +26,19 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Referrer-Policy", "no-referrer")
     if !debugAuthorized(r) { http.Error(w,"Unauthorized",401); return }
     hash, part := r.PathValue("hash"),r.PathValue("part")
-    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory" && part!="player-mapping") || r.URL.RawQuery!="" {
+    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory" && part!="player-mapping" && part!="statistics") || r.URL.RawQuery!="" {
         http.Error(w,"Invalid replay request",400); return
     }
     c,err:=configuredReplay()
     if err!=nil {http.Error(w,"Replay service not configured",503);return}
     select {case replayReadGate<-struct{}{}:defer func(){<-replayReadGate}(); default:http.Error(w,"Replay service busy",429);return}
+    if part=="statistics" {
+        data,code,err:=fetchReplayStatistics(r.Context(),replayHTTP,c,hash)
+        if err!=nil {http.Error(w,"Replay statistics unavailable",code);return}
+        w.Header().Set("Content-Type","application/json")
+        _,_=w.Write(data)
+        return
+    }
     if part=="player-mapping" {
         value,code,err:=fetchReplayMapping(r.Context(),replayHTTP,c,hash)
         if err!=nil {http.Error(w,"Replay mapping unavailable",code);return}
@@ -64,6 +71,26 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Content-Type","application/gzip")
     w.Header().Set("X-Trajectory-SHA256",digest)
     _,_=w.Write(data)
+}
+
+// Preserve the exact committed summary bytes for checksum verification.
+func fetchReplayStatistics(ctx context.Context,client *http.Client,c replayConfig,hash string)([]byte,int,error){
+    bad:=errors.New("invalid replay statistics")
+    if !replayHashPattern.MatchString(hash)||!replayOwnerPattern.MatchString(c.owner){return nil,400,bad}
+    u:=*c.origin;u.Path="/v1/analysis/"+c.owner+"/"+hash;u.RawPath="";u.RawQuery=""
+    req,err:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
+    if err!=nil{return nil,503,bad}
+    req.Header.Set("Authorization","Bearer "+c.token)
+    req.Header.Set("Accept","application/json")
+    res,err:=client.Do(req);if err!=nil{return nil,503,bad};defer res.Body.Close()
+    if res.StatusCode==404{return nil,404,bad}
+    if res.StatusCode!=200{return nil,503,bad}
+    data,err:=io.ReadAll(io.LimitReader(res.Body,65537))
+    if err!=nil||len(data)>65536{return nil,502,bad}
+    var a replayAnalysis
+    if json.Unmarshal(data,&a)!=nil||a.Schema!=1||a.Hash!=hash||a.Analyzer!="subtr-actor-1.0.0"||len(a.Players)<1||len(a.Players)>16{return nil,502,bad}
+    for i,p:=range a.Players{if p.Slot!=i+1{return nil,502,bad}}
+    return data,200,nil
 }
 
 type replayMapping struct {
