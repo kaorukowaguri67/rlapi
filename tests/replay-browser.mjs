@@ -20,7 +20,6 @@ try{
  const login=await context.request.post(origin+"/debug/login",{headers:{Origin:origin},data:{Username:"fixture-owner",Password:"fixture-password"}});
  assert.equal(login.status(),200);
  let trajectoryRequests=0;page.on("request",r=>{if(r.url().endsWith("/trajectory"))trajectoryRequests++;});
- await page.route("**/beta/replay-api/"+hash+"/recorded-scoreboard",route=>route.fulfill({json:{schema_version:1,kind:"recorded_scoreboard",source:"replay_header",sha256:hash,players:[{row:1,team:0,score:545,goals:2,assists:1,saves:null,shots:5}],blue_score:2,orange_score:1}}));
  await page.goto(origin+"/beta/recorded/"+hash);
  await page.locator("#play:enabled").waitFor();
  assert.equal(await page.locator("#players .slot").count(),2);
@@ -59,8 +58,11 @@ try{
  await page.waitForFunction(()=>document.querySelector("#overlay").textContent.includes("not ready"));
  assert.equal(await page.locator("#play").isDisabled(),true);
  assert.equal(trajectoryRequests,1);
+ await page.locator("#recorded-board table").waitFor();
+ assert.match(await page.locator("#board-result").textContent(),/545/);
  await page.goto(origin+"/beta/recorded/"+bad);
  await page.waitForFunction(()=>document.querySelector("#overlay").textContent.includes("502"));
+ await page.getByText("Recorded scoreboard unavailable. Playback and network statistics remain separate.",{exact:true}).waitFor();
  assert.equal(await page.locator("#play").isDisabled(),true);
  assert.deepEqual(errors,[]);
  const realHash="709c0cde2286a1ae0df40de7d58e650371e103f2b4dbf9c8316ac3d53913fc6e";

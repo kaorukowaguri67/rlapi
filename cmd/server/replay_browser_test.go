@@ -68,6 +68,12 @@ func TestReplayBrowser(t *testing.T){
             _=json.NewEncoder(w).Encode(map[string]any{"schema_version":2,"kind":"player_mapping","sha256":hash,"stats_sha256":fmt.Sprintf("%x",sha256.Sum256(summary)),"trajectory_sha256":fmt.Sprintf("%x",sha256.Sum256(packed)),"trajectory_to_stats_slots":[]int{2,1}})
         case "/v1/analysis/legacy/"+hash:
             w.Header().Set("Content-Type","application/json");_,_=w.Write(summary)
+        case "/v1/analysis/legacy/"+hash+"/recorded-scoreboard","/v1/analysis/legacy/"+pendingHash+"/recorded-scoreboard":
+            h:=strings.Split(r.URL.Path,"/")[4]
+            w.Header().Set("Content-Type","application/json")
+            _=json.NewEncoder(w).Encode(map[string]any{"schema_version":1,"kind":"recorded_scoreboard","source":"replay_header","sha256":h,"players":[]any{map[string]any{"row":1,"team":0,"score":545,"goals":2,"assists":1,"saves":nil,"shots":5}},"blue_score":2,"orange_score":1})
+        case "/v1/analysis/legacy/"+badHash+"/recorded-scoreboard","/v1/analysis/legacy/"+realHash+"/recorded-scoreboard":
+            w.WriteHeader(404)
         case "/v1/analysis/legacy/"+realHash+"/player-mapping":
             w.WriteHeader(404)
         default: t.Errorf("unexpected upstream path: %s",r.URL.Path);w.WriteHeader(404)
