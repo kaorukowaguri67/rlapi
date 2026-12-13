@@ -1,7 +1,7 @@
 import {loadTrajectory,loadPlayerMapping,bracket,position,rotation} from "./model.mjs";
 const $=id=>document.getElementById(id),hash=location.pathname.split("/").pop(),base="/beta/replay-api/"+hash;
 const stage=$("stage"),canvas=$("pitch"),ctx=canvas.getContext("2d");
-let data=null,t=0,playing=false,raf=0,last=0,render3d=null,loading=false,closed=false,abort=null;
+let data=null,t=0,playing=false,raf=0,last=0,render3d=null,loading=false,closed=false,abort=null,boardLoading=false,boardAbort=null;
 const colors=["#72b6ff","#ffab65"];
 const fmt=n=>{const sign=n<0?"−":"";n=Math.floor(Math.abs(n));return sign+Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 const stop=()=>{playing=false;cancelAnimationFrame(raf);raf=0;last=0;$("play").textContent="Play"};
@@ -70,7 +70,10 @@ async function synchronize(d,signal){
  }catch(e){if(!closed)notice.textContent="Verified player statistics unavailable. Playback remains usable; no slot matching was assumed.";}
 }
 async function loadRecordedBoard(signal){
- const status=$("board-status"),result=$("board-result");
+ if(boardLoading||closed)return;
+ boardLoading=true;
+ const status=$("board-status"),result=$("board-result"),retry=$("board-retry");
+ retry.disabled=true;status.textContent="Checking recorded scoreboard…";
  try{
   const response=await fetch(base+"/recorded-scoreboard",{credentials:"same-origin",cache:"no-store",signal});
   if(!response.ok)throw Error("unavailable");
@@ -87,9 +90,16 @@ async function loadRecordedBoard(signal){
    wrap.append(table);result.append(wrap);
   }
   status.textContent="Final values from replay header. Recorded rows are not playback player slots.";
- }catch(e){if(!closed){result.replaceChildren();status.textContent="Recorded scoreboard unavailable. Playback and network statistics remain separate.";}}
+  retry.hidden=true;
+ }catch(e){if(!closed){result.replaceChildren();status.textContent="Recorded scoreboard unavailable. Playback and network statistics remain separate.";retry.hidden=false;}}
+ finally{boardLoading=false;retry.disabled=false;}
 }
-async function check(){if(loading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
+$("board-retry").onclick=async()=>{
+ if(loading||boardLoading||closed||!/^[a-f0-9]{64}$/.test(hash))return;
+ boardAbort=new AbortController();$("reload").disabled=true;
+ try{await loadRecordedBoard(boardAbort.signal);}finally{boardAbort=null;if(!closed)$("reload").disabled=false;}
+};
+async function check(){if(loading||boardLoading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
  if(!/^[a-f0-9]{64}$/.test(hash))throw Error("Invalid replay ID");
  const res=await fetch(base+"/status",{cache:"no-store",credentials:"same-origin",signal:abort.signal});if(!res.ok)throw Error("Status unavailable ("+res.status+")");const s=await res.json();
  if(s.sha256!==hash||s.schema_version!==1)throw Error("Invalid replay status");
@@ -98,4 +108,4 @@ async function check(){if(loading||data||closed)return;loading=true;$("reload").
  else $("overlay").textContent=status==="failed"?"Trajectory analysis failed.":"Analysis not ready. Refresh status to check again.";
  }catch(e){if(!closed){$("overlay").textContent=e.message;$("status").textContent="Replay unavailable";}}finally{if(!closed&&/^[a-f0-9]{64}$/.test(hash))await loadRecordedBoard(abort.signal);loading=false;$("reload").disabled=false;}}
 $("reload").onclick=check;new ResizeObserver(()=>{if(data)draw()}).observe(stage);document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
-window.addEventListener("pagehide",()=>{closed=true;stop();abort?.abort();render3d?.dispose()});check();
+window.addEventListener("pagehide",()=>{closed=true;stop();abort?.abort();boardAbort?.abort();render3d?.dispose()});check();

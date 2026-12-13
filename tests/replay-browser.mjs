@@ -20,6 +20,12 @@ try{
  const login=await context.request.post(origin+"/debug/login",{headers:{Origin:origin},data:{Username:"fixture-owner",Password:"fixture-password"}});
  assert.equal(login.status(),200);
  let trajectoryRequests=0;page.on("request",r=>{if(r.url().endsWith("/trajectory"))trajectoryRequests++;});
+ let boardRequests=0;
+ await page.route("**/beta/replay-api/"+hash+"/recorded-scoreboard",async route=>{
+  boardRequests++;
+  if(boardRequests===1)return route.fulfill({status:503,body:"temporary fixture failure"});
+  await route.continue();
+ });
  await page.goto(origin+"/beta/recorded/"+hash);
  await page.locator("#play:enabled").waitFor();
  assert.equal(await page.locator("#players .slot").count(),2);
@@ -29,9 +35,15 @@ try{
  assert.equal(await page.locator("#slot0 dt").textContent(),"Network-observed score (not final scoreboard)");
  assert.equal(await page.getByRole("link",{name:"View official recorded final scoreboard"}).getAttribute("href"),"/beta/matches/"+hash);
  assert.equal(await page.locator("#slot1 dd").textContent(),"123");
+ await page.locator("#board-retry:enabled").waitFor();
+ assert.equal(await page.locator("#play").isEnabled(),true);
+ await page.locator("#board-retry").click();
  await page.locator("#recorded-board table").waitFor();
  assert.match(await page.locator("#board-result").textContent(),/545/);
  assert.match(await page.locator("#board-status").textContent(),/not playback player slots/);
+ assert.equal(boardRequests,2);
+ assert.equal(await page.locator("#board-retry").isVisible(),false);
+ assert.equal(trajectoryRequests,1);
  assert.equal(await page.locator("#slot0 dd").textContent(),"456");
  assert.equal(await page.locator("#slot0 span").textContent(),"50%");
  assert.equal(await page.locator("#slot1 span").textContent(),"100%");
