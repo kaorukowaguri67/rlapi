@@ -69,6 +69,26 @@ async function synchronize(d,signal){
   notice.textContent="Verified playback-to-statistics mapping. Metrics summarize observed replay frames, not live values or official final scoreboard totals. Players remain anonymous.";
  }catch(e){if(!closed)notice.textContent="Verified player statistics unavailable. Playback remains usable; no slot matching was assumed.";}
 }
+async function loadRecordedBoard(signal){
+ const status=$("board-status"),result=$("board-result");
+ try{
+  const response=await fetch(base+"/recorded-scoreboard",{credentials:"same-origin",cache:"no-store",signal});
+  if(!response.ok)throw Error("unavailable");
+  const v=await response.json(),number=n=>n===null||Number.isInteger(n)&&n>=0&&n<=2147483647;
+  const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+  if(!exact(v,["schema_version","kind","source","sha256","players","blue_score","orange_score"])||v.schema_version!==1||v.kind!=="recorded_scoreboard"||v.source!=="replay_header"||v.sha256!==hash||!number(v.blue_score)||!number(v.orange_score)||!(v.players===null||Array.isArray(v.players)&&v.players.length<=64&&v.players.every((p,i)=>exact(p,["row","team","score","goals","assists","saves","shots"])&&p.row===i+1&&[0,1,null].includes(p.team)&&["score","goals","assists","saves","shots"].every(k=>number(p[k])))))throw Error("invalid");
+  if(closed)return;
+  result.replaceChildren();
+  const score=document.createElement("p");score.textContent="Blue "+(v.blue_score??"—")+" · Orange "+(v.orange_score??"—");result.append(score);
+  if(v.players?.length){
+   const wrap=document.createElement("div");wrap.className="score-table";const table=document.createElement("table"),head=table.createTHead().insertRow(),body=table.createTBody();
+   for(const label of ["Recorded row","Team","Score","G","A","Saves","Shots"]){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);}
+   for(const p of v.players){const row=body.insertRow();for(const value of [p.row,p.team===0?"Blue":p.team===1?"Orange":"—",p.score,p.goals,p.assists,p.saves,p.shots])row.insertCell().textContent=value??"—";}
+   wrap.append(table);result.append(wrap);
+  }
+  status.textContent="Final values from replay header. Recorded rows are not playback player slots.";
+ }catch(e){if(!closed){result.replaceChildren();status.textContent="Recorded scoreboard unavailable. Playback and network statistics remain separate.";}}
+}
 async function check(){if(loading||data||closed)return;loading=true;$("reload").disabled=true;abort=new AbortController();try{
  if(!/^[a-f0-9]{64}$/.test(hash))throw Error("Invalid replay ID");
  const res=await fetch(base+"/status",{cache:"no-store",credentials:"same-origin",signal:abort.signal});if(!res.ok)throw Error("Status unavailable ("+res.status+")");const s=await res.json();
@@ -76,6 +96,6 @@ async function check(){if(loading||data||closed)return;loading=true;$("reload").
  const status=s.analysis?.trajectory?.state;$("status").textContent="Trajectory: "+status+" · Statistics: "+s.analysis?.stats?.state;
  if(status==="done"){const d=await loadTrajectory(base+"/trajectory",hash,abort.signal);if(!closed){setup(d);await synchronize(d,abort.signal);}}
  else $("overlay").textContent=status==="failed"?"Trajectory analysis failed.":"Analysis not ready. Refresh status to check again.";
- }catch(e){if(!closed){$("overlay").textContent=e.message;$("status").textContent="Replay unavailable";}}finally{loading=false;$("reload").disabled=false;}}
+ }catch(e){if(!closed){$("overlay").textContent=e.message;$("status").textContent="Replay unavailable";}}finally{if(!closed&&/^[a-f0-9]{64}$/.test(hash))await loadRecordedBoard(abort.signal);loading=false;$("reload").disabled=false;}}
 $("reload").onclick=check;new ResizeObserver(()=>{if(data)draw()}).observe(stage);document.addEventListener("visibilitychange",()=>{if(document.hidden)stop()});
 window.addEventListener("pagehide",()=>{closed=true;stop();abort?.abort();render3d?.dispose()});check();

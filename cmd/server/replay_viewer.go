@@ -26,12 +26,19 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Referrer-Policy", "no-referrer")
     if !debugAuthorized(r) { http.Error(w,"Unauthorized",401); return }
     hash, part := r.PathValue("hash"),r.PathValue("part")
-    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory" && part!="player-mapping" && part!="statistics") || r.URL.RawQuery!="" {
+    if !replayHashPattern.MatchString(hash) || (part!="status" && part!="trajectory" && part!="player-mapping" && part!="statistics" && part!="recorded-scoreboard") || r.URL.RawQuery!="" {
         http.Error(w,"Invalid replay request",400); return
     }
     c,err:=configuredReplay()
     if err!=nil {http.Error(w,"Replay service not configured",503);return}
     select {case replayReadGate<-struct{}{}:defer func(){<-replayReadGate}(); default:http.Error(w,"Replay service busy",429);return}
+    if part=="recorded-scoreboard" {
+        data,code,err:=fetchRecordedScoreboard(r.Context(),replayHTTP,c,hash)
+        if err!=nil {http.Error(w,"Recorded scoreboard unavailable",code);return}
+        w.Header().Set("Content-Type","application/json")
+        _,_=w.Write(data)
+        return
+    }
     if part=="statistics" {
         data,code,err:=fetchReplayStatistics(r.Context(),replayHTTP,c,hash)
         if err!=nil {http.Error(w,"Replay statistics unavailable",code);return}
@@ -71,6 +78,47 @@ func replayViewerAPI(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Content-Type","application/gzip")
     w.Header().Set("X-Trajectory-SHA256",digest)
     _,_=w.Write(data)
+}
+
+// Validate a bounded numeric-only header scoreboard. Its rows are not player slots.
+func fetchRecordedScoreboard(ctx context.Context,client *http.Client,c replayConfig,hash string)([]byte,int,error){
+    bad:=errors.New("invalid recorded scoreboard")
+    if !replayHashPattern.MatchString(hash)||!replayOwnerPattern.MatchString(c.owner){return nil,400,bad}
+    u:=*c.origin;u.Path="/v1/analysis/"+c.owner+"/"+hash+"/recorded-scoreboard";u.RawPath="";u.RawQuery=""
+    req,err:=http.NewRequestWithContext(ctx,http.MethodGet,u.String(),nil)
+    if err!=nil{return nil,503,bad}
+    req.Header.Set("Authorization","Bearer "+c.token)
+    req.Header.Set("Accept","application/json")
+    res,err:=client.Do(req);if err!=nil{return nil,503,bad};defer res.Body.Close()
+    if res.StatusCode==404{return nil,404,bad}
+    if res.StatusCode!=200{return nil,503,bad}
+    data,err:=io.ReadAll(io.LimitReader(res.Body,65537))
+    if err!=nil||len(data)>65536{return nil,502,bad}
+    var board map[string]json.RawMessage
+    if json.Unmarshal(data,&board)!=nil||len(board)!=7{return nil,502,bad}
+    exact:=func(m map[string]json.RawMessage,keys ...string)bool{
+        if len(m)!=len(keys){return false};for _,k:=range keys{if _,ok:=m[k];!ok{return false}};return true
+    }
+    numeric:=func(raw json.RawMessage,max int64)bool{
+        if string(raw)=="null"{return true};var n int64
+        return len(raw)>0&&json.Unmarshal(raw,&n)==nil&&n>=0&&n<=max
+    }
+    var digest,kind,source string
+    if !exact(board,"schema_version","kind","source","sha256","players","blue_score","orange_score")||
+        string(board["schema_version"])!="1"||json.Unmarshal(board["sha256"],&digest)!=nil||digest!=hash||
+        json.Unmarshal(board["kind"],&kind)!=nil||kind!="recorded_scoreboard"||
+        json.Unmarshal(board["source"],&source)!=nil||source!="replay_header"||
+        !numeric(board["blue_score"],2147483647)||!numeric(board["orange_score"],2147483647){return nil,502,bad}
+    var rows []map[string]json.RawMessage
+    if json.Unmarshal(board["players"],&rows)!=nil||len(rows)>64{return nil,502,bad}
+    for i,p:=range rows{
+        var row int
+        if !exact(p,"row","team","score","goals","assists","saves","shots")||json.Unmarshal(p["row"],&row)!=nil||row!=i+1||!numeric(p["team"],1){return nil,502,bad}
+        for _,k:=range []string{"score","goals","assists","saves","shots"}{if !numeric(p[k],2147483647){return nil,502,bad}}
+    }
+    // Reserialize the validated object rather than forwarding arbitrary raw JSON.
+    safe,err:=json.Marshal(board);if err!=nil{return nil,502,bad}
+    return safe,200,nil
 }
 
 // Preserve the exact committed summary bytes for checksum verification.

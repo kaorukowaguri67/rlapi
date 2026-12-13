@@ -16,7 +16,7 @@ import (
 
 func TestReplayViewerAuth(t *testing.T){
     mux:=http.NewServeMux();registerReplayViewer(mux)
-    for _,part:=range []string{"status","trajectory","player-mapping","statistics"}{
+    for _,part:=range []string{"status","trajectory","player-mapping","statistics","recorded-scoreboard"}{
         res:=httptest.NewRecorder()
         mux.ServeHTTP(res,httptest.NewRequest("GET","/beta/replay-api/"+strings.Repeat("a",64)+"/"+part,nil))
         if res.Code!=401 || !strings.Contains(res.Header().Get("Cache-Control"),"no-store"){t.Fatal("private endpoint exposed")}
@@ -99,4 +99,25 @@ func TestReplayStatisticsExactBytes(t *testing.T){
     u,_:=url.Parse(s.URL)
     data,code,err:=fetchReplayStatistics(context.Background(),s.Client(),replayConfig{u,owner,token},hash)
     if err!=nil||code!=200||string(data)!=raw{t.Fatal("statistics bytes changed",code,err)}
+}
+
+func TestRecordedScoreboardProxy(t *testing.T){
+    owner,hash,token:=strings.Repeat("a",32),strings.Repeat("b",64),strings.Repeat("c",64)
+    valid:=fmt.Sprintf(`{"schema_version":1,"kind":"recorded_scoreboard","source":"replay_header","sha256":"%s","players":[{"row":1,"team":0,"score":545,"goals":2,"assists":1,"saves":null,"shots":5}],"blue_score":2,"orange_score":1}`,hash)
+    for _,tc:=range []struct{name,body string;upstream,want int}{
+        {"valid",valid,200,200},
+        {"private",strings.Replace(valid,`"row":1`,`"row":1,"name":"private"`,1),200,502},
+        {"wrong row",strings.Replace(valid,`"row":1`,`"row":2`,1),200,502},
+        {"wrong digest",strings.Replace(valid,hash,strings.Repeat("e",64),1),200,502},
+        {"negative",strings.Replace(valid,"545","-1",1),200,502},
+        {"missing","{}",404,404},
+    }{t.Run(tc.name,func(t *testing.T){
+        s:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+            if r.URL.Path!="/v1/analysis/"+owner+"/"+hash+"/recorded-scoreboard"||r.Header.Get("Authorization")!="Bearer "+token{t.Error("scope or auth")}
+            w.WriteHeader(tc.upstream);_,_=w.Write([]byte(tc.body))
+        }));defer s.Close()
+        u,_:=url.Parse(s.URL)
+        _,code,err:=fetchRecordedScoreboard(context.Background(),s.Client(),replayConfig{u,owner,token},hash)
+        if code!=tc.want||(err==nil)!=(tc.want==200){t.Fatalf("code %d err %v",code,err)}
+    })}
 }
