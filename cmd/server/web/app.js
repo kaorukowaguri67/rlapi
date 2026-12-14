@@ -3339,12 +3339,26 @@ function initLiveLeaderboard(){
 function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
- let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,zoom=1,pan=1,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
+ let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,zoom=1,pan=1,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
  const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
  const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
  const filtered=m=>data.filter(p=>p.playlist_id===m);
+ // Reference promotion cutoffs from late-2026 community tracking tables;
+ // not official guaranteed boundaries (promotion/demotion hysteresis varies).
+ const rankGuides={10:[[815,"D I"],[875,"D II"],[934,"D III"],[994,"C I"],[1048,"C II"],[1107,"C III"],[1166,"GC I"],[1226,"GC II"],[1288,"GC III"],[1341,"SSL"]],11:[[835,"D I"],[914,"D II"],[994,"D III"],[1075,"C I"],[1195,"C II"],[1314,"C III"],[1435,"GC I"],[1575,"GC II"],[1715,"GC III"],[1861,"SSL"]],13:[[835,"D I"],[915,"D II"],[995,"D III"],[1075,"C I"],[1195,"C II"],[1315,"C III"],[1435,"GC I"],[1575,"GC II"],[1712,"GC III"],[1868,"SSL"]]};
+ function latestSession(all){
+  let session=null;
+  for(let i=1;i<all.length;i++){
+   const p=all[i],prev=all[i-1];
+   if(p.event==="season_change"||p.event==="counter_reset"||(p.season&&prev.season&&p.season!==prev.season)){session=null;continue;}
+   if(!["single_match","multiple_matches"].includes(p.event)||!Number.isFinite(p.matches_delta)||p.matches_delta<=0)continue;
+   if(!session||p.t-session.last>45*60000)session={net:0,count:0,last:p.t};
+   session.net+=Number.isFinite(p.mmr_delta)?p.mmr_delta:p.mmr-prev.mmr;session.count+=p.matches_delta;session.last=p.t;
+  }
+  return session;
+ }
  function baseWindow(){const end=custom?custom.end:Date.now();return [custom?custom.start:end-days*DAY,end];}
  function windowFor(){const [start,end]=baseWindow(),span=(end-start)/zoom,offset=(end-start-span)*pan;return [start+offset,start+offset+span];}
  function updateZoom(){set("historyZoomLevel",zoom.toFixed(zoom%1?1:0)+"×");$("historyResetZoom").hidden=zoom===1;$("historyMiniWindow").style.left=(pan*(1-1/zoom)*100)+"%";$("historyMiniWindow").style.width=(100/zoom)+"%";const [start,end]=windowFor();set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));}
@@ -3366,6 +3380,12 @@ function initRecordedHistory(){
   set("historyCurrent",number(all.at(-1)?.mmr));set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
   set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to recorded peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
+  const session=latestSession(all);set("historySession",session?deltaText(session.net)+" MMR · "+session.count+" matches":"—");
+  $("historySession").title="Latest observed match session; new session after 45 minutes without a recorded match. Not exact match timestamps.";
+  const milestones=$("historyMilestones");milestones.replaceChildren();
+  const promotions=visible.filter((p,i)=>i>0&&Number.isInteger(p.tier)&&Number.isInteger(visible[i-1].tier)&&visible[i-1].tier>0&&p.tier>visible[i-1].tier&&p.season&&p.season===visible[i-1].season&&!["season_change","counter_reset"].includes(p.event));
+  for(const p of promotions.slice(-8)){const badge=document.createElement("span");badge.textContent="🏆 "+rankName(p.tier)+" · "+fmtDate(p.t);milestones.appendChild(badge);}
+  milestones.hidden=!promotions.length;
   for(const [id,span] of [["historyToday",1],["historyWeek",7]]){const subset=all.filter(p=>p.t>=Date.now()-span*DAY);set(id,deltaText(subset.length>1?subset.at(-1).mmr-subset[0].mmr:NaN));}
   const changes=visible.slice(1).filter(p=>p.event==="single_match").map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
   const groups=new Map();
@@ -3386,6 +3406,15 @@ function initRecordedHistory(){
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),lo=peakScale?Math.min(0,...values):Math.min(...values)-15,hi=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity)+15,x=at=>l+(r-l)*(at-start)/Math.max(1,end-start),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let i=0;i<5;i++){const yy=t+(b-t)*i/4;node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(hi-(hi-lo)*i/4),"end");}
   for(let i=0;i<3;i++){const at=start+(end-start)*i/2;label(l+(r-l)*i/2,h-7,new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}),i===0?"start":i===2?"end":"middle");}
+  if(ranks&&!compare){
+   let lastY=-Infinity;
+   for(const [threshold,name] of [...rankGuides[mode]].reverse()){
+    if(threshold<lo||threshold>hi)continue;
+    const yy=y(threshold);if(yy-lastY<16)continue;lastY=yy;
+    node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"#d6a348","stroke-opacity":.65,"stroke-dasharray":"7 5","pointer-events":"none"});
+    const text=node("text",{x:r-3,y:Math.max(t+10,yy-4),"text-anchor":"end",fill:"#d6a348","font-size":10,"pointer-events":"none"});text.textContent=name+" ≈"+threshold;
+   }
+  }
   const palette={10:"#6aa9ff",11:"#c67aff",13:"#38c5ae"};
   for(const a of series){
    const c=a.m===mode?"var(--history-line)":palette[a.m];const ps=a.p.map(p=>({x:x(p.t),y:y(p.mmr)}));
@@ -3408,14 +3437,14 @@ function initRecordedHistory(){
  root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;zoom=1;pan=1;days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
- // Advanced preview-only controls remain in source, but cannot display fabricated analysis.
- for(const id of ["historyRanks","historyMilestones","historySession"]) {const el=$(id);if(el)el.hidden=true;}
+ $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
+ $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
  $("historyZoomIn").addEventListener("click",()=>setZoom(zoom*2));$("historyZoomOut").addEventListener("click",()=>setZoom(zoom/2));$("historyZoomReset").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyResetZoom").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyLatest").addEventListener("click",()=>{pan=1;render();});
  const mini=$("historyMinimap");function panAt(e){if(zoom===1)return;const r=mini.getBoundingClientRect(),f=(e.clientX-r.left)/Math.max(1,r.width);pan=Math.max(0,Math.min(1,(f-0.5/zoom)/(1-1/zoom)));render();}
  mini.addEventListener("pointerdown",e=>{mini.setPointerCapture?.(e.pointerId);panAt(e);});mini.addEventListener("pointermove",e=>{if(mini.hasPointerCapture?.(e.pointerId))panAt(e);});
  svg.addEventListener("dblclick",()=>setZoom(zoom*2));svg.addEventListener("wheel",e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();setZoom(zoom*(e.deltaY<0?1.25:.8));},{passive:false});
- $("historySession")?.parentElement?.setAttribute("hidden","");
+ $("historySession").hidden=false;$("historySession").parentElement.hidden=false;
  $("historyCustomDurationPane").hidden=true;$("historyCustomDatesPane").hidden=false;$("historyCustomDurationTab").hidden=true;$("historyCustomDatesTab").setAttribute("aria-selected","true");
  const date=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
  $("historyCustomFrom").value=date(Date.now()-7*DAY);$("historyCustomTo").value=date(Date.now());$("historyCustomFrom").max=$("historyCustomTo").max=date(Date.now());
