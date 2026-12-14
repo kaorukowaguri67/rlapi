@@ -209,11 +209,39 @@ func (a *App) runRankProbe(playlist int) map[string]interface{} {
  raw,e:=a.rpc.ProbeSkillLeaderboardRanks(ctx,pid,ids)
  out["rank_for_users"]=decodedRankProbe(raw,e,aliases)
  values:=map[string]interface{}{}
+ var trackedSkill rlapi.GetSkillLeaderboardValueForUserResponse
+ trackedSkillOK:=false
  for _,player:=range ids{
   raw,e:=a.rpc.ProbeSkillLeaderboardValue(ctx,pid,player)
   values[aliases[string(player)]]=decodedRankProbe(raw,e,aliases)
+  if player==id&&e==nil&&json.Unmarshal(raw,&trackedSkill)==nil&&trackedSkill.HasSkill&&validBoardMMR(trackedSkill.MMR)&&board!=nil&&trackedSkill.LeaderboardID==board.LeaderboardID{trackedSkillOK=true}
  }
  out["value_for_user"]=values
+ platform,account,parseErr:=rlapi.ParsePlayerID(string(id))
+ if parseErr==nil{out["tracked_platform"]=string(platform)}
+ if board!=nil{
+  summaries:=[]map[string]interface{}{}
+  for _,g:=range board.Platforms{
+   valid,above,equal,below:=0,0,0,0
+   exact,normalized:=false,false
+   minMMR,maxMMR:=math.Inf(1),math.Inf(-1)
+   for _,p:=range g.Players{
+    if p.PlayerID==id{exact=true}
+    pp,pa,pe:=rlapi.ParsePlayerID(string(p.PlayerID))
+    if parseErr==nil&&pe==nil&&strings.EqualFold(string(pp),string(platform))&&strings.EqualFold(pa,account){normalized=true}
+    if p.PlayerID==""||!validBoardMMR(p.MMR){continue}
+    valid++
+    minMMR=math.Min(minMMR,p.MMR);maxMMR=math.Max(maxMMR,p.MMR)
+    if trackedSkillOK{switch{case p.MMR>trackedSkill.MMR:above++;case p.MMR<trackedSkill.MMR:below++;default:equal++}}
+   }
+   summary:=map[string]interface{}{"platform":g.Platform,"returned":len(g.Players),"valid":valid,"tracked_exact_id_found":exact,"tracked_normalized_id_found":normalized}
+   if valid>0{summary["lowest_mmr"]=boardMMR(minMMR);summary["highest_mmr"]=boardMMR(maxMMR)}
+   if trackedSkillOK{summary["above_tracked"]=above;summary["equal_tracked"]=equal;summary["below_tracked"]=below}
+   summaries=append(summaries,summary)
+  }
+  out["platform_counts"]=summaries
+ }
+ if trackedSkillOK{out["tracked_mmr"]=boardMMR(trackedSkill.MMR)}
  out["status"]="probe complete"
  return out
 }
