@@ -2605,7 +2605,7 @@ function startDashboardExtras(){
   if(extrasStarted||document.documentElement.classList.contains("debug-entry"))return;
   extrasStarted=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    try{initHistoryPreview();}catch(err){rlPerf.fault("History initialization failed",err);}
+    try{initRecordedHistory();initLiveLeaderboard();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
     void loadProfile();
     void updateTwitchLive();
   }));
@@ -3233,4 +3233,112 @@ function initHistoryPreview(){
   scrub.addEventListener("blur",()=>{tip.hidden=true;});
   if("ResizeObserver" in window)new ResizeObserver(()=>{if(Math.floor(plot.clientWidth)!==width||Math.floor(svg.clientHeight)!==height)draw();}).observe(plot);else window.addEventListener("resize",()=>draw());
   draw(true);updateNavigator();
+}
+
+
+// Live dashboard: only observed server snapshots, never preview samples.
+function initLiveLeaderboard(){
+ const root=document.getElementById("liveLeaderboard");if(!root)return;
+ const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
+ let mode=11,request=0;
+ const fmt=n=>Number(n).toLocaleString();
+ async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";}catch{season.textContent="Season unavailable";}}
+ function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
+ async function load(){
+  const seq=++request;status.textContent="Refreshing live leaderboard…";
+  try{
+   const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
+   rows.replaceChildren();position.textContent=d.tracked?.position>0?"Your global listed position: #"+fmt(d.tracked.position):d.reported_position>0?"Game-reported position: #"+fmt(d.reported_position)+" (scope unverified)":"Your exact global position is not available.";
+   if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
+   const groups=Array.isArray(d.groups)?d.groups:[];
+   for(const g of groups){
+    add("h3",rows,g.global?"Global · cross-platform":(g.platform||"Game-returned leaderboard · scope unverified"));
+    const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
+    const head=add("tr",add("thead",table));for(const t of ["Position","Player","MMR"])add("th",head,t);
+    const body=add("tbody",table);
+    for(const p of g.players||[]){
+     const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
+     for(const val of ["#"+fmt(p.position),p.name+(p.tracked?" · YOU":""),fmt(p.mmr)]){const cell=add("td",tr,val);cell.style.padding="7px 5px";}
+    }
+   }
+   if(d.tracked&&!groups.some(g=>g.players?.some(p=>p.tracked))){
+    const mine=add("p",rows,"★ Your account · "+fmt(d.tracked.mmr)+" MMR");mine.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";
+   }
+   status.textContent=(d.stale?"Cached · refresh failed":"Live leaderboard")+" · "+new Date(d.fetched_at).toLocaleString();
+  }catch{if(seq!==request)return;rows.replaceChildren();position.textContent="Your position is unavailable";status.textContent="Live leaderboard unavailable · retry with Refresh.";}
+ }
+ root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));rows.replaceChildren();position.textContent="Loading your position…";void load();}));
+ document.getElementById("boardRefresh").addEventListener("click",load);
+ void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+}
+function initRecordedHistory(){
+ const root=document.getElementById("mmrPreview");if(!root)return;
+ const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
+ let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1;
+ const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+ const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
+ const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
+ const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
+ const filtered=m=>data.filter(p=>p.playlist_id===m);
+ function windowFor(){const end=custom?custom.end:Date.now();return [custom?custom.start:end-days*DAY,end];}
+ function points(m){const [start,end]=windowFor();return filtered(m).filter(p=>p.t>=start&&p.t<=end);}
+ function deltaText(v){return Number.isFinite(v)?(v>0?"+":"")+number(v):"—";}
+ function stop(){if(playTimer!==null)clearInterval(playTimer);playTimer=null;$("historyPlayPause").setAttribute("aria-label","Play history");$("historyPlayPause").querySelector("path")?.setAttribute("d","M7 5 L18 12 L7 19 Z");}
+ function choose(i){
+  if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;
+  scrub.value=selected;svg.querySelector("#liveCursor")?.remove();const g=node("g",{id:"liveCursor"});node("line",{x1:q.x,x2:q.x,y1:12,y2:Math.max(20,svg.viewBox.baseVal.height-26),stroke:"var(--muted)","stroke-dasharray":"4 4"},g);node("circle",{cx:q.x,cy:q.y,r:5,fill:"var(--history-line)",stroke:"white","stroke-width":1},g);
+  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left=Math.max(4,Math.min(q.x+8,plot.clientWidth-190))+"px";tip.style.top="8px";set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
+ }
+ function render(){
+  stop();tip.hidden=true;selected=-1;svg.replaceChildren();visible=points(mode);coords=[];
+  const all=filtered(mode),peak=all.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);
+  const latest=visible.at(-1),first=visible[0];
+  set("historyCurrent",number(all.at(-1)?.mmr));set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
+  set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to recorded peak":"—");
+  set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
+  for(const [id,span] of [["historyToday",1],["historyWeek",7]]){const subset=all.filter(p=>p.t>=Date.now()-span*DAY);set(id,deltaText(subset.length>1?subset.at(-1).mmr-subset[0].mmr:NaN));}
+  const changes=visible.slice(1).map((p,i)=>p.mmr-visible[i].mmr);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
+  const w=Math.max(100,plot.clientWidth),h=Math.max(160,svg.clientHeight),l=48,r=w-14,t=12,b=h-27;
+  svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
+  const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
+  if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");set("historyDetail","No points in selected period");return;}
+  const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),lo=Math.min(...values)-15,hi=Math.max(...values)+15,x=at=>l+(r-l)*(at-start)/Math.max(1,end-start),y=v=>b-(b-t)*(v-lo)/(hi-lo);
+  for(let i=0;i<5;i++){const yy=t+(b-t)*i/4;node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(hi-(hi-lo)*i/4),"end");}
+  for(let i=0;i<3;i++){const at=start+(end-start)*i/2;label(l+(r-l)*i/2,h-7,new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}),i===0?"start":i===2?"end":"middle");}
+  const palette={10:"#6aa9ff",11:"#c67aff",13:"#38c5ae"};
+  for(const a of series){
+   const c=a.m===mode?"var(--history-line)":palette[a.m];const ps=a.p.map(p=>({x:x(p.t),y:y(p.mmr)}));
+   if(a.m===mode)coords=ps;
+   for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,stroke=dynamic&&a.m===mode&&!compare?(d>0?"var(--history-gain)":d<0?"var(--history-loss)":c):c;node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":2,"stroke-linecap":"round"});}
+   if(ps.length===1)node("circle",{cx:ps[0].x,cy:ps[0].y,r:4,fill:c});
+  }
+  if(peak&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
+  set("historyDetail",visible.length+" observed snapshots · select a point for details");
+  const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
+ }
+ async function refresh(){
+  if(loading)return;loading=true;
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent="● Recorded history · "+data.length+" snapshots · checked "+new Date().toLocaleTimeString();render();}
+  catch{failed=true;status.textContent=data.length?"● Cached snapshots · refresh failed":"● History unavailable · no demo fallback";render();}finally{loading=false;}
+ }
+ root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
+ $("historyCompare").addEventListener("click",e=>{compare=!compare;e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
+ $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
+ // Advanced preview-only controls remain in source, but cannot display fabricated analysis.
+ for(const id of ["historyRanks","historyPeakScale","historySelectRange","historyRecovery","historySelection","historyTimeAnalysis","historyMilestones","historySession","historySpeedToggle"]) {const el=$(id);if(el)el.hidden=true;}
+ for(const cls of [".history-overview-head",".history-navigator-controls",".history-minimap",".history-mini-ruler"]) {const el=root.querySelector(cls);if(el)el.style.display="none";}
+ $("historySession")?.parentElement?.setAttribute("hidden","");
+ $("historyCustomDurationPane").hidden=true;$("historyCustomDatesPane").hidden=false;$("historyCustomDurationTab").hidden=true;$("historyCustomDatesTab").setAttribute("aria-selected","true");
+ const date=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+ $("historyCustomFrom").value=date(Date.now()-7*DAY);$("historyCustomTo").value=date(Date.now());$("historyCustomFrom").max=$("historyCustomTo").max=date(Date.now());
+ $("historyCustomButton").addEventListener("click",()=>{const p=$("historyCustomPanel");p.hidden=!p.hidden;$("historyCustomButton").setAttribute("aria-expanded",String(!p.hidden));});
+ $("historyCustomClose").addEventListener("click",()=>{$("historyCustomPanel").hidden=true;$("historyCustomButton").setAttribute("aria-expanded","false");});
+ $("historyCustomApply").addEventListener("click",()=>{const start=new Date($("historyCustomFrom").value+"T00:00:00").getTime(),end=Math.min(Date.now(),new Date($("historyCustomTo").value+"T23:59:59").getTime());if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>90*DAY){set("historyCustomHint","Choose a valid range of up to 90 days.");return;}custom={start,end};root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));$("historyCustomButton").setAttribute("aria-pressed","true");$("historyCustomClose").click();render();});
+ function nearest(e){if(!coords.length)return;const x=(e.clientX-svg.getBoundingClientRect().left)*svg.viewBox.baseVal.width/Math.max(1,svg.clientWidth);let best=0;for(let i=1;i<coords.length;i++)if(Math.abs(coords[i].x-x)<Math.abs(coords[best].x-x))best=i;choose(best);}
+ svg.addEventListener("pointermove",nearest);svg.addEventListener("pointerdown",nearest);svg.addEventListener("pointerleave",()=>{tip.hidden=true;});scrub.addEventListener("input",()=>choose(Number(scrub.value)));
+ function play(reset){if(playTimer!==null){stop();return;}if(!visible.length)return;if(reset||selected===visible.length-1||selected<0)choose(0);$("historyPlayPause").setAttribute("aria-label","Pause history");$("historyPlayPause").querySelector("path")?.setAttribute("d","M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z");playTimer=setInterval(()=>{if(selected>=visible.length-1){stop();return;}choose(selected+1);},Math.max(50,Math.min(450,7000/visible.length)));}
+ $("historyPlayPause").addEventListener("click",()=>play(false));$("historyReplay").addEventListener("click",()=>{stop();play(true);});
+ if("ResizeObserver" in window)new ResizeObserver(render).observe(plot);
+ render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
