@@ -128,7 +128,7 @@ func (a *App) leaderboardHandler(w http.ResponseWriter,r *http.Request) {
  if ok && time.Since(previous.FetchedAt)<2*time.Minute {writeJSON(w,http.StatusOK,previous);return}
  if time.Now().After(leaderboardCache.retry[playlist]) {
   fresh,e:=a.fetchLeaderboard(playlist)
-  if e==nil {leaderboardCache.values[playlist]=fresh;writeJSON(w,http.StatusOK,fresh);return}
+  if e==nil {rememberBoardAvatars(fresh);leaderboardCache.values[playlist]=fresh;writeJSON(w,http.StatusOK,fresh);return}
   leaderboardCache.retry[playlist]=time.Now().Add(30*time.Second)
  }
  if ok {previous.Stale=true;writeJSON(w,http.StatusOK,previous);return}
