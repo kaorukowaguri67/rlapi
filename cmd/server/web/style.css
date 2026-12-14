@@ -891,3 +891,19 @@ html.debug-safe #loadingScreen{display:none!important}
 html.debug-safe main *,html.debug-safe .bg-layer,html.debug-safe .peak-art{animation-duration:0.001ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important}
 html.debug-safe .reveal-item{opacity:1!important;visibility:visible!important;transform:none!important}
 html.debug-safe #perfDashboard .perf-eyebrow:after{content:" / SAFE MODE";color:#b79c60}
+
+/* Live history navigator: one shared time scale and semantic MMR colors. */
+#mmrPreview{--mmr-gain:#45c994;--mmr-loss:#f27180}
+:root[data-theme="kaoruko"] #mmrPreview{--mmr-gain:#168150;--mmr-loss:#bc324d}
+#mmrPreview [data-mmr-sign="gain"]{color:var(--mmr-gain)}
+#mmrPreview [data-mmr-sign="loss"]{color:var(--mmr-loss)}
+#mmrPreview [data-mmr-sign="neutral"]{color:var(--text)}
+#mmrPreview #historyMinimap{height:64px;touch-action:none;isolation:isolate;cursor:grab}
+#mmrPreview #historyMiniSvg{width:100%;height:100%;display:block}
+#mmrPreview #historyMiniWindow{top:0;bottom:0;height:100%;border:1.5px solid var(--history-line);background:color-mix(in srgb,var(--history-line) 8%,transparent);box-shadow:0 0 0 1000px rgba(0,0,0,.28);border-radius:3px;transition:none!important}
+#mmrPreview #historyMiniWindow.history-mini-zoomed::before,#mmrPreview #historyMiniWindow.history-mini-zoomed::after{content:"";position:absolute;top:50%;width:3px;height:18px;background:var(--history-line);border-radius:2px;transform:translateY(-50%)}
+#mmrPreview #historyMiniWindow::before{left:2px}
+#mmrPreview #historyMiniWindow::after{right:2px}
+#mmrPreview #historyMiniWindow:not(.history-mini-zoomed){box-shadow:none}
+#mmrPreview #historyMinimap.is-dragging{cursor:grabbing}
+#mmrPreview #historyMiniRuler{font-variant-numeric:tabular-nums}
