@@ -71,7 +71,7 @@ var seasonHeading = regexp.MustCompile(`(?is)<h[23]\b[^>]*>(.*?)</h[23]>`)
 var seasonTag = regexp.MustCompile(`(?s)<[^>]*>`)
 var seasonTitle = regexp.MustCompile(`(?i)^Season\s+([0-9]{1,3})$`)
 var seasonArticleLink = regexp.MustCompile(`(?i)href\s*=\s*["']((?:https://www\.rocketleague\.com)?/news/[a-z0-9-]+/?)["']`)
-var seasonLive = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})(?:\s+Rocket Pass)?\s+(?:is now live|has arrived|is live)\b`)
+var seasonLive = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})(?:\s+Rocket Pass)?\s+(?:is now live|has arrived|is live|live)\b`)
 var seasonLaunch = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})\s+(?:launches|starts|begins|kicks off)\s+(?:on\s+)?([A-Za-z]+\s+[0-9]{1,2},\s+[0-9]{4})`)
 
 func officialSeasonPage(endpoint string) (string, error) {
@@ -136,36 +136,47 @@ func seasonNumberFromLink(link string) int {
  m:=seasonNumberInLink.FindStringSubmatch(link);if m==nil{return 0};n,_:=strconv.Atoi(m[1]);return n
 }
 func detectOfficialSeason(now time.Time) (int, error) {
+ return detectSeasonFromPages(now,officialSeasonPage)
+}
+
+// Explicitly verified by the dated December 14 announcement. The fallback
+// expires at the start of the published final day (Pacific time), rather than
+// assuming an exact rollover hour that the announcement does not specify.
+func detectSeasonFromPages(now time.Time, page func(string)(string,error)) (int,error) {
+ knownStart:=time.Date(2026,12,14,19,44,0,0,time.UTC)
+ knownEnd:=time.Date(2027,3,18,8,0,0,0,time.UTC)
  best,candidate:=0,0
- // Season 25 has a dated, official live announcement. Consult it directly
- // even while the homepage and news listing still advertise Season 24.
- if !now.Before(time.Date(2026,12,14,19,44,0,0,time.UTC)) {
+ if !now.Before(knownStart)&&now.Before(knownEnd){
   best=25
+  // Verify the direct official article even if the news index is stale.
+  // The known dated announcement remains a fallback for transient failures.
+  if article,err:=page(confirmedSeason25URL);err==nil&&!confirmedSeasonLaunch(article,25,now){
+   log.Printf("Season 25 announcement wording changed; retaining verified launch observation")
+  }
  }
- if home,err:=officialSeasonPage(officialSeasonURL);err==nil{
+ if home,err:=page(officialSeasonURL);err==nil{
   candidate=homepageSeason(home)
-  if candidate==24 && best==0 {best=24}
+  if candidate==24&&now.Before(knownStart){best=24}
  }
  seen:=make(map[string]bool)
  checked:=0
  for _,indexURL:=range []string{officialNewsURL,officialPatchURL}{
-  index,err:=officialSeasonPage(indexURL);if err!=nil{continue}
+  index,err:=page(indexURL);if err!=nil{continue}
   for _,match:=range seasonArticleLink.FindAllStringSubmatch(index,-1){
-   link:=match[1]
-   n:=seasonNumberFromLink(link)
-   if n<=best || n<24 {continue}
+   link:=match[1];n:=seasonNumberFromLink(link)
+   if n<=best||n<24{continue}
+   // Do not re-confirm an expired season from its historical announcement.
+   if n<=25&&!now.Before(knownEnd){continue}
    if strings.HasPrefix(link,"/"){link="https://www.rocketleague.com"+link}
    if seen[link]{continue};seen[link]=true
    if n>candidate{candidate=n}
-   if checked>=5{break};checked++
-   article,err:=officialSeasonPage(link)
+   if checked>=5{continue};checked++
+   article,err:=page(link)
    if err==nil&&confirmedSeasonLaunch(article,n,now)&&n>best{best=n}
   }
  }
  if candidate>best{return candidate,fmt.Errorf("official launch not yet confirmed for season %d",candidate)}
  if best==0{return 0,fmt.Errorf("active season unavailable")}
- // A known season is not guaranteed to remain current after its published end.
- if best==25 && !now.Before(time.Date(2027,3,19,8,0,0,0,time.UTC)){return best,fmt.Errorf("Season 25 has passed its published end")}
  return best,nil
 }
 
