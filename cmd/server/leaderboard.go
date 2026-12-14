@@ -31,6 +31,8 @@ type boardGroup struct {
  Global bool `json:"global"`
  ReturnedCount int `json:"returned_count"`
  ValidCount int `json:"valid_count"`
+ DuplicateCount int `json:"duplicate_count"`
+ ConflictCount int `json:"conflict_count"`
 }
 type boardResult struct {
  Playlist int `json:"playlist"`
@@ -77,6 +79,29 @@ func boardPlayerPlatform(player rlapi.PlayerID) string {
 }
 func boardMMR(v float64) int { return int(math.Round(v*20+100)) }
 func validBoardMMR(v float64) bool { return !math.IsNaN(v)&&!math.IsInf(v,0)&&v*20+100>=0&&v*20+100<=10000 }
+// Canonical platform account identity; do not merge linked accounts across platforms.
+func boardAccountKey(player rlapi.PlayerID) string {
+ platform,id,err:=rlapi.ParsePlayerID(string(player))
+ if err!=nil||platform==""||id==""{return ""}
+ p:=strings.ToLower(string(platform))
+ if p=="epic"||p=="epicgames"{p="epic";id=strings.ToLower(id)}
+ return p+"|"+id
+}
+func rankBoardPlayers(input []rlapi.LeaderboardPlayer)([]rlapi.LeaderboardPlayer,int,int){
+ unique:=map[string]rlapi.LeaderboardPlayer{}
+ duplicates,conflicts:=0,0
+ for _,p:=range input{
+  key:=boardAccountKey(p.PlayerID)
+  if key==""||!validBoardMMR(p.MMR){continue}
+  if old,ok:=unique[key];ok{duplicates++;if old.MMR!=p.MMR{conflicts++};continue}
+  // Keep first observation when the same API response supplies conflicting values.
+  unique[key]=p
+ }
+ out:=make([]rlapi.LeaderboardPlayer,0,len(unique))
+ for _,p:=range unique{out=append(out,p)}
+ sort.Slice(out,func(i,j int)bool{if out[i].MMR==out[j].MMR{return boardAccountKey(out[i].PlayerID)<boardAccountKey(out[j].PlayerID)};return out[i].MMR>out[j].MMR})
+ return out,duplicates,conflicts
+}
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  a.mu.Lock()
  defer a.mu.Unlock()
@@ -86,36 +111,35 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  id:=rlapi.PlayerID(rankPlayerID)
  b,err:=a.rpc.GetSkillLeaderboard(ctx,rlapi.PlaylistID(playlist),false)
  if err!=nil{return boardResult{},err}
+ if b==nil{return boardResult{},fmt.Errorf("missing leaderboard response")}
  out:=boardResult{Playlist:playlist,DisplayLimit:boardDisplayLimit,Groups:[]boardGroup{},FetchedAt:time.Now().UTC()}
  // The documented Value field is not an ordinal rank. Never use it as one.
  // Sort the actual returned scores, retaining full precision before rounding.
- combined:=map[rlapi.PlayerID]rlapi.LeaderboardPlayer{}
+ combined:=[]rlapi.LeaderboardPlayer{}
+ trackedKey:=boardAccountKey(id)
  hasGlobal:=false
  for _,group:=range b.Platforms {
   g:=boardGroup{Platform:group.Platform,Global:boardGlobal(group.Platform),Players:[]boardPlayer{},ReturnedCount:len(group.Players)}
-  players:=append([]rlapi.LeaderboardPlayer(nil),group.Players...)
-  sort.SliceStable(players,func(i,j int)bool{return players[i].MMR>players[j].MMR})
+  players,duplicates,conflicts:=rankBoardPlayers(group.Players)
+  g.DuplicateCount,g.ConflictCount=duplicates,conflicts
   position:=0
   for _,p:=range players {
-   if !validBoardMMR(p.MMR)||p.PlayerID==""{continue}
    position++
-   row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
+   row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
-   if old,ok:=combined[p.PlayerID];!ok||p.MMR>old.MMR{combined[p.PlayerID]=p}
+   combined=append(combined,p)
   }
   g.ValidCount=position
   if len(g.Players)>0{out.Groups=append(out.Groups,g);hasGlobal=hasGlobal||g.Global}
  }
  if len(out.Groups)==0{return boardResult{},fmt.Errorf("empty leaderboard response")}
  if !hasGlobal {
-  players:=make([]rlapi.LeaderboardPlayer,0,len(combined))
-  for _,p:=range combined{players=append(players,p)}
-  sort.Slice(players,func(i,j int)bool{if players[i].MMR==players[j].MMR{return players[i].PlayerID<players[j].PlayerID};return players[i].MMR>players[j].MMR})
-  g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(players),ValidCount:len(players)}
+  players,duplicates,conflicts:=rankBoardPlayers(combined)
+  g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(combined),ValidCount:len(players),DuplicateCount:duplicates,ConflictCount:conflicts}
   for i,p:=range players{
-   row:=boardPlayer{Position:i+1,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
-   if row.Tracked{out.CombinedPosition=i+1}
+   row:=boardPlayer{Position:i+1,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
+   if row.Tracked{out.CombinedPosition=i+1;copy:=row;out.Tracked=&copy}
    if i<boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
   out.Groups=append([]boardGroup{g},out.Groups...)
