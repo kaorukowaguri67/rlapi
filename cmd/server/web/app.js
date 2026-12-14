@@ -2980,16 +2980,13 @@ function initRecordedHistory(){
    set(id,result.matches?deltaText(result.net):"—");set(id+"Note",(result.matches?result.matches+" observed matches":"No confirmed match interval")+((result.resetIntervals+result.unknownIntervals+result.boundaryIntervals)?" · partial data":""));
    if(id==="historyWeek"){
     let warning=$("historyWeekResetWarning");
-    if(!warning){warning=document.createElement("small");warning.id="historyWeekResetWarning";warning.className="history-metric-note";warning.style.cssText="min-height:0;color:var(--muted);border-left:2px solid var(--control-accent);padding-left:7px";$(id+"Note").after(warning);}
+    if(!warning){warning=document.createElement("small");warning.id="historyWeekResetWarning";warning.className="history-metric-note";warning.style.cssText="min-height:0;color:var(--muted)";$(id+"Note").after(warning);}
     const resetInWindow=officialResets.some(r=>r.t>=start&&r.t<=now)||result.resetIntervals>0;
     warning.hidden=!resetInWindow;
-    warning.textContent=resetInWindow?"The new season changed your rating. Your 7-day total may be missing some match results from around that time.":"";
+    warning.textContent=resetInWindow?"Season reset excluded.":"";
    }
-   const audit=$(id+"Audit");if(audit){audit.replaceChildren();const summary=document.createElement("summary");summary.textContent="Calculation details";audit.appendChild(summary);const info=document.createElement("p");info.textContent="Counted: "+deltaText(result.net)+" MMR · "+result.matches+" matches. Excluded: "+result.resetIntervals+" reset intervals ("+deltaText(result.resetDelta)+" MMR), "+result.boundaryIntervals+" boundary intervals ("+deltaText(result.boundaryDelta)+" MMR), "+result.unknownIntervals+" uncertain intervals ("+deltaText(result.unknownDelta)+" known MMR change). Missing baseline changes are unknown.";audit.appendChild(info);const list=document.createElement("div");list.className="history-audit-list";for(const entry of result.entries.slice(-100).reverse()){const row=document.createElement("div");row.textContent=fmtDate(entry.t)+" · "+deltaText(entry.delta)+" MMR · "+entry.kind+(entry.count===null?"":" · "+entry.count+" match"+(entry.count===1?"":"es"));list.appendChild(row);}if(result.entries.length>100){const note=document.createElement("small");note.textContent="Latest 100 intervals shown; totals include all loaded intervals.";audit.appendChild(note);}audit.appendChild(list);}
    if(el){el.title=result.matches+" recorded matches · "+result.resetIntervals+" reset intervals excluded"+(result.resetIntervals?" (observed reset interval "+deltaText(result.resetDelta)+" MMR)":"")+" · "+(result.unknownIntervals+result.boundaryIntervals)+" uncertain intervals excluded";el.dataset.mmrSign=result.matches?(result.net>0?"gain":result.net<0?"loss":"neutral"):"neutral";el.style.color="";}
   }
-  const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
-  if(detail)detail.textContent="Today starts at midnight. We only count rating changes from matches we tracked."+(period.resetIntervals?" Changes caused by the new season are not counted as wins or losses.":"");
   $("historyDelta").title="Raw change between first and last visible snapshot, including season adjustments; not gameplay-only MMR.";
   function sign(id,value){$(id).dataset.mmrSign=Number.isFinite(value)?value>0?"gain":value<0?"loss":"neutral":"neutral";}
   sign("historyDelta",first&&latest?latest.mmr-first.mmr:NaN);sign("historySession",session?.net);
@@ -3014,7 +3011,7 @@ function initRecordedHistory(){
    card.append(head,result,track,footer);timeRows.appendChild(card);
   }
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||"device local time";
-  set("historyTimeBest",(total?total+" attributable matches":"No matches with a reliable time window")+" · "+zone+" · selected date range (independent of graph zoom)."+(analysis.excluded?" "+analysis.excluded+" matches excluded because their observation intervals crossed a time or range boundary.":"")+(analysis.resetIntervals?" "+analysis.resetIntervals+" reset intervals excluded.":"")+(analysis.unknownIntervals?" "+analysis.unknownIntervals+" uncertain intervals excluded.":""));
+  set("historyTimeBest",(total?total+" tracked matches":"No tracked matches")+" · "+zone+((analysis.excluded||analysis.resetIntervals||analysis.unknownIntervals)?" · Partial data":""));
   const recovery=$("historyRecovery");let highWater=-Infinity,drop=0,priorPeak=null,trough=null;
   for(let i=0;i<visible.length;i++){const p=visible[i];if(p.event==="season_change"||p.event==="counter_reset"||(i>0&&crossedReset(visible[i-1],p))){highWater=-Infinity;drop=0;priorPeak=null;trough=null;}highWater=Math.max(highWater,p.mmr);if(highWater-p.mmr>drop){drop=highWater-p.mmr;priorPeak=highWater;trough=p.mmr;}}
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
@@ -3056,8 +3053,8 @@ function initRecordedHistory(){
  }
  async function refresh(){
   if(loading)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent="● Recorded history · "+data.length+" loaded snapshots · "+(data.length?"latest observation "+fmtDate(data.at(-1).t):"no observations")+" · checked "+new Date().toLocaleTimeString();render();}
-  catch{failed=true;status.textContent=data.length?"● Cached snapshots · refresh failed":"● History unavailable · no demo fallback";render();}finally{loading=false;}
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+  catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
  root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
