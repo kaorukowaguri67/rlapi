@@ -3366,6 +3366,24 @@ function initRecordedHistory(){
   return markers.sort((a,b)=>a.t-b.t);
  }
  function crossedReset(prev,p){return p.event==="season_change"||p.event==="counter_reset"||officialResets.some(r=>prev.t<r.t&&p.t>=r.t)||(p.season&&prev.season&&p.season!=="Season unknown"&&prev.season!=="Season unknown"&&p.season!==prev.season);}
+ // Attribute match MMR only to observed match intervals; reset and unknown
+ // intervals are reported separately, never treated as gameplay losses.
+ function periodMatchStats(all,start,end){
+  const result={net:0,matches:0,resetDelta:0,resetIntervals:0,unknownIntervals:0,boundaryIntervals:0,observations:0};
+  for(let i=0;i<all.length;i++){
+   const p=all[i];if(p.t<start||p.t>end)continue;result.observations++;
+   if(i===0){result.unknownIntervals++;continue;}
+   const prev=all[i-1],delta=p.mmr-prev.mmr;
+   if(!Number.isFinite(delta))continue;
+   if(crossedReset(prev,p)){result.resetDelta+=delta;result.resetIntervals++;continue;}
+   const matchCount=Number(p.matches_delta);
+   if(["single_match","multiple_matches"].includes(p.event)&&Number.isInteger(matchCount)&&matchCount>0){
+    if(prev.t<start){result.boundaryIntervals++;continue;}
+    result.net+=delta;result.matches+=matchCount;
+   }else if(delta!==0||p.event==="unknown_interval"){result.unknownIntervals++;}
+  }
+  return result;
+ }
  function drawResetMarkers(start,end,l,r,t,b){
   for(const reset of resetMarkers()){
    if(reset.t<start||reset.t>end)continue;
@@ -3417,10 +3435,18 @@ function initRecordedHistory(){
   const promotions=visible.filter((p,i)=>i>0&&Number.isInteger(p.tier)&&Number.isInteger(visible[i-1].tier)&&visible[i-1].tier>0&&p.tier>visible[i-1].tier&&p.season&&p.season===visible[i-1].season&&!["season_change","counter_reset"].includes(p.event));
   for(const p of promotions.slice(-8)){const badge=document.createElement("span");badge.textContent="🏆 "+rankName(p.tier)+" · "+fmtDate(p.t);milestones.appendChild(badge);}
   milestones.hidden=!promotions.length;
-  for(const [id,span] of [["historyToday",1],["historyWeek",7]]){const subset=all.filter(p=>p.t>=Date.now()-span*DAY);set(id,deltaText(subset.length>1?subset.at(-1).mmr-subset[0].mmr:NaN));}
+  const now=Date.now(),midnight=new Date(now);midnight.setHours(0,0,0,0);
+  for(const [id,start] of [["historyToday",midnight.getTime()],["historyWeek",now-7*DAY]]){
+   const result=periodMatchStats(all,start,now),el=$(id);
+   set(id,result.matches?deltaText(result.net):"—");
+   if(el){el.title=result.matches+" recorded matches · "+result.resetIntervals+" reset intervals excluded"+(result.resetIntervals?" (observed reset interval "+deltaText(result.resetDelta)+" MMR)":"")+" · "+(result.unknownIntervals+result.boundaryIntervals)+" uncertain intervals excluded";el.style.color=result.matches?(result.net>0?"var(--history-gain)":result.net<0?"var(--history-loss)":""):"";}
+  }
+  const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
+  if(detail)detail.textContent="Today and last 7 days: recorded match MMR only. Today begins at local midnight."+(period.resetIntervals?" Selected graph contains a reset interval of "+deltaText(period.resetDelta)+" MMR (may include matches; excluded from gameplay totals).":"")+" Uncertain and cross-boundary intervals are excluded; — means no confirmed match interval.";
+  $("historyDelta").title="Raw change between first and last visible snapshot, including season adjustments; not gameplay-only MMR.";
   const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
   const groups=new Map();
-  for(const p of visible){if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
+  for(let i=1;i<visible.length;i++){const p=visible[i];if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta)||crossedReset(visible[i-1],p))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
   const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
   const ordered=[...groups].sort((a,b)=>a[0]-b[0]);
