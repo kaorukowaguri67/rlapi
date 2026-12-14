@@ -2780,7 +2780,7 @@ function initLiveLeaderboard(){
 function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
- let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceFrame=null,entranceArmed=true,graphInView=false,zoom=1,pan=1,smartFit=true,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
+ let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceFrame=null,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,smartFit=true,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
  const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
@@ -2959,7 +2959,11 @@ function initRecordedHistory(){
   morphFrame=requestAnimationFrame(tick);
  }
  function stop(){if(playTimer!==null)cancelAnimationFrame(playTimer);playTimer=null;playbackIcon(false);}
- function revealAt(progress){if(!replayRect||!coords.length)return;const n=Math.max(0,Math.min(coords.length-1,progress)),i=Math.floor(n),j=Math.min(coords.length-1,i+1),t=n-i,p=coords[i],q=coords[j],x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;replayRect.setAttribute("width",String(Math.max(0,x+9)));const cursor=svg.querySelector("#liveCursor");if(cursor){const line=cursor.querySelector("line"),dot=cursor.querySelector("circle");line?.setAttribute("x1",x);line?.setAttribute("x2",x);dot?.setAttribute("cx",x);dot?.setAttribute("cy",y);}}
+ function playbackDistances(points){const out=[0];for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];out.push(out[i-1]+Math.max(2,Math.hypot(b.x-a.x,b.y-a.y)));}return out;}
+ function distanceProgress(distances,distance){const last=distances.length-1;if(last<=0)return 0;if(distance>=distances[last])return last;if(distance<=0)return 0;let lo=0,hi=last;while(hi-lo>1){const mid=(lo+hi)>>1;if(distances[mid]<=distance)lo=mid;else hi=mid;}return lo+(distance-distances[lo])/(distances[hi]-distances[lo]);}
+ function progressDistance(distances,p){const i=Math.floor(p),j=Math.min(distances.length-1,i+1);return distances[i]+(distances[j]-distances[i])*(p-i);}
+ function moveCursor(x,y){if(!cursorGroup)return;cursorGroup.setAttribute("transform","translate("+x+" "+y+")");cursorLine.setAttribute("y1",12-y);cursorLine.setAttribute("y2",Math.max(20,plotHeight-26)-y);const sx=x*plotWidth/Math.max(1,svg.viewBox.baseVal.width);tip.style.transform="translate3d("+Math.max(4,Math.min(sx-70,plotWidth-170))+"px,"+Math.max(4,y-44)+"px,0)";}
+ function revealAt(progress){if(!replayRect||!coords.length)return;const n=Math.max(0,Math.min(coords.length-1,progress)),i=Math.floor(n),j=Math.min(coords.length-1,i+1),t=n-i,p=coords[i],q=coords[j],x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;replayRect.setAttribute("width",String(Math.max(0,x+9)));moveCursor(x,y);}
  function clearReplay(){replayActive=false;replayProgress=0;if(replayRect)replayRect.setAttribute("width","100%");}
  function stopEntrance(){if(entranceFrame!==null)cancelAnimationFrame(entranceFrame);entranceFrame=null;if(replayRect&&!replayActive)replayRect.setAttribute("width","100%");}
  function entranceVisibility(armed,inView,ratio){if(ratio<=.05)return {armed:true,inView:false};if(ratio>=.25)return {armed,inView:true};return {armed,inView};}
@@ -2972,9 +2976,10 @@ function initRecordedHistory(){
  }
 
  function choose(i){
-  if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;const localPeak=visiblePeakPoint(visible),isPeak=localPeak===p;
-  scrub.value=selected;svg.querySelector("#liveCursor")?.remove();const g=node("g",{id:"liveCursor"});node("line",{x1:q.x,x2:q.x,y1:12,y2:Math.max(20,svg.viewBox.baseVal.height-26),stroke:"var(--muted)","stroke-dasharray":"4 4"},g);node("circle",{cx:q.x,cy:q.y,r:5,fill:isPeak?"#e8b94f":"var(--history-line)",stroke:"white","stroke-width":1},g);
-  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(isPeak?" · Range peak":"")+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left=Math.max(4,Math.min(q.x-70,plot.clientWidth-170))+"px";tip.style.top=Math.max(4,q.y-44)+"px";tip.style.transform="none";set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
+  if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;const isPeak=rangePeakPoint===p;
+  if(!cursorGroup){cursorGroup=node("g",{id:"liveCursor","pointer-events":"none"});cursorLine=node("line",{x1:0,x2:0,stroke:"var(--muted)","stroke-dasharray":"4 4"},cursorGroup);cursorDot=node("circle",{cx:0,cy:0,r:5,stroke:"white","stroke-width":1},cursorGroup);}
+  scrub.value=selected;cursorDot.setAttribute("fill",isPeak?"#e8b94f":"var(--history-line)");
+  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(isPeak?" · Range peak":"")+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left="0";tip.style.top="0";if(playTimer===null)moveCursor(q.x,q.y);set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
  }
  function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}
  function peakAxisBounds(values,full,reference){
@@ -2982,8 +2987,8 @@ function initRecordedHistory(){
   return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
  }
  function render(){
-  viewNow=Date.now();stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();visible=points(mode);coords=[];updateZoom();drawMini();
-  const all=filtered(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);
+  viewNow=Date.now();stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
+  const all=filtered(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);rangePeakPoint=rangePeak;
   const storedPeak=verifiedPeaks.get(mode),storedMMR=validHistoricalPeak(storedPeak)?Math.round(Number(storedPeak.peak_mmr)):null,reference=Math.max(peak?.mmr??-Infinity,storedMMR??-Infinity),hasReference=Number.isFinite(reference);
   const peakButton=$("historyPeakScale");peakButton.disabled=!hasReference;peakButton.title=hasReference?(peakScale?"Full scale includes historical peak of "+number(reference)+" MMR; click to fit visible MMR":"Fit visible MMR; click to include historical peak of "+number(reference)+" MMR"):"No historical peak available yet";
   const latest=visible.at(-1),first=visible[0];
@@ -3039,7 +3044,7 @@ function initRecordedHistory(){
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
   const w=Math.max(100,plot.clientWidth),h=Math.max(160,svg.clientHeight),l=43,r=w-15,t=25,b=h-35;
-  svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
+  svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
@@ -3081,13 +3086,13 @@ function initRecordedHistory(){
    }
   }
   set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
-  updateSelection();maybeEntrance();
+  replayDistances=playbackDistances(coords);updateSelection();maybeEntrance();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
  async function refresh(){
-  if(loading||playTimer!==null)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
-  catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";render();}finally{loading=false;}
+  if(loading||playTimer!==null||replayActive||entranceFrame!==null)return;loading=true;
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+  catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive&&entranceFrame===null)render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
  root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
@@ -3096,7 +3101,7 @@ function initRecordedHistory(){
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
- window.addEventListener("rl-historical-peaks-updated",()=>{if(peakScale||$("historyPeakScale").disabled)render();});
+ window.addEventListener("rl-historical-peaks-updated",()=>{if(playTimer===null&&!replayActive&&entranceFrame===null&&(peakScale||$("historyPeakScale").disabled))render();});
   $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,all=filtered(mode),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
  const mini=$("historyMinimap");let drag=null,dragFrame=0;
  mini.tabIndex=0;mini.setAttribute("aria-label","Timeline navigator: drag viewport or its edges; use arrow keys to pan");
@@ -3185,15 +3190,15 @@ function initRecordedHistory(){
   const last=visible.length-1;
   if(!last){choose(0);return;}
   if(reset||!replayActive||replayProgress>=last){replayProgress=0;choose(0);}
-  replayActive=true;const from=replayProgress,begin=performance.now(),interval=Math.max(8,Math.min(650,7000/last))/speed;
+  replayActive=true;const total=replayDistances[last],from=progressDistance(replayDistances,replayProgress),begin=performance.now(),duration=Math.max(1800,Math.min(9000,1800+total*5))/speed;
   playbackIcon(true);revealAt(from);
-  function frame(now){replayProgress=playbackProgress(from,now-begin,interval,last);const i=Math.floor(replayProgress);if(i!==selected)choose(i);revealAt(replayProgress);
+  function frame(now){replayProgress=distanceProgress(replayDistances,Math.min(total,from+Math.max(0,now-begin)*total/duration));const i=Math.floor(replayProgress);if(i!==selected)choose(i);revealAt(replayProgress);
    if(replayProgress>=last){clearReplay();stop();return;}playTimer=requestAnimationFrame(frame);
   }
   playTimer=requestAnimationFrame(frame);
  }
  $("historyPlayPause").addEventListener("click",()=>play(false));$("historyReplay").addEventListener("click",()=>{stop();play(true);});
- if("ResizeObserver" in window){let width=plot.clientWidth,height=plot.clientHeight;new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===width&&h===height)return;width=w;height=h;if(playTimer===null)render();}).observe(plot);}
+ if("ResizeObserver" in window){let width=plot.clientWidth,height=plot.clientHeight;new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===width&&h===height)return;width=w;height=h;if(playTimer===null&&!replayActive&&entranceFrame===null)render();}).observe(plot);}
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else maybeEntrance();});
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
