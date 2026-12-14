@@ -37,17 +37,23 @@ var boardAvatarClient=&http.Client{
  },
 }
 
+// Keep avatar authorization independent of slow game RPC/cache refresh.
+var boardAvatarRoster=struct{
+ sync.RWMutex
+ ids map[string]time.Time
+}{ids:make(map[string]time.Time)}
+func rememberBoardAvatars(b boardResult){
+ boardAvatarRoster.Lock();defer boardAvatarRoster.Unlock()
+ now:=time.Now()
+ for id,expires:=range boardAvatarRoster.ids{if now.After(expires){delete(boardAvatarRoster.ids,id)}}
+ for _,g:=range b.Groups{for _,p:=range g.Players{
+  if p.SteamProfileURL!=""{id:=strings.TrimPrefix(p.SteamProfileURL,"https://steamcommunity.com/profiles/");boardAvatarRoster.ids[id]=now.Add(24*time.Hour)}
+ }}
+}
 func boardAvatarAllowed(id string) bool{
- expected:=boardSteamProfileURL(rlapi.NewPlayerID(rlapi.PlatformSteam,id))
- if expected==""{return false}
- if !leaderboardCache.TryLock(){return false}
- defer leaderboardCache.Unlock()
- for _,b:=range leaderboardCache.values{
-  for _,g:=range b.Groups{
-   for _,p:=range g.Players{if p.SteamProfileURL==expected{return true}}
-  }
- }
- return false
+ if boardSteamProfileURL(rlapi.NewPlayerID(rlapi.PlatformSteam,id))==""{return false}
+ boardAvatarRoster.RLock();defer boardAvatarRoster.RUnlock()
+ return time.Now().Before(boardAvatarRoster.ids[id])
 }
 
 func safeBoardAvatar(raw string)string{
@@ -75,12 +81,14 @@ func fetchBoardAvatar(ctx context.Context,id string) string {
  if resp.StatusCode!=http.StatusOK{return ""}
  var doc struct{
   ID string `xml:"steamID64"`
+  Tiny string `xml:"avatarIcon"`
   Small string `xml:"avatarMedium"`
   Full string `xml:"avatarFull"`
  }
  if xml.NewDecoder(io.LimitReader(resp.Body,1<<20)).Decode(&doc)!=nil||strings.TrimSpace(doc.ID)!=id{return ""}
  if small:=safeBoardAvatar(doc.Small);small!=""{return small}
- return safeBoardAvatar(doc.Full)
+ if full:=safeBoardAvatar(doc.Full);full!=""{return full}
+ return safeBoardAvatar(doc.Tiny)
 }
 
 func boardAvatarHandler(w http.ResponseWriter,r *http.Request){
@@ -113,20 +121,23 @@ func boardAvatarHandler(w http.ResponseWriter,r *http.Request){
   if len(boardAvatarCache.entries)>=3000{for key,v:=range boardAvatarCache.entries{if v.ready==nil{delete(boardAvatarCache.entries,key);break}}}
  }
  if len(boardAvatarCache.entries)>=3000{boardAvatarCache.Unlock();http.Error(w,"Avatar cache busy",http.StatusServiceUnavailable);return}
+ previousURL:="";if current:=boardAvatarCache.entries[id];current!=nil{previousURL=current.url}
  entry=&boardAvatarEntry{ready:make(chan struct{})};boardAvatarCache.entries[id]=entry
  boardAvatarCache.Unlock()
  // Detached, bounded context lets concurrent visitors share the result.
- ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+ ctx,cancel:=context.WithTimeout(context.Background(),35*time.Second)
  avatar:=fetchBoardAvatar(ctx,id);cancel()
  boardAvatarCache.Lock()
- entry.url=avatar;ttl:=6*time.Hour;if avatar==""{ttl=3*time.Minute}
+ ttl:=6*time.Hour
+ if avatar==""{avatar=previousURL;ttl=45*time.Second}
+ entry.url=avatar
  entry.expires=time.Now().Add(ttl);close(entry.ready);entry.ready=nil
  boardAvatarCache.Unlock()
  sendBoardAvatar(w,r,avatar)
 }
 
 func sendBoardAvatar(w http.ResponseWriter,r *http.Request,avatar string){
- if avatar==""{w.Header().Set("Cache-Control","public, max-age=120");http.NotFound(w,r);return}
+ if avatar==""{w.Header().Set("Cache-Control","no-store");http.NotFound(w,r);return}
  w.Header().Set("Cache-Control","public, max-age=1800")
  http.Redirect(w,r,avatar,http.StatusFound)
 }
