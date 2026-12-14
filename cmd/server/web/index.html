@@ -8,7 +8,32 @@
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
 html.debug-entry #perfLogin:not([hidden]){display:block}
+html.boot-scroll-lock,html.boot-scroll-lock body{overflow:hidden!important;overscroll-behavior:none!important}
+html.boot-scroll-lock body{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;touch-action:none}
+html.boot-scroll-lock #loadingScreen{touch-action:none;overscroll-behavior:none}
 </style>
+<script>
+(function(){
+  var root=document.documentElement;
+  if(root.matches(".debug-entry,.login-required"))return;
+  root.classList.add("boot-scroll-lock");
+  var previous=null;
+  try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}
+  function block(e){if(root.classList.contains("boot-scroll-lock")&&e.cancelable)e.preventDefault();}
+  window.addEventListener("wheel",block,{passive:false});
+  window.addEventListener("touchmove",block,{passive:false});
+  window.rlReleaseBootScroll=function(){
+    if(!root.classList.contains("boot-scroll-lock"))return;
+    root.classList.remove("boot-scroll-lock");
+    window.removeEventListener("wheel",block);
+    window.removeEventListener("touchmove",block);
+    window.scrollTo(0,0);
+    try{if(previous!==null)history.scrollRestoration=previous;}catch(_){}
+    document.dispatchEvent(new Event("rl:scroll-unlocked"));
+  };
+  window.addEventListener("pageshow",function(e){if(e.persisted&&document.getElementById("loadingScreen")?.hidden)window.rlReleaseBootScroll();});
+})();
+</script>
 <script>
 window.cakeFallback=function(img){
   var list=["/assets/loader-cake.webp","/assets/loader-cake.jpeg","/assets/loader-cake.jpg","/assets/loader-cake.JPG","/assets/loader-cake.JPEG"];
@@ -104,6 +129,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
       document.documentElement.classList.remove("naruto-intro-covered");
       var loader=document.getElementById("loadingScreen");
       if(loader){loader.hidden=true;loader.classList.add("loader-hidden");loader.setAttribute("aria-hidden","true");}
+      if(window.rlReleaseBootScroll)window.rlReleaseBootScroll();
       var status=document.getElementById("status");
       if(status)status.textContent="Startup interrupted. Reload to retry; available data remains visible.";
       var button=document.getElementById("refresh");
@@ -117,7 +143,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     }
     if(document.body)reveal();else document.addEventListener("DOMContentLoaded",reveal,{once:true});
   }
-  function markReady(){mark("Reveal complete");state.ready=true;state.bootMs=Math.round(performance.now()-start);clearTimeout(timer);stopFrames();persist();document.dispatchEvent(new Event("rl:boot-ready"));}
+  function markReady(){if(document.documentElement.matches(".debug-entry,.login-required")&&window.rlReleaseBootScroll)window.rlReleaseBootScroll();mark("Reveal complete");state.ready=true;state.bootMs=Math.round(performance.now()-start);clearTimeout(timer);stopFrames();persist();document.dispatchEvent(new Event("rl:boot-ready"));}
   window.rlBoot={ready:markReady,recover:recover,api:function(ms){state.apiMs=Math.round(ms);},state:state,mark:mark,profile:profile,
     delegateFrames:function(on){if(!testMode||delegated===on)return;delegated=on;stopFrames();if(!on&&!state.ready&&!state.recovered)scheduleFrame();},
     signIn:function(pending){if(authMode){signingIn=pending;if(pending&&!document.hidden){stopFrames();scheduleFrame();}}},
