@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "encoding/json"
  "fmt"
  "math"
  "net/http"
@@ -104,6 +105,7 @@ func (a *App) leaderboardHandler(w http.ResponseWriter,r *http.Request) {
   writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Choose playlist 10, 11 or 13"});return
  }
  w.Header().Set("Cache-Control","no-store")
+ if r.URL.Query().Get("probe")=="1" {a.serveRankProbe(w,playlist);return}
  leaderboardCache.Lock()
  defer leaderboardCache.Unlock()
  previous,ok:=leaderboardCache.values[playlist]
@@ -115,4 +117,95 @@ func (a *App) leaderboardHandler(w http.ResponseWriter,r *http.Request) {
  }
  if ok {previous.Stale=true;writeJSON(w,http.StatusOK,previous);return}
  writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Live leaderboard unavailable"})
+}
+
+
+// Diagnostic is fixed to the configured tracked account and a small control
+// sample. No arbitrary player IDs, account identifiers, names, or raw errors
+// are exposed. Cache both success and failure to bound the request rate.
+var rankProbeCache=struct{
+ sync.Mutex
+ entries map[int]map[string]interface{}
+ expires map[int]time.Time
+}{entries:make(map[int]map[string]interface{}),expires:make(map[int]time.Time)}
+
+func sanitizeRankProbe(v interface{},aliases map[string]string,depth int) interface{} {
+ if depth>6{return nil}
+ switch x:=v.(type){
+ case map[string]interface{}:
+  out:=map[string]interface{}{}
+  for key,val:=range x{
+   if alias,ok:=aliases[key];ok{out[alias]=sanitizeRankProbe(val,aliases,depth+1);continue}
+   // Preserve response field names, never arbitrary account IDs or tokens.
+   if len(key)==0||len(key)>40{continue}
+   safe:=true
+   for _,c:=range key{if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'){safe=false;break}}
+   if !safe{continue}
+   k:=strings.ToLower(key)
+   if strings.Contains(k,"token")||strings.Contains(k,"secret")||strings.Contains(k,"email")||strings.Contains(k,"password"){continue}
+   out[key]=sanitizeRankProbe(val,aliases,depth+1)
+  }
+  return out
+ case []interface{}:
+  out:=make([]interface{},0,len(x));for i,val:=range x{if i>=20{break};out=append(out,sanitizeRankProbe(val,aliases,depth+1))};return out
+ case string:
+  if alias,ok:=aliases[x];ok{return alias}
+  return "[redacted]"
+ case float64,bool,nil:return x
+ default:return nil
+ }
+}
+func decodedRankProbe(raw json.RawMessage,err error,aliases map[string]string) map[string]interface{}{
+ if err!=nil{return map[string]interface{}{"ok":false,"status":"RPC failed or unavailable"}}
+ var data interface{}
+ if json.Unmarshal(raw,&data)!=nil{return map[string]interface{}{"ok":false,"status":"Invalid response"}}
+ return map[string]interface{}{"ok":true,"result":sanitizeRankProbe(data,aliases,0)}
+}
+func (a *App) runRankProbe(playlist int) map[string]interface{} {
+ out:=map[string]interface{}{"playlist":playlist,"checked_at":time.Now().UTC(),"status":"unavailable","note":"Raw numeric fields are observations, not verified worldwide ranks."}
+ if rankPlayerID==""{out["status"]="tracked player not configured";return out}
+ a.mu.Lock();defer a.mu.Unlock()
+ if err:=a.ensureAuthLocked();err!=nil{out["status"]="game authentication unavailable";return out}
+ ctx,cancel:=context.WithTimeout(context.Background(),25*time.Second);defer cancel()
+ id:=rlapi.PlayerID(rankPlayerID);pid:=rlapi.PlaylistID(playlist)
+ aliases:=map[string]string{string(id):"tracked_account"}
+ ids:=[]rlapi.PlayerID{id}
+ board,err:=a.rpc.GetSkillLeaderboard(ctx,pid,false)
+ controls:=[]map[string]interface{}{}
+ if err==nil&&board!=nil{
+  // Choose controls from the same platform list (prefer an explicitly global list).
+  var chosen *rlapi.PlatformLeaderboard
+  for i:=range board.Platforms{g:=&board.Platforms[i];if len(g.Players)<2{continue};if chosen==nil||boardGlobal(g.Platform){chosen=g};if boardGlobal(g.Platform){break}}
+  if chosen!=nil{
+   players:=append([]rlapi.LeaderboardPlayer(nil),chosen.Players...)
+   sort.SliceStable(players,func(i,j int)bool{return players[i].MMR>players[j].MMR})
+   for _,index:=range []int{0,4,9}{
+    if index>=len(players)||len(controls)>=2{continue};p:=players[index]
+    if p.PlayerID==""||p.PlayerID==id||!validBoardMMR(p.MMR){continue}
+    alias:=fmt.Sprintf("control_%d",len(controls)+1);if _,ok:=aliases[string(p.PlayerID)];ok{continue}
+    aliases[string(p.PlayerID)]=alias;ids=append(ids,p.PlayerID)
+    controls=append(controls,map[string]interface{}{"account":alias,"listed_position":index+1,"mmr":boardMMR(p.MMR),"leaderboard_value":p.Value})
+   }
+   out["control_scope"]=chosen.Platform;out["control_scope_global"]=boardGlobal(chosen.Platform)
+  }
+ }
+ out["controls"]=controls
+ raw,e:=a.rpc.ProbeSkillLeaderboardRanks(ctx,pid,ids)
+ out["rank_for_users"]=decodedRankProbe(raw,e,aliases)
+ values:=map[string]interface{}{}
+ for _,player:=range ids{
+  raw,e:=a.rpc.ProbeSkillLeaderboardValue(ctx,pid,player)
+  values[aliases[string(player)]]=decodedRankProbe(raw,e,aliases)
+ }
+ out["value_for_user"]=values
+ out["status"]="probe complete"
+ return out
+}
+func(a *App) serveRankProbe(w http.ResponseWriter,playlist int){
+ if !rankProbeCache.TryLock(){writeJSON(w,http.StatusTooManyRequests,map[string]string{"error":"Rank probe already running"});return}
+ defer rankProbeCache.Unlock()
+ if result,ok:=rankProbeCache.entries[playlist];ok&&time.Now().Before(rankProbeCache.expires[playlist]){writeJSON(w,http.StatusOK,result);return}
+ result:=a.runRankProbe(playlist)
+ rankProbeCache.entries[playlist]=result;rankProbeCache.expires[playlist]=time.Now().Add(5*time.Minute)
+ writeJSON(w,http.StatusOK,result)
 }
