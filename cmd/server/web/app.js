@@ -2944,7 +2944,7 @@ function initRecordedHistory(){
   set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
   set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to peak in loaded history":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
-  const session=latestSession(all);set("historySession",session?deltaText(session.net)+" MMR · "+session.count+" matches":"—");
+  const session=latestSession(all);set("historySession",session?deltaText(session.net):"—");set("historySessionNote",session?session.count+" observed matches · "+fmtDate(session.last):"No confirmed session");
   $("historySession").title="Latest observed match session; new session after 45 minutes without a recorded match. Not exact match timestamps.";
   const milestones=$("historyMilestones");milestones.replaceChildren();
   const promotions=visible.filter((p,i)=>i>0&&Number.isInteger(p.tier)&&Number.isInteger(visible[i-1].tier)&&visible[i-1].tier>0&&p.tier>visible[i-1].tier&&p.season&&p.season===visible[i-1].season&&!["season_change","counter_reset"].includes(p.event));
@@ -2953,7 +2953,7 @@ function initRecordedHistory(){
   const now=Date.now(),midnight=new Date(now);midnight.setHours(0,0,0,0);
   for(const [id,start] of [["historyToday",midnight.getTime()],["historyWeek",now-7*DAY]]){
    const result=periodMatchStats(all,start,now),el=$(id);
-   set(id,result.matches?deltaText(result.net):"—");
+   set(id,result.matches?deltaText(result.net):"—");set(id+"Note",result.matches?result.matches+" observed matches · "+(id==="historyToday"?"since midnight":"rolling 7 days"):"No confirmed match interval");
    if(el){el.title=result.matches+" recorded matches · "+result.resetIntervals+" reset intervals excluded"+(result.resetIntervals?" (observed reset interval "+deltaText(result.resetDelta)+" MMR)":"")+" · "+(result.unknownIntervals+result.boundaryIntervals)+" uncertain intervals excluded";el.dataset.mmrSign=result.matches?(result.net>0?"gain":result.net<0?"loss":"neutral"):"neutral";el.style.color="";}
   }
   const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
@@ -2961,7 +2961,7 @@ function initRecordedHistory(){
   $("historyDelta").title="Raw change between first and last visible snapshot, including season adjustments; not gameplay-only MMR.";
   function sign(id,value){$(id).dataset.mmrSign=Number.isFinite(value)?value>0?"gain":value<0?"loss":"neutral":"neutral";}
   sign("historyDelta",first&&latest?latest.mmr-first.mmr:NaN);sign("historySession",session?.net);
-  const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);const gains=changes.filter(v=>v>0),losses=changes.filter(v=>v<0);set("historyGain",deltaText(gains.length?Math.max(...gains):NaN));set("historyLoss",deltaText(losses.length?Math.min(...losses):NaN));sign("historyGain",gains.length?Math.max(...gains):NaN);sign("historyLoss",losses.length?Math.min(...losses):NaN);
+  const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);const gains=changes.filter(v=>v>0),losses=changes.filter(v=>v<0);set("historyGain",deltaText(gains.length?Math.max(...gains):NaN));set("historyLoss",deltaText(losses.length?Math.min(...losses):NaN));sign("historyGain",gains.length?Math.max(...gains):NaN);sign("historyLoss",losses.length?Math.min(...losses):NaN);set("historyGainNote",gains.length?"From "+gains.length+" observed gains":"No confirmed gains");set("historyLossNote",losses.length?"From "+losses.length+" observed losses":"No confirmed losses");set("historyLowNote",visible.length?visible.length+" visible snapshots":"No visible snapshots");
   const [analysisStart,analysisEnd]=baseWindow(),analysis=timeOfDayStats(all,analysisStart,analysisEnd);
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
   const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
