@@ -2981,7 +2981,7 @@ function initRecordedHistory(){
    if(el){el.title=result.matches+" recorded matches · "+result.resetIntervals+" reset intervals excluded"+(result.resetIntervals?" (observed reset interval "+deltaText(result.resetDelta)+" MMR)":"")+" · "+(result.unknownIntervals+result.boundaryIntervals)+" uncertain intervals excluded";el.dataset.mmrSign=result.matches?(result.net>0?"gain":result.net<0?"loss":"neutral"):"neutral";el.style.color="";}
   }
   const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
-  if(detail)detail.textContent="Today and last 7 days: recorded match MMR only. Today begins at local midnight."+(period.resetIntervals?" Selected graph contains a reset interval of "+deltaText(period.resetDelta)+" MMR (may include matches; excluded from gameplay totals).":"")+" Uncertain and cross-boundary intervals are excluded; — means no confirmed match interval.";
+  if(detail)detail.textContent="Only recorded match gains and losses count. Daily stats reset at midnight."+(period.resetIntervals?" The graph includes a "+deltaText(period.resetDelta)+" MMR change around the season reset, which is not counted in match totals.":"")+" — means not enough match data.";
   $("historyDelta").title="Raw change between first and last visible snapshot, including season adjustments; not gameplay-only MMR.";
   function sign(id,value){$(id).dataset.mmrSign=Number.isFinite(value)?value>0?"gain":value<0?"loss":"neutral":"neutral";}
   sign("historyDelta",first&&latest?latest.mmr-first.mmr:NaN);sign("historySession",session?.net);
