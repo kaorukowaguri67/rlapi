@@ -981,3 +981,9 @@ button{color:var(--control-accent);background:var(--panel2);font-family:inherit}
 #mmrPreview .history-metric[data-metric="historyToday"],#mmrPreview .history-metric[data-metric="historyWeek"]{border-color:color-mix(in srgb,var(--control-accent) 46%,var(--border))}
 @media(min-width:760px){#mmrPreview .history-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:380px){#mmrPreview .history-metric-grid>.history-metric{padding:10px;gap:7px}}
+
+#mmrPreview .history-metric-audit{font-size:10px;line-height:1.5;color:var(--muted);border-top:1px solid var(--border);padding-top:7px;min-width:0}
+#mmrPreview .history-metric-audit summary{cursor:pointer;color:var(--control-accent);font-weight:600}
+#mmrPreview .history-metric-audit p{margin:7px 0;overflow-wrap:anywhere}
+#mmrPreview .history-audit-list{max-height:200px;overflow:auto;display:grid;gap:5px}
+#mmrPreview .history-audit-list>div{padding:5px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
