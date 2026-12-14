@@ -2959,21 +2959,22 @@ function initRecordedHistory(){
   morphFrame=requestAnimationFrame(tick);
  }
  function stop(){if(playTimer!==null)cancelAnimationFrame(playTimer);playTimer=null;playbackIcon(false);}
- function revealAt(progress){if(!replayRect||!coords.length)return;const n=Math.max(0,Math.min(coords.length-1,progress)),i=Math.floor(n),j=Math.min(coords.length-1,i+1),t=n-i,p=coords[i],q=coords[j],x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;replayRect.setAttribute("width",String(Math.max(0,x+5)));const cursor=svg.querySelector("#liveCursor");if(cursor){const line=cursor.querySelector("line"),dot=cursor.querySelector("circle");line?.setAttribute("x1",x);line?.setAttribute("x2",x);dot?.setAttribute("cx",x);dot?.setAttribute("cy",y);}}
+ function revealAt(progress){if(!replayRect||!coords.length)return;const n=Math.max(0,Math.min(coords.length-1,progress)),i=Math.floor(n),j=Math.min(coords.length-1,i+1),t=n-i,p=coords[i],q=coords[j],x=p.x+(q.x-p.x)*t,y=p.y+(q.y-p.y)*t;replayRect.setAttribute("width",String(Math.max(0,x+9)));const cursor=svg.querySelector("#liveCursor");if(cursor){const line=cursor.querySelector("line"),dot=cursor.querySelector("circle");line?.setAttribute("x1",x);line?.setAttribute("x2",x);dot?.setAttribute("cx",x);dot?.setAttribute("cy",y);}}
  function clearReplay(){replayActive=false;replayProgress=0;if(replayRect)replayRect.setAttribute("width","100%");}
 
  function choose(i){
-  if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;
-  scrub.value=selected;svg.querySelector("#liveCursor")?.remove();const g=node("g",{id:"liveCursor"});node("line",{x1:q.x,x2:q.x,y1:12,y2:Math.max(20,svg.viewBox.baseVal.height-26),stroke:"var(--muted)","stroke-dasharray":"4 4"},g);node("circle",{cx:q.x,cy:q.y,r:5,fill:"var(--history-line)",stroke:"white","stroke-width":1},g);
-  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left=Math.max(4,Math.min(q.x-70,plot.clientWidth-170))+"px";tip.style.top=Math.max(4,q.y-44)+"px";tip.style.transform="none";set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
+  if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;const localPeak=visiblePeakPoint(visible),isPeak=localPeak===p;
+  scrub.value=selected;svg.querySelector("#liveCursor")?.remove();const g=node("g",{id:"liveCursor"});node("line",{x1:q.x,x2:q.x,y1:12,y2:Math.max(20,svg.viewBox.baseVal.height-26),stroke:"var(--muted)","stroke-dasharray":"4 4"},g);node("circle",{cx:q.x,cy:q.y,r:5,fill:isPeak?"#e8b94f":"var(--history-line)",stroke:"white","stroke-width":1},g);
+  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(isPeak?" · Range peak":"")+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left=Math.max(4,Math.min(q.x-70,plot.clientWidth-170))+"px";tip.style.top=Math.max(4,q.y-44)+"px";tip.style.transform="none";set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
  }
+ function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}
  function peakAxisBounds(values,full,reference){
   const low=Math.min(...values),high=Math.max(...values,full&&Number.isFinite(reference)?reference:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5);
   return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
  }
  function render(){
   viewNow=Date.now();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();visible=points(mode);coords=[];updateZoom();drawMini();
-  const all=filtered(mode),peak=all.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);
+  const all=filtered(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);
   const storedPeak=verifiedPeaks.get(mode),storedMMR=validHistoricalPeak(storedPeak)?Math.round(Number(storedPeak.peak_mmr)):null,reference=Math.max(peak?.mmr??-Infinity,storedMMR??-Infinity),hasReference=Number.isFinite(reference);
   const peakButton=$("historyPeakScale");peakButton.disabled=!hasReference;peakButton.title=hasReference?(peakScale?"Full scale includes historical peak of "+number(reference)+" MMR; click to fit visible MMR":"Fit visible MMR; click to include historical peak of "+number(reference)+" MMR"):"No historical peak available yet";
   const latest=visible.at(-1),first=visible[0];
@@ -3059,7 +3060,17 @@ function initRecordedHistory(){
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5},replaySeries);}
   }
   drawResetMarkers(start,end,l,r,t,b,x);
-  if(peak&&peak.mmr===reference&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1},replaySeries);
+  if(rangePeak){
+   const px=x(rangePeak.t),py=y(rangePeak.mmr),historical=rangePeak.mmr===reference,description=(historical?"Historical peak":"Visible range peak")+" · "+number(rangePeak.mmr)+" MMR · "+fmtDate(rangePeak.t);
+   const marker=node("g",{class:"history-gold-peak",role:"img","aria-label":description},replaySeries);
+   const title=node("title",{},marker);title.textContent=description;
+   node("circle",{cx:px,cy:py,r:8,fill:"#e8b94f","fill-opacity":.16,stroke:"#e8b94f","stroke-opacity":.6,"stroke-width":1},marker);
+   node("circle",{cx:px,cy:py,r:4.6,fill:"#e8b94f",stroke:"#fff2c9","stroke-width":1.2},marker);
+   if(!historical){
+    const anchor=px>r-85?"end":"start",tx=anchor==="end"?px-11:px+11;
+    const tag=node("text",{x:tx,y:py<t+19?py+16:py-10,"text-anchor":anchor,fill:"#e8b94f","font-size":10,"font-weight":650,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},marker);tag.textContent="Range peak";
+   }
+  }
   set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
   updateSelection();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
