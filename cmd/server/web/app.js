@@ -1783,8 +1783,6 @@ function updateFeatured(peak,currentSkill) {
   document.getElementById("peakMMR").textContent=displayPeakMMR(peak);
   document.getElementById("peakRecord").textContent=
     (peak.season||"Season unknown")+" \u00b7 First recorded "+formatRecordedDate(peak.first_recorded_at);
-  document.getElementById("peakMatches").textContent=currentSkill?formatNumber(currentSkill.MatchesPlayed):DASH;
-  document.getElementById("peakStreak").textContent=currentSkill?formatStreak(currentSkill.WinStreak):DASH;
   document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(peak.tier)));
 }
 // Historical peaks must never be populated from current skill statistics.
@@ -1794,8 +1792,6 @@ function showPeakPlaceholder(status){
   document.getElementById("peakDivision").textContent="";
   document.getElementById("peakMMR").textContent=DASH;
   document.getElementById("peakRecord").textContent=status==="syncing"?"Loading saved historical peak…":status==="unavailable"?"Saved peak temporarily unavailable.":"No historical peak has been recorded yet.";
-  document.getElementById("peakMatches").textContent=DASH;
-  document.getElementById("peakStreak").textContent=DASH;
   document.getElementById("peakEmblem").replaceChildren();
 }
 const verifiedPeaks=new Map();
