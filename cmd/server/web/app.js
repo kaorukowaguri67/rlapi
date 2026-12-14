@@ -3274,7 +3274,7 @@ function initLiveLeaderboard(){
 function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
- let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,zoom=1,pan=1;
+ let data=[],mode=11,days=7,custom=null,compare=false,dynamic=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,zoom=1,pan=1,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
  const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
@@ -3302,7 +3302,7 @@ function initRecordedHistory(){
   set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to recorded peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
   for(const [id,span] of [["historyToday",1],["historyWeek",7]]){const subset=all.filter(p=>p.t>=Date.now()-span*DAY);set(id,deltaText(subset.length>1?subset.at(-1).mmr-subset[0].mmr:NaN));}
-  const changes=visible.slice(1).filter(p=>p.event!=="season_change"&&p.event!=="counter_reset").map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
+  const changes=visible.slice(1).filter(p=>p.event==="single_match").map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
   const groups=new Map();
   for(const p of visible){if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
@@ -3317,7 +3317,7 @@ function initRecordedHistory(){
   const w=Math.max(100,plot.clientWidth),h=Math.max(160,svg.clientHeight),l=48,r=w-14,t=12,b=h-27;
   svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
-  if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");set("historyDetail","No points in selected period");return;}
+  if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),lo=peakScale?Math.min(0,...values):Math.min(...values)-15,hi=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity)+15,x=at=>l+(r-l)*(at-start)/Math.max(1,end-start),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let i=0;i<5;i++){const yy=t+(b-t)*i/4;node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(hi-(hi-lo)*i/4),"end");}
   for(let i=0;i<3;i++){const at=start+(end-start)*i/2;label(l+(r-l)*i/2,h-7,new Date(at).toLocaleDateString(undefined,{month:"short",day:"numeric"}),i===0?"start":i===2?"end":"middle");}
@@ -3331,6 +3331,7 @@ function initRecordedHistory(){
   for(const p of visible){if(p.event==="season_change"&&p.season){const xx=x(p.t);node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"var(--muted)","stroke-dasharray":"4 4"});label(Math.min(r-4,xx+5),t+11,p.season,xx>r-80?"end":"start");}}
   if(peak&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
   set("historyDetail",visible.length+" observed snapshots · select a point for details");
+  updateSelection();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
  async function refresh(){
@@ -3343,7 +3344,7 @@ function initRecordedHistory(){
  $("historyCompare").addEventListener("click",e=>{compare=!compare;e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  // Advanced preview-only controls remain in source, but cannot display fabricated analysis.
- for(const id of ["historyRanks","historySelectRange","historySelection","historyMilestones","historySession","historySpeedToggle"]) {const el=$(id);if(el)el.hidden=true;}
+ for(const id of ["historyRanks","historyMilestones","historySession"]) {const el=$(id);if(el)el.hidden=true;}
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
  $("historyZoomIn").addEventListener("click",()=>setZoom(zoom*2));$("historyZoomOut").addEventListener("click",()=>setZoom(zoom/2));$("historyZoomReset").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyResetZoom").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyLatest").addEventListener("click",()=>{pan=1;render();});
  const mini=$("historyMinimap");function panAt(e){if(zoom===1)return;const r=mini.getBoundingClientRect(),f=(e.clientX-r.left)/Math.max(1,r.width);pan=Math.max(0,Math.min(1,(f-0.5/zoom)/(1-1/zoom)));render();}
@@ -3356,9 +3357,29 @@ function initRecordedHistory(){
  $("historyCustomButton").addEventListener("click",()=>{const p=$("historyCustomPanel");p.hidden=!p.hidden;$("historyCustomButton").setAttribute("aria-expanded",String(!p.hidden));});
  $("historyCustomClose").addEventListener("click",()=>{$("historyCustomPanel").hidden=true;$("historyCustomButton").setAttribute("aria-expanded","false");});
  $("historyCustomApply").addEventListener("click",()=>{const start=new Date($("historyCustomFrom").value+"T00:00:00").getTime(),end=Math.min(Date.now(),new Date($("historyCustomTo").value+"T23:59:59").getTime());if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>90*DAY){set("historyCustomHint","Choose a valid range of up to 90 days.");return;}custom={start,end};zoom=1;pan=1;root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));$("historyCustomButton").setAttribute("aria-pressed","true");$("historyCustomClose").click();render();});
+ function updateSelection(){
+  const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
+  panel.hidden=!selecting;svg.querySelector("#liveSelection")?.remove();
+  if(!selecting)return;
+  const max=Math.max(0,visible.length-1);a.max=b.max=max;
+  selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));a.value=selectionStart;b.value=selectionEnd;
+  const subset=visible.slice(selectionStart,selectionEnd+1),first=subset[0],last=subset.at(-1);
+  if(!first||!last){set("historySelectionStats","No observations in range");return;}
+  const intervals=subset.slice(1),single=intervals.filter(p=>p.event==="single_match").length,unknown=intervals.filter(p=>!["single_match","stats_change"].includes(p.event)).length;
+  set("historySelectionStats",fmtDate(first.t)+" – "+fmtDate(last.t)+" · "+deltaText(last.mmr-first.mmr)+" MMR · "+subset.length+" snapshots · "+single+" single-match intervals · "+unknown+" other intervals");
+  const x1=coords[selectionStart]?.x,x2=coords[selectionEnd]?.x;if(Number.isFinite(x1)&&Number.isFinite(x2)){const rect=node("rect",{id:"liveSelection",x:x1,y:12,width:Math.max(2,x2-x1),height:Math.max(1,svg.viewBox.baseVal.height-39),fill:"var(--history-line)",opacity:.14,"pointer-events":"none"});}
+ }
+ $("historySelectRange").addEventListener("click",e=>{selecting=!selecting;selectionStart=0;selectionEnd=Math.max(0,visible.length-1);e.currentTarget.setAttribute("aria-pressed",String(selecting));updateSelection();});
+ $("historySelectionStart").addEventListener("input",e=>{selectionStart=Math.min(Number(e.target.value),selectionEnd);updateSelection();});
+ $("historySelectionEnd").addEventListener("input",e=>{selectionEnd=Math.max(Number(e.target.value),selectionStart);updateSelection();});
+ $("historySelectionClear").addEventListener("click",()=>{selecting=false;$("historySelectRange").setAttribute("aria-pressed","false");updateSelection();});
+ $("historySelectionZoom").addEventListener("click",()=>{const a=visible[selectionStart],b=visible[selectionEnd];if(!a||!b)return;const [start,end]=baseWindow(),span=Math.max(1,end-start);zoom=Math.max(1,Math.min(64,span/Math.max(60000,b.t-a.t)));const window=span/zoom;pan=span===window?1:Math.max(0,Math.min(1,((a.t+b.t-window)/2-start)/(span-window)));selecting=false;$("historySelectRange").setAttribute("aria-pressed","false");render();});
+ const speedToggle=$("historySpeedToggle"),speedOptions=$("historySpeedOptions");
+ speedToggle.addEventListener("click",()=>{const expanded=speedToggle.getAttribute("aria-expanded")==="true";speedToggle.setAttribute("aria-expanded",String(!expanded));speedToggle.classList.toggle("expanded",!expanded);});
+ speedOptions.querySelectorAll("[data-speed]").forEach(btn=>btn.addEventListener("click",()=>{speed=Number(btn.dataset.speed)||1;$("historySpeed").value=String(speed);speedToggle.firstChild.textContent=btn.textContent+" ";speedOptions.querySelectorAll("[data-speed]").forEach(b=>{b.classList.toggle("selected",b===btn);b.setAttribute("aria-pressed",String(b===btn));});speedToggle.setAttribute("aria-expanded","false");speedToggle.classList.remove("expanded");if(playTimer!==null){stop();play(false);}}));
  function nearest(e){if(!coords.length)return;const x=(e.clientX-svg.getBoundingClientRect().left)*svg.viewBox.baseVal.width/Math.max(1,svg.clientWidth);let best=0;for(let i=1;i<coords.length;i++)if(Math.abs(coords[i].x-x)<Math.abs(coords[best].x-x))best=i;choose(best);}
  svg.addEventListener("pointermove",nearest);svg.addEventListener("pointerdown",nearest);svg.addEventListener("pointerleave",()=>{tip.hidden=true;});scrub.addEventListener("input",()=>choose(Number(scrub.value)));
- function play(reset){if(playTimer!==null){stop();return;}if(!visible.length)return;if(reset||selected===visible.length-1||selected<0)choose(0);$("historyPlayPause").setAttribute("aria-label","Pause history");$("historyPlayPause").querySelector("path")?.setAttribute("d","M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z");playTimer=setInterval(()=>{if(selected>=visible.length-1){stop();return;}choose(selected+1);},Math.max(50,Math.min(450,7000/visible.length)));}
+ function play(reset){if(playTimer!==null){stop();return;}if(!visible.length)return;if(reset||selected===visible.length-1||selected<0)choose(0);$("historyPlayPause").setAttribute("aria-label","Pause history");$("historyPlayPause").querySelector("path")?.setAttribute("d","M7 5 H10 V19 H7 Z M14 5 H17 V19 H14 Z");playTimer=setInterval(()=>{if(selected>=visible.length-1){stop();return;}choose(selected+1);},Math.max(30,Math.min(450,7000/visible.length)/speed));}
  $("historyPlayPause").addEventListener("click",()=>play(false));$("historyReplay").addEventListener("click",()=>{stop();play(true);});
  if("ResizeObserver" in window)new ResizeObserver(render).observe(plot);
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
