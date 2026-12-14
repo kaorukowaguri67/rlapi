@@ -2667,24 +2667,25 @@ function initLiveLeaderboard(){
   rows.replaceChildren();
   if(!g){position.textContent="No leaderboard available for this mode";return;}
   const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
-  if(mine&&mine.position>0)position.textContent=(g.global?"Your global listed position":isAll?"Your position among returned players":"Your "+name+" listed position")+": #"+fmt(mine.position);
+  if(mine&&mine.position>0)position.textContent=(g.global?"Your position in returned cross-platform list":isAll?"Your position among returned players":"Your "+name+" listed position")+": #"+fmt(mine.position);
   else position.textContent=isAll?"Your account is outside the returned list or could not be matched. Exact global position unknown.":"Your account is not listed in the returned "+name+" players.";
-  if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
-  if(isAll&&!g.global)add("p",rows,"Combined returned players · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
+  const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
+  if(isAll)add("p",rows,(g.global?"Game API cross-platform list":"Combined returned players")+" · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
   const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
+  if(g.conflict_count>0)add("p",rows,"⚠ Conflicting scores for duplicate accounts in the API response. Listed order may differ from the game.").style.cssText="color:#ff626b;font-size:12px;margin:0 0 8px";
   if(!isAll){
    const message=count===null?"Individual platform results are limited to the records supplied by the game API.": "Game API returned "+fmt(count)+" records for this platform. More records cannot be displayed unless the API supplies them. All platforms combines available lists.";
    const warning=add("p",rows,"⚠ "+message);warning.style.cssText="color:#ff626b;background:rgba(255,65,75,.08);border:1px solid rgba(255,85,95,.38);border-radius:6px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px";
   }
-  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique platform IDs combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
+  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" platform entries received":" players returned by game API"))+(g.duplicate_count?" · "+fmt(g.duplicate_count)+" duplicates removed":"")+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
   meta.style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
-  const head=add("tr",add("thead",table));for(const t of ["Position","Player","MMR"])add("th",head,t);
+  const head=add("tr",add("thead",table));for(const t of ["Listed #","Player","MMR"])add("th",head,t);
   const body=add("tbody",table);
   for(const p of players.slice(first,last)){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
