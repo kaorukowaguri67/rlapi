@@ -3240,34 +3240,60 @@ function initHistoryPreview(){
 function initLiveLeaderboard(){
  const root=document.getElementById("liveLeaderboard");if(!root)return;
  const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
- let mode=11,request=0;
+ let mode=11,request=0,latest=null,selectedPlatform="all";
  const fmt=n=>Number(n).toLocaleString();
- async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";}catch{season.textContent="Season unavailable";}}
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
+ const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
+ picker.style.cssText="display:inline-flex;align-items:center;gap:7px;flex:0 1 auto;font-size:13px";
+ picker.insertBefore(document.createTextNode("Platform "),select);
+ select.id="boardPlatform";select.setAttribute("aria-label","Leaderboard platform");
+ select.style.cssText="max-width:100%;min-width:110px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card, var(--bg));color:inherit;font:inherit";
+ select.disabled=true;const initial=add("option",select,"Loading…");initial.value="all";
+ controls.insertBefore(picker,document.getElementById("boardRefresh"));
+ function groupKey(g){return g.global||g.platform==="Combined returned players"?"all":String(g.platform||"unknown");}
+ function platformName(g){
+  if(groupKey(g)==="all")return "All platforms";
+  const name=String(g.platform||"Other"),key=name.toLowerCase().replace(/[^a-z0-9]/g,"");
+  return ({epic:"Epic Games",epicgames:"Epic Games",steam:"Steam",xbox:"Xbox",xboxone:"Xbox",xboxseries:"Xbox Series X/S",ps4:"PlayStation",ps5:"PlayStation 5",psn:"PlayStation",playstation:"PlayStation",switch:"Nintendo Switch",nintendoswitch:"Nintendo Switch"})[key]||name;
+ }
+ function populate(groups){
+  const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
+  const ordered=[...unique].sort((a,b)=>a[0]==="all"?-1:b[0]==="all"?1:platformName(a[1]).localeCompare(platformName(b[1])));
+  select.replaceChildren();for(const [key,g] of ordered){const option=add("option",select,platformName(g));option.value=key;}
+  if(!unique.has(selectedPlatform))selectedPlatform=ordered[0]?.[0]||"all";
+  select.value=selectedPlatform;select.disabled=ordered.length===0;
+  return unique.get(selectedPlatform);
+ }
+ function render(){
+  if(!latest)return;
+  const d=latest,groups=Array.isArray(d.groups)?d.groups:[],g=populate(groups);
+  rows.replaceChildren();
+  if(!g){position.textContent="No leaderboard available for this mode";return;}
+  const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
+  if(mine&&mine.position>0)position.textContent=(g.global?"Your global listed position":isAll?"Your position among returned players":"Your "+name+" listed position")+": #"+fmt(mine.position);
+  else position.textContent=isAll?"Your account is outside the returned list or could not be matched. Exact global position unknown.":"Your account is not listed in the returned "+name+" players.";
+  if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
+  if(isAll&&!g.global)add("p",rows,"Combined returned players · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
+  const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
+  table.setAttribute("aria-label",name+" leaderboard");
+  const head=add("tr",add("thead",table));for(const t of ["Position","Player","MMR"])add("th",head,t);
+  const body=add("tbody",table);
+  for(const p of g.players||[]){
+   const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
+   for(const val of ["#"+fmt(p.position),p.name+(p.tracked?" · YOU":""),fmt(p.mmr)]){const cell=add("td",tr,val);cell.style.padding="7px 5px";}
+  }
+  if(!mine&&d.tracked&&isAll){const card=add("p",rows,"★ Your account · "+fmt(d.tracked.mmr)+" MMR");card.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";}
+ }
+ select.addEventListener("change",()=>{selectedPlatform=select.value;render();});
+ async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";}catch{season.textContent="Season unavailable";}}
  async function load(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   rows.replaceChildren();position.textContent=d.tracked?.position>0?"Your global listed position: #"+fmt(d.tracked.position):d.combined_position>0?"Your position among returned players: #"+fmt(d.combined_position)+" (not verified worldwide)":"Your exact global position is not available.";
-   if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
-   const groups=Array.isArray(d.groups)?d.groups:[];
-   for(const g of groups){
-    add("h3",rows,g.global?"Global · cross-platform":(g.platform||"Game-returned leaderboard · scope unverified"));
-    const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
-    const head=add("tr",add("thead",table));for(const t of ["Position","Player","MMR"])add("th",head,t);
-    const body=add("tbody",table);
-    for(const p of g.players||[]){
-     const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
-     for(const val of ["#"+fmt(p.position),p.name+(p.tracked?" · YOU":""),fmt(p.mmr)]){const cell=add("td",tr,val);cell.style.padding="7px 5px";}
-    }
-   }
-   if(d.tracked&&!groups.some(g=>g.players?.some(p=>p.tracked))){
-    const mine=add("p",rows,"★ Your account · "+fmt(d.tracked.mmr)+" MMR");mine.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";
-   }
-   status.textContent=(d.stale?"Cached · refresh failed":"Live leaderboard")+" · "+new Date(d.fetched_at).toLocaleString();
-  }catch{if(seq!==request)return;rows.replaceChildren();position.textContent="Your position is unavailable";status.textContent="Live leaderboard unavailable · retry with Refresh.";}
+   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Live leaderboard")+" · "+new Date(d.fetched_at).toLocaleString();
+  }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));rows.replaceChildren();position.textContent="Loading your position…";void load();}));
+ root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();position.textContent="Loading your position…";void load();}));
  document.getElementById("boardRefresh").addEventListener("click",load);
  void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
 }
