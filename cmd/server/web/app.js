@@ -2982,7 +2982,7 @@ function initRecordedHistory(){
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
   const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
   const total=analysis.buckets.reduce((n,g)=>n+g.count,0);
-  const periods=[{name:"Late night",icon:"<path d='M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z'/><path d='M17 3v4m-2-2h4'/>"},{name:"Morning",icon:"<path d='M3 18h18M5 21h14M7 15a5 5 0 0 1 10 0M12 3v4M4 7l3 3m13-3-3 3'/>"},{name:"Afternoon",icon:"<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>"},{name:"Evening",icon:"<path d='M2 14h20M5 18h14M9 21h6M6 14a6 6 0 0 0 12 0'/><path d='M12 3v6m-3-3 3 3 3-3'/><path d='M4 7v4m-2-2h4M20 7v4m-2-2h4'/>"}];
+  const periods=[{name:"Late night",icon:"<path d='M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z'/><path d='M17 3v4m-2-2h4'/>"},{name:"Morning",icon:"<path d='M3 18h18M5 21h14M7 15a5 5 0 0 1 10 0M12 3v4M4 7l3 3m13-3-3 3'/>"},{name:"Afternoon",icon:"<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>"},{name:"Evening",icon:"<path d='M3 16h18M7 16a5 5 0 0 1 10 0M5 20h14M12 5v3M6.5 8.5l2 2M17.5 8.5l-2 2'/>"}];
   const maxAvg=Math.max(1,...analysis.buckets.map(g=>g.count?Math.abs(g.net/g.count):0));
   const make=(tag,cls,value)=>{const e=document.createElement(tag);e.className=cls;if(value!==undefined)e.textContent=value;return e;};
   for(const g of analysis.buckets){
