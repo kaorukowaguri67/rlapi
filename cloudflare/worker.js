@@ -11,7 +11,7 @@ async function ensureHistorySchema(db) {
     await db.prepare("CREATE TABLE IF NOT EXISTS mmr_history (id INTEGER PRIMARY KEY, player_id TEXT NOT NULL, playlist_id INTEGER NOT NULL, mmr INTEGER NOT NULL, observed_at INTEGER NOT NULL)").run();
     const columns=await db.prepare("PRAGMA table_info(mmr_history)").all();
     const existing=new Set(columns.results.map(c=>c.name));
-    for(const [name,type] of Object.entries(historyFields)){
+    for(const [name,type] of Object.entries({...historyFields,last_confirmed_at:"INTEGER"})){
       if(existing.has(name))continue;
       try {await db.prepare("ALTER TABLE mmr_history ADD COLUMN "+name+" "+type).run();}
       catch(err){const refreshed=await db.prepare("PRAGMA table_info(mmr_history)").all();if(!refreshed.results.some(c=>c.name===name))throw err;}
@@ -39,7 +39,14 @@ function historyInsert(db,player,record,at){
   const keys=["mmr",...historyKeys.filter(k=>record[k]!==null)],columns=["player_id","playlist_id","observed_at",...keys];
   const latest="SELECT * FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1";
   const changes=keys.map(k=>"old."+k+" IS NOT ?").join(" OR ");
-  return db.prepare("INSERT INTO mmr_history ("+columns.join(",")+") SELECT "+columns.map(()=>"?").join(",")+" FROM (SELECT 1) seed LEFT JOIN ("+latest+") old ON 1=1 WHERE old.id IS NULL OR (old.observed_at < ? AND ("+changes+"))").bind(player,record.playlist_id,at,...keys.map(k=>record[k]),player,record.playlist_id,at,...keys.map(k=>record[k]));
+  return db.prepare("INSERT INTO mmr_history ("+columns.join(",")+") SELECT "+columns.map(()=>"?").join(",")+" FROM (SELECT 1) seed LEFT JOIN ("+latest+") old ON 1=1 WHERE old.id IS NULL OR (COALESCE(old.last_confirmed_at,old.observed_at) < ? AND ("+changes+"))").bind(player,record.playlist_id,at,...keys.map(k=>record[k]),player,record.playlist_id,at,...keys.map(k=>record[k]));
+}
+// Advance the last unchanged observation, without adding flat points to history.
+ // The next changed row can then use a much narrower observation interval.
+function historyConfirm(db,player,record,at){
+  const keys=["mmr",...historyKeys.filter(k=>record[k]!==null)];
+  const equal=keys.map(k=>k+" IS ?").join(" AND ");
+  return db.prepare("UPDATE mmr_history SET last_confirmed_at=? WHERE id=(SELECT id FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1) AND COALESCE(last_confirmed_at,observed_at) < ? AND matches_played IS NOT NULL AND ? IS NOT NULL AND "+equal).bind(at,player,record.playlist_id,at,record.matches_played,...keys.map(k=>record[k]));
 }
 function historyEvents(rows){
   const previous=new Map();
@@ -60,7 +67,8 @@ function historyEvents(rows){
         }
       }
     }
-    return {...row,event,matches_delta:matches,mmr_delta:delta,outcome};
+    const confirmed=old&&Number.isSafeInteger(old.last_confirmed_at)&&old.last_confirmed_at>=old.observed_at&&old.last_confirmed_at<row.observed_at?old.last_confirmed_at:null;
+    return {...row,event,matches_delta:matches,mmr_delta:delta,outcome,interval_start_at:old?(confirmed??old.observed_at):null};
   });
 }
 
@@ -189,7 +197,7 @@ export default {
           const player=url.searchParams.get("player_id");
           if(!player||player.length>200)return json({error:"Invalid player"},400);
           await ensureHistorySchema(env.DB);
-          const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10000").bind(player).all();
+          const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10000").bind(player).all();
           return json({success:true,schema_version:2,history:historyEvents(result.results.reverse())});
         }
         if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -199,8 +207,8 @@ export default {
         const seen=new Set();let normalized;
         try{normalized=records.map(normalizeHistoryRecord);for(const rec of normalized){if(seen.has(rec.playlist_id))throw new Error("Duplicate playlist");seen.add(rec.playlist_id);}}catch(err){return json({error:err.message},400);}
         await ensureHistorySchema(env.DB);
-        const results=await env.DB.batch(normalized.map(rec=>historyInsert(env.DB,player_id,rec,observed_at)));
-        return json({success:true,schema_version:2,changed:results.reduce((n,r)=>n+(r.meta?.changes||0),0)});
+        const results=await env.DB.batch(normalized.flatMap(rec=>[historyInsert(env.DB,player_id,rec,observed_at),historyConfirm(env.DB,player_id,rec,observed_at)]));
+        return json({success:true,schema_version:2,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
       }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
     }
     if (url.pathname === "/") return json({status:"online",service:"Rocket League API"});
