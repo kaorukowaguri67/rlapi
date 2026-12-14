@@ -3260,6 +3260,20 @@ function initLiveLeaderboard(){
   const name=String(g.platform||"Other"),key=name.toLowerCase().replace(/[^a-z0-9]/g,"");
   return ({epic:"Epic Games",epicgames:"Epic Games",steam:"Steam",xbox:"Xbox",xboxone:"Xbox",xboxseries:"Xbox Series X/S",ps4:"PlayStation",ps5:"PlayStation 5",psn:"PlayStation",playstation:"PlayStation",switch:"Nintendo Switch",nintendoswitch:"Nintendo Switch"})[key]||name;
  }
+ // Compact platform emblems, embedded locally: no external images or profile lookups.
+ function platformMMR(cell,p){
+  const key=String(p.platform||"").toLowerCase(),icons={
+   epic:{name:"Epic Games",color:"#e5e5e5",shape:'<path d="M5 2h14v16l-7 4-7-4z" fill="#151515" stroke="currentColor" stroke-width="1.2"/><text x="12" y="11" font-size="5.3" font-weight="900" text-anchor="middle" fill="currentColor">EPIC</text><text x="12" y="15.3" font-size="3" text-anchor="middle" fill="currentColor">GAMES</text>'},
+   xbox:{name:"Xbox",color:"#92d38c",shape:'<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 6c3-2 5 1 7 3 2-2 4-5 7-3M5.5 18.5c1-4 3.5-7 6.5-9.5 3 2.5 5.5 5.5 6.5 9.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>'},
+   playstation:{name:"PlayStation",color:"#8bbaff",shape:'<path d="M10 3v16l4 1V8c0-1 1-1 1.5 0v5c4 1 5-3 3-6-1-2-5-3-8.5-4ZM8 13l-5 2c-3 1-2 3 1 4l4 1v-3l-3-1 3-1Zm7 2 5-1c4 0 5 3 1 4l-6 2v-3l4-1-4 1Z" fill="currentColor"/>'},
+   switch:{name:"Nintendo Switch",color:"#ff777e",shape:'<rect x="3" y="3" width="8" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="9" r="1.7" fill="currentColor"/><rect x="13" y="3" width="8" height="18" rx="4" fill="currentColor"/><circle cx="17" cy="15" r="1.7" fill="#23232b"/>'}
+  };
+  const icon=icons[key];if(!icon)return;
+  const line=add("span",cell);line.style.cssText="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;vertical-align:middle";
+  const mark=add("span",line);mark.title=icon.name;mark.setAttribute("role","img");mark.setAttribute("aria-label",icon.name);mark.style.cssText="display:inline-flex;align-items:center;flex:0 0 20px;color:"+icon.color;
+  mark.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">'+icon.shape+'</svg>';
+  add("span",line,fmt(p.mmr));cell.firstChild?.remove();
+ }
  function populate(groups){
   const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
   const priority=g=>groupKey(g)==="all"?0:platformName(g)==="Steam"?1:platformName(g)==="Epic Games"?2:3;
@@ -3298,6 +3312,7 @@ function initLiveLeaderboard(){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
    const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
    for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
+   if(isAll)platformMMR(mmrCell,p);
    const profile=typeof p.steam_profile_url==="string"&&/^https:\/\/steamcommunity\.com\/profiles\/\d{17}$/.test(p.steam_profile_url)?p.steam_profile_url:null;
    if(profile){
     const link=add("a",nameCell);link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.style.cssText="display:inline-flex;align-items:center;gap:8px;max-width:100%;color:inherit;text-decoration:none;vertical-align:middle";
