@@ -1498,6 +1498,7 @@ func main() {
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
+ mux.HandleFunc("GET /leaderboard/steam-avatar",boardAvatarHandler)
  mux.HandleFunc("GET /season",func(w http.ResponseWriter,r *http.Request){
   season:=currentSeason(time.Now().UTC())
   w.Header().Set("Cache-Control","no-store")
