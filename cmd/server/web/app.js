@@ -2418,7 +2418,7 @@ let sharinganLoader=(function(){
     rlPerf.setPhase("");
   }
   advance("red-clouds");
-  return {advance,dispose,async finish(success,stale){
+  return {advance,dispose,waiting(message){if(!ready&&!stopped)label.textContent=message;},async finish(success,stale){
     if(success){
       ready=true;
       skipButton.hidden=!motion;
@@ -2531,6 +2531,34 @@ function schedulePeakSync(status){
 document.addEventListener("visibilitychange",()=>{
   if(!document.hidden&&!verifiedPeaks.size&&!peakSyncTimer&&document.getElementById("peakRank")?.textContent==="Loading peak…")schedulePeakSync("syncing");
 });
+// Retry temporary startup failures without releasing the cinematic or scroll lock.
+function retryableStartupStatus(status){return status===408||status===425||status===429||status>=500&&status<=599;}
+async function startupSkillsRequest(signal,fetcher,notify){
+  let lastError;
+  for(let attempt=1;attempt<=3;attempt++){
+    if(signal.aborted)throw new DOMException("Startup timed out","AbortError");
+    const controller=new AbortController(),abort=()=>controller.abort();
+    signal.addEventListener("abort",abort,{once:true});
+    const timer=setTimeout(abort,25000);
+    try{
+      if(attempt>1)notify("Reconnecting to server… ("+attempt+"/3)");
+      const response=await fetcher(controller.signal);
+      if(!response.ok&&!retryableStartupStatus(response.status))return {response,data:null};
+      if(!response.ok){lastError=new Error("API returned HTTP "+response.status);response.body?.cancel().catch(()=>{});}
+      else{
+        const data=await response.json();
+        if(Array.isArray(data?.Skills)&&data.Skills.length)return {response,data};
+        lastError=new Error("Player statistics are not ready yet.");
+      }
+    }catch(err){lastError=err;}
+    finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
+    if(attempt<3&&!signal.aborted){
+      notify("Waiting for the server to wake up…");
+      await new Promise(resolve=>setTimeout(resolve,attempt*1500));
+    }
+  }
+  throw lastError||new Error("Server unavailable after startup retries.");
+}
 async function loadStats(initial=false,automatic=false) {
   const button=document.getElementById("refresh");
   if(button.disabled&&!initial)return;
@@ -2543,12 +2571,14 @@ async function loadStats(initial=false,automatic=false) {
 
   let success=false,stale=false,sessionExpired=false;const simulation=rlPerf.simulationMode();const diagnosticPath=simulation?"Simulation / "+simulation:"/get-skills";
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),35000);
-  const apiStarted=performance.now();const diagnosticTask=rlPerf.taskStart("Skills request",37000);let diagnosticStatus=0,apiMS=null;window.rlBoot?.mark?.("Skills request started");
+  const timeout=setTimeout(()=>controller.abort(),initial&&!simulation?85000:35000);
+  const apiStarted=performance.now();const diagnosticTask=rlPerf.taskStart("Skills request",initial&&!simulation?87000:37000);let diagnosticStatus=0,apiMS=null;window.rlBoot?.mark?.("Skills request started");
   const cinematic=initial&&sharinganLoader?sharinganLoader:null;
   try {
     cinematic?.advance("eye-reveal");
-    const response=await rlPerf.skillsFetch(controller.signal);diagnosticStatus=response.status;
+    const notify=message=>{cinematic?.waiting(message);const subtitle=document.querySelector("#loadingScreen .loader-subtitle");if(subtitle)subtitle.textContent=message;};
+    let waitingTimer=0,prepared;try{if(initial&&!simulation){waitingTimer=setTimeout(()=>notify("Waiting for the server to wake up…"),5000);prepared=await startupSkillsRequest(controller.signal,signal=>rlPerf.skillsFetch(signal),notify);}else prepared={response:await rlPerf.skillsFetch(controller.signal),data:null};}finally{clearTimeout(waitingTimer);}
+    const response=prepared.response;diagnosticStatus=response.status;
     if(diagnosticStatus===401&&!simulation){
       sessionExpired=true;
       document.documentElement.classList.add("debug-entry");
@@ -2562,7 +2592,7 @@ async function loadStats(initial=false,automatic=false) {
       throw new Error(message);
     }
     cinematic?.advance("awakening");
-    const data=await response.json();
+    const data=prepared.data??await response.json();
     apiMS=performance.now()-apiStarted;
     clearTimeout(timeout);
     if(!simulation)rlPerf.validateSkills(data);
@@ -2584,7 +2614,7 @@ async function loadStats(initial=false,automatic=false) {
     clearTimeout(timeout);
     rlPerf.taskEnd(diagnosticTask);window.rlBoot?.api(apiMS??performance.now()-apiStarted);
     button.disabled=false;
-    if(initial&&!sessionExpired) {try{await finishInitialLoading(success,stale);}catch(_){window.rlBoot?.recover("Loading animation failed");}}
+    if(initial&&!sessionExpired) {if(!success&&!simulation){window.rlBoot?.recover("Statistics unavailable after startup retries");}else try{await finishInitialLoading(success,stale);}catch(_){window.rlBoot?.recover("Loading animation failed");}}
   }
   return {success,stale,status:diagnosticStatus,simulation};
 }
