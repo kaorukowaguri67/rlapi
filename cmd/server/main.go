@@ -62,6 +62,7 @@ const officialPatchURL = "https://www.rocketleague.com/news/tag/patch-notes"
 var seasonLookup struct {
 	mu sync.Mutex
 	number int
+	candidate int
 	checkedAt time.Time
 	confirmedAt time.Time
 }
@@ -70,6 +71,7 @@ var seasonHeading = regexp.MustCompile(`(?is)<h[23]\b[^>]*>(.*?)</h[23]>`)
 var seasonTag = regexp.MustCompile(`(?s)<[^>]*>`)
 var seasonTitle = regexp.MustCompile(`(?i)^Season\s+([0-9]{1,3})$`)
 var seasonArticleLink = regexp.MustCompile(`(?i)href\s*=\s*["']((?:https://www\.rocketleague\.com)?/news/[a-z0-9-]+/?)["']`)
+var seasonLive = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})(?:\s+Rocket Pass)?\s+(?:is now live|has arrived|is live)\b`)
 var seasonLaunch = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})\s+(?:launches|starts|begins|kicks off)\s+(?:on\s+)?([A-Za-z]+\s+[0-9]{1,2},\s+[0-9]{4})`)
 
 func officialSeasonPage(endpoint string) (string, error) {
@@ -110,7 +112,11 @@ func homepageSeason(raw string) int {
 // A date-only announcement cannot establish the exact start hour. Conservatively
 // wait until that calendar date has ended in Pacific time (UTC-8 upper bound).
 func confirmedSeasonLaunch(raw string, number int, now time.Time) bool {
-	for _, match := range seasonLaunch.FindAllStringSubmatch(seasonText(raw), -1) {
+	plain := seasonText(raw)
+	for _, match := range seasonLive.FindAllStringSubmatch(plain, -1) {
+		n, _ := strconv.Atoi(match[1]); if n == number { return true }
+	}
+	for _, match := range seasonLaunch.FindAllStringSubmatch(plain, -1) {
 		n, _ := strconv.Atoi(match[1])
 		if n != number { continue }
 		date, err := time.Parse("January 2, 2006", match[2])
@@ -131,7 +137,7 @@ func detectOfficialSeason(now time.Time) (int, error) {
 	// A homepage can advertise the next season early. Require matching official
 	// launch-date text before accepting any new season.
 	index, err := officialSeasonPage(officialPatchURL)
-	if err != nil { return 0, err }
+	if err != nil { return number, err }
 	seen := make(map[string]bool)
 	checked := 0
 	for _, match := range seasonArticleLink.FindAllStringSubmatch(index, -1) {
@@ -144,7 +150,7 @@ func detectOfficialSeason(now time.Time) (int, error) {
 		if err == nil && confirmedSeasonLaunch(article, number, now) { return number, nil }
 		if checked >= 5 { break }
 	}
-	return 0, fmt.Errorf("official launch date not yet confirmed for season %d", number)
+	return number, fmt.Errorf("official launch date not yet confirmed for season %d", number)
 }
 
 func currentSeason(now time.Time) string {
@@ -157,6 +163,7 @@ func currentSeason(now time.Time) string {
 	if seasonLookup.checkedAt.IsZero() || time.Since(seasonLookup.checkedAt) >= 6*time.Hour {
 		seasonLookup.checkedAt = time.Now()
 		number, err := detectOfficialSeason(now)
+		if number > 0 { seasonLookup.candidate = number }
 		if err == nil && number >= seasonLookup.number {
 			seasonLookup.number = number
 			seasonLookup.confirmedAt = now
@@ -167,7 +174,7 @@ func currentSeason(now time.Time) string {
 	}
 	// Season 25 was publicly confirmed live by the official announcement on
 	// Dec 14, 2026. This conservative observation time is not the launch time.
-	if !now.Before(time.Date(2026,12,14,19,44,0,0,time.UTC)) && seasonLookup.number <= 25 {
+	if seasonLookup.number <= 25 && seasonLookup.candidate <= 25 && !now.Before(time.Date(2026,12,14,19,44,0,0,time.UTC)) && now.Before(time.Date(2027,3,18,0,0,0,0,time.UTC)) {
 		return "Season 25"
 	}
 	if seasonLookup.number > 0 && !seasonLookup.confirmedAt.IsZero() && !now.Before(seasonLookup.confirmedAt) {
