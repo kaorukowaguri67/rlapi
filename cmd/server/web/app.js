@@ -3258,7 +3258,8 @@ function initLiveLeaderboard(){
  }
  function populate(groups){
   const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
-  const ordered=[...unique].sort((a,b)=>a[0]==="all"?-1:b[0]==="all"?1:platformName(a[1]).localeCompare(platformName(b[1])));
+  const priority=g=>groupKey(g)==="all"?0:platformName(g)==="Steam"?1:platformName(g)==="Epic Games"?2:3;
+  const ordered=[...unique].sort((a,b)=>priority(a[1])-priority(b[1])||platformName(a[1]).localeCompare(platformName(b[1])));
   select.replaceChildren();for(const [key,g] of ordered){const option=add("option",select,platformName(g));option.value=key;}
   if(!unique.has(selectedPlatform)){selectedPlatform=ordered[0]?.[0]||"all";page=0;}
   select.value=selectedPlatform;select.disabled=ordered.length===0;
@@ -3274,12 +3275,12 @@ function initLiveLeaderboard(){
   else position.textContent=isAll?"Your account is outside the returned list or could not be matched. Exact global position unknown.":"Your account is not listed in the returned "+name+" players.";
   if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
   if(isAll&&!g.global)add("p",rows,"Combined returned players · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
-  const limit=Number(d.display_limit)||200;
+  const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
   const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
-  const meta=add("p",rows,"Top "+Math.min(limit,players.length)+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique accounts combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
+  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique accounts combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
   meta.style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
@@ -3287,7 +3288,12 @@ function initLiveLeaderboard(){
   const body=add("tbody",table);
   for(const p of players.slice(first,last)){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
-   for(const val of ["#"+fmt(p.position),p.name+(p.tracked?" · YOU":""),fmt(p.mmr)]){const cell=add("td",tr,val);cell.style.padding="7px 5px";}
+   const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
+   for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
+   const profile=typeof p.steam_profile_url==="string"&&/^https:\/\/steamcommunity\.com\/profiles\/\d{17}$/.test(p.steam_profile_url)?p.steam_profile_url:null;
+   if(profile){const link=add("a",nameCell,p.name||"Steam player");link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.style.cssText="color:inherit;text-decoration:underline;text-underline-offset:3px";}
+   else nameCell.textContent=p.name||"Unknown player";
+   if(p.tracked)add("span",nameCell," · YOU");
   }
   if(pages>1){
    const nav=add("div",rows);nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
