@@ -6,6 +6,7 @@ import (
  "math"
  "net/http"
  "strconv"
+ "sort"
  "strings"
  "sync"
  "time"
@@ -28,7 +29,7 @@ type boardResult struct {
  Playlist int `json:"playlist"`
  Groups []boardGroup `json:"groups"`
  Tracked *boardPlayer `json:"tracked,omitempty"`
- ReportedPosition int `json:"reported_position,omitempty"`
+ CombinedPosition int `json:"combined_position,omitempty"`
  FetchedAt time.Time `json:"fetched_at"`
  Stale bool `json:"stale"`
 }
@@ -45,6 +46,7 @@ func boardGlobal(platform string) bool {
  return false
 }
 func boardMMR(v float64) int { return int(math.Round(v*20+100)) }
+func validBoardMMR(v float64) bool { return !math.IsNaN(v)&&!math.IsInf(v,0)&&v*20+100>=0&&v*20+100<=10000 }
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  a.mu.Lock()
  defer a.mu.Unlock()
@@ -55,28 +57,44 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  b,err:=a.rpc.GetSkillLeaderboard(ctx,rlapi.PlaylistID(playlist),false)
  if err!=nil{return boardResult{},err}
  out:=boardResult{Playlist:playlist,Groups:[]boardGroup{},FetchedAt:time.Now().UTC()}
+ // The documented Value field is not an ordinal rank. Never use it as one.
+ // Sort the actual returned scores, retaining full precision before rounding.
+ combined:=map[rlapi.PlayerID]rlapi.LeaderboardPlayer{}
+ hasGlobal:=false
  for _,group:=range b.Platforms {
   g:=boardGroup{Platform:group.Platform,Global:boardGlobal(group.Platform),Players:[]boardPlayer{}}
-  for i,p:=range group.Players {
-   row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
-   if row.Tracked && (out.Tracked==nil || g.Global) {copy:=row; if !g.Global {copy.Position=0};out.Tracked=&copy}
-   if i<25 || row.Tracked {g.Players=append(g.Players,row)}
+  players:=append([]rlapi.LeaderboardPlayer(nil),group.Players...)
+  sort.SliceStable(players,func(i,j int)bool{return players[i].MMR>players[j].MMR})
+  position:=0
+  for _,p:=range players {
+   if !validBoardMMR(p.MMR)||p.PlayerID==""{continue}
+   position++
+   row:=boardPlayer{Position:position,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
+   if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
+   if position<=25||row.Tracked{g.Players=append(g.Players,row)}
+   if old,ok:=combined[p.PlayerID];!ok||p.MMR>old.MMR{combined[p.PlayerID]=p}
   }
-  out.Groups=append(out.Groups,g)
+  if len(g.Players)>0{out.Groups=append(out.Groups,g);hasGlobal=hasGlobal||g.Global}
  }
  if len(out.Groups)==0{return boardResult{},fmt.Errorf("empty leaderboard response")}
- if rankPlayerID!="" {
-  if ranks,e:=a.rpc.GetSkillLeaderboardRankForUsers(ctx,rlapi.PlaylistID(playlist),[]rlapi.PlayerID{id});e==nil && ranks.LeaderboardID==b.LeaderboardID {
-   for _,p:=range ranks.Players {
-    if p.PlayerID==string(id) && p.Value>0 {out.ReportedPosition=p.Value;break}
-   }
+ if !hasGlobal {
+  players:=make([]rlapi.LeaderboardPlayer,0,len(combined))
+  for _,p:=range combined{players=append(players,p)}
+  sort.Slice(players,func(i,j int)bool{if players[i].MMR==players[j].MMR{return players[i].PlayerID<players[j].PlayerID};return players[i].MMR>players[j].MMR})
+  g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{}}
+  for i,p:=range players{
+   row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
+   if row.Tracked{out.CombinedPosition=i+1}
+   if i<25||row.Tracked{g.Players=append(g.Players,row)}
   }
-  if out.Tracked==nil {
-   if value,e:=a.rpc.GetSkillLeaderboardValueForUser(ctx,rlapi.PlaylistID(playlist),id);e==nil && value.HasSkill && value.LeaderboardID==b.LeaderboardID {
-    out.Tracked=&boardPlayer{Name:"Tracked player",MMR:boardMMR(value.MMR),Tracked:true}
-   }
+  out.Groups=append([]boardGroup{g},out.Groups...)
+ }
+ if rankPlayerID!=""&&out.Tracked==nil{
+  if value,e:=a.rpc.GetSkillLeaderboardValueForUser(ctx,rlapi.PlaylistID(playlist),id);e==nil&&value.HasSkill&&value.LeaderboardID==b.LeaderboardID&&validBoardMMR(value.MMR){
+   out.Tracked=&boardPlayer{Name:"Tracked player",MMR:boardMMR(value.MMR),Tracked:true}
   }
  }
+
  return out,nil
 }
 
