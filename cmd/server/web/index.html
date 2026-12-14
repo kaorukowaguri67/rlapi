@@ -384,20 +384,16 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
       <button type="button" data-history-range="1" aria-pressed="false">24H</button>
       <button type="button" data-history-range="7" aria-pressed="true">7D</button>
       <button type="button" data-history-range="30" aria-pressed="false">30D</button>
-      <button type="button" data-history-range="all" aria-pressed="false">ALL</button><button type="button" id="historyCustomButton" aria-pressed="false" aria-expanded="false">Custom</button>
+      <button type="button" data-history-range="all" aria-pressed="false">ALL</button><button type="button" id="historyCustomButton" aria-pressed="false" aria-expanded="false" aria-controls="historyCustomPanel">Custom</button>
     </div>
   </div>
-  <div class="history-custom-panel" id="historyCustomPanel" role="dialog" aria-label="Custom MMR history interval" hidden>
-    <div class="history-custom-head"><div><strong>Custom range</strong><small>Explore your MMR timeline</small></div><button type="button" id="historyCustomClose" aria-label="Close custom range">×</button></div>
-    <div class="history-custom-tabs" role="tablist" aria-label="Range type"><button type="button" id="historyCustomDurationTab" role="tab" aria-selected="true">Duration</button><button type="button" id="historyCustomDatesTab" role="tab" aria-selected="false">Between dates</button></div>
-    <div id="historyCustomDurationPane" role="tabpanel" aria-labelledby="historyCustomDurationTab">
-      <div class="history-custom-row"><label>Amount<input id="historyCustomCount" type="number" min="1" max="120" value="3" step="1" inputmode="numeric"></label><label>Unit<select id="historyCustomUnit"><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option><option value="months" selected>Months</option><option value="years">Years</option></select></label></div>
-      <div class="history-custom-presets" aria-label="Quick ranges"><button type="button" data-custom-preset="3">3M</button><button type="button" data-custom-preset="6">6M</button><button type="button" data-custom-preset="12">1Y</button><button type="button" data-custom-preset="36">3Y</button><button type="button" data-custom-preset="60">5Y</button><button type="button" data-custom-preset="120">10Y</button></div>
-    </div>
-    <div id="historyCustomDatesPane" role="tabpanel" aria-labelledby="historyCustomDatesTab" hidden><div class="history-custom-row"><label>From<input type="date" id="historyCustomFrom"></label><label>To<input type="date" id="historyCustomTo"></label></div></div>
-    <div class="history-custom-hint" id="historyCustomHint" role="status">Maximum visible window: 90 days</div>
-    <button id="historyCustomApply" class="history-custom-submit" type="button">Apply range <span aria-hidden="true">→</span></button>
-  </div>
+  <section class="history-custom-panel" id="historyCustomPanel" aria-labelledby="historyCustomTitle" hidden>
+    <div class="history-custom-head"><div><strong id="historyCustomTitle">Custom date range</strong><small>Choose the dates you want to view.</small></div><button type="button" id="historyCustomClose" aria-label="Close custom range">×</button></div>
+    <div class="history-custom-presets" role="group" aria-label="Quick date ranges"><button type="button" data-range-days="7" aria-pressed="false">Last 7 days</button><button type="button" data-range-days="30" aria-pressed="false">Last 30 days</button><button type="button" data-range-days="90" aria-pressed="false">Last 90 days</button></div>
+    <div id="historyCustomDatesPane"><div class="history-custom-row"><label for="historyCustomFrom">Start date<input type="date" id="historyCustomFrom" required></label><label for="historyCustomTo">End date<input type="date" id="historyCustomTo" required></label></div></div>
+    <div class="history-custom-hint" id="historyCustomHint" role="status">Choose up to 90 days.</div>
+    <div class="history-custom-actions"><button id="historyCustomCancel" type="button">Cancel</button><button id="historyCustomApply" class="history-custom-submit" type="button">Apply range <span aria-hidden="true">→</span></button></div>
+  </section>
   <div class="history-options">
     <button type="button" id="historyColors" aria-pressed="true">Dynamic line</button>
     <button type="button" id="historyRanks" aria-pressed="true">Rank guides</button>
