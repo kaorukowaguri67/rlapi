@@ -1000,3 +1000,13 @@ button{color:var(--control-accent);background:var(--panel2);font-family:inherit}
 #liveLeaderboard .board-info-panel p+p{margin-top:5px}
 #liveLeaderboard .board-compact-warning{font-size:11px;color:#ff626b;margin:0 0 8px;line-height:1.4}
 #liveLeaderboard #boardStatus{font-size:10px;opacity:.8;margin:10px 0 0}
+
+/* Prevent native date controls (especially iOS Safari) from overflowing grid cells. */
+#mmrPreview .history-custom-panel{box-sizing:border-box;max-width:calc(100% - 20px);min-width:0}
+#mmrPreview .history-custom-panel .history-custom-row{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+#mmrPreview .history-custom-row label{min-width:0;max-width:100%}
+#mmrPreview .history-custom-row input,#mmrPreview .history-custom-row select{box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%}
+#mmrPreview #historyCustomDatesPane input[type="date"]{-webkit-appearance:none;appearance:none;min-height:44px;min-inline-size:0;text-align:left}
+#mmrPreview #historyCustomDatesPane input[type="date"]::-webkit-date-and-time-value{text-align:left;min-height:1.25em}
+#mmrPreview #historyCustomDatesPane input[type="date"]::-webkit-datetime-edit{padding:0}
+@media(max-width:600px){#mmrPreview #historyCustomDatesPane .history-custom-row{grid-template-columns:minmax(0,1fr);gap:12px}}
