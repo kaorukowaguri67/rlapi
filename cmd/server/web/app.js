@@ -2782,6 +2782,24 @@ function initRecordedHistory(){
   }
   return result;
  }
+ // A snapshot is an upper bound on match time, not the match timestamp.
+ // Attribute intervals only if BOTH observations belong to one local date
+ // and six-hour slot; otherwise we cannot tell when the matches happened.
+ function timeOfDayStats(all,start,end){
+  const buckets=Array.from({length:4},(_,i)=>({hour:i*6,count:0,net:0,intervals:0}));
+  let excluded=0,resetIntervals=0,unknownIntervals=0,boundaryIntervals=0;
+  const slot=t=>{const d=new Date(t);return {day:d.getFullYear()+"-"+d.getMonth()+"-"+d.getDate(),index:Math.floor(d.getHours()/6)};};
+  for(let i=1;i<all.length;i++){
+   const p=all[i],prev=all[i-1];if(p.t<start||p.t>end)continue;
+   if(crossedReset(prev,p)){resetIntervals++;continue;}
+   const n=Number(p.matches_delta),delta=p.mmr-prev.mmr;
+   if(!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(n)||n<=0||!Number.isFinite(delta)||p.t<=prev.t){if(delta!==0||p.event==="unknown_interval")unknownIntervals++;continue;}
+   const a=slot(prev.t),b=slot(p.t);
+   if(prev.t<start||a.day!==b.day||a.index!==b.index){excluded+=n;boundaryIntervals++;continue;}
+   const g=buckets[b.index];g.count+=n;g.net+=delta;g.intervals++;
+  }
+  return {buckets,excluded,resetIntervals,unknownIntervals,boundaryIntervals};
+ }
  function drawResetMarkers(start,end,l,r,t,b,mapX=null){
   for(const reset of resetMarkers()){
    if(reset.t<start||reset.t>end)continue;
@@ -2917,13 +2935,19 @@ function initRecordedHistory(){
   function sign(id,value){$(id).dataset.mmrSign=Number.isFinite(value)?value>0?"gain":value<0?"loss":"neutral":"neutral";}
   sign("historyDelta",first&&latest?latest.mmr-first.mmr:NaN);sign("historySession",session?.net);
   const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);const gains=changes.filter(v=>v>0),losses=changes.filter(v=>v<0);set("historyGain",deltaText(gains.length?Math.max(...gains):NaN));set("historyLoss",deltaText(losses.length?Math.min(...losses):NaN));sign("historyGain",gains.length?Math.max(...gains):NaN);sign("historyLoss",losses.length?Math.min(...losses):NaN);
-  const groups=new Map();
-  for(let i=1;i<visible.length;i++){const p=visible[i];if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta)||crossedReset(visible[i-1],p))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
+  const [analysisStart,analysisEnd]=baseWindow(),analysis=timeOfDayStats(all,analysisStart,analysisEnd);
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
   const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
-  const ordered=[...groups].sort((a,b)=>a[0]-b[0]);
-  for(const [hour,g] of ordered){const row=document.createElement("div");row.textContent=hourLabel(hour)+" – "+hourLabel(hour+6)+" · "+g.count+" observed single-match intervals · "+deltaText(g.net)+" MMR";timeRows.appendChild(row);}
-  set("historyTimeBest",ordered.length?"Local time of observed snapshots; match end time may differ.":"Not enough single-match observations for time-of-day analysis.");
+  const total=analysis.buckets.reduce((n,g)=>n+g.count,0);
+  for(const g of analysis.buckets){
+   const row=document.createElement("div");row.className="history-time-bucket";
+   const hours=document.createElement("span");hours.textContent=hourLabel(g.hour)+" – "+hourLabel(g.hour+6);
+   const matches=document.createElement("span");matches.textContent=g.count?g.count+" matches":"No reliable data";
+   const result=document.createElement("strong");result.textContent=g.count?deltaText(g.net)+" MMR · "+(g.net/g.count>0?"+":"")+(g.net/g.count).toFixed(1)+"/match":"—";result.dataset.mmrSign=g.count?(g.net>0?"gain":g.net<0?"loss":"neutral"):"neutral";
+   row.append(hours,matches,result);timeRows.appendChild(row);
+  }
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||"device local time";
+  set("historyTimeBest",(total?total+" attributable matches":"No matches with a reliable time window")+" · "+zone+" · selected date range (independent of graph zoom)."+(analysis.excluded?" "+analysis.excluded+" matches excluded because their observation intervals crossed a time or range boundary.":"")+(analysis.resetIntervals?" "+analysis.resetIntervals+" reset intervals excluded.":"")+(analysis.unknownIntervals?" "+analysis.unknownIntervals+" uncertain intervals excluded.":""));
   const recovery=$("historyRecovery");let highWater=-Infinity,drop=0,priorPeak=null,trough=null;
   for(let i=0;i<visible.length;i++){const p=visible[i];if(p.event==="season_change"||p.event==="counter_reset"||(i>0&&crossedReset(visible[i-1],p))){highWater=-Infinity;drop=0;priorPeak=null;trough=null;}highWater=Math.max(highWater,p.mmr);if(highWater-p.mmr>drop){drop=highWater-p.mmr;priorPeak=highWater;trough=p.mmr;}}
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
