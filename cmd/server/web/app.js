@@ -1843,7 +1843,7 @@ function renderSkills(skills,data) {
       if(previous!==undefined) delta=current-previous;
       previousMMR.set(id,current);
     }
-    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier);animateRankCard(card,previous,current,previousCardTier.get(id),tier);previousCardTier.set(id,tier);}}
+    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier);const oldTier=previousCardTier.get(id);if((Number.isFinite(previous)&&current!==null&&previous!==current)||rankTransitionKind(oldTier,tier)!=="mmr")animateRankCard(card,previous,current,oldTier,tier);previousCardTier.set(id,tier);}}
     else {
       const card=makeUnavailableCard(playlistName(id),index);
       appendModePeak(card,peak,null,data.HistoricalPeaksStatus);mainModes.appendChild(card);
@@ -2517,14 +2517,14 @@ async function updateTwitchLive() {
   } catch (_) { link.hidden=true; }
   finally { clearTimeout(timer); twitchCheckPending=false; }
 }
-async function loadStats(initial=false) {
+async function loadStats(initial=false,automatic=false) {
   const button=document.getElementById("refresh");
   if(button.disabled&&!initial)return;
-  if(!initial)void updateTwitchLive();
+  if(!initial&&!automatic)void updateTwitchLive();
   const status=document.getElementById("status");
   const error=document.getElementById("error");
   button.disabled=true;
-  status.textContent="Fetching player statistics...";
+  if(!automatic)status.textContent="Fetching player statistics...";
   error.replaceChildren();
 
   let success=false,stale=false,sessionExpired=false;const simulation=rlPerf.simulationMode();const diagnosticPath=simulation?"Simulation / "+simulation:"/get-skills";
@@ -2558,7 +2558,7 @@ async function loadStats(initial=false) {
     renderSkills(data.Skills,data);window.rlBoot?.mark?.("Stats rendered");
     success=true;rlPerf.networkResult(diagnosticPath,diagnosticStatus,"OK",apiMS);
     stale=Boolean(data.StatsStale);
-    const fetched=new Date(data.StatsFetchedAt||Date.now());
+    const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
     const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString();
     status.textContent=(data.StatsStale?"Cached statistics (live update unavailable)":"Updated")+" "+time+" \u00b7 "+data.Skills.length+" playlists loaded";
   } catch(err) {
@@ -2572,7 +2572,7 @@ async function loadStats(initial=false) {
     button.disabled=false;
     if(initial&&!sessionExpired) {try{await finishInitialLoading(success,stale);}catch(_){window.rlBoot?.recover("Loading animation failed");}}
   }
-  return {success,status:diagnosticStatus,simulation};
+  return {success,stale,status:diagnosticStatus,simulation};
 }
 
 async function loadProfile() {
@@ -2604,12 +2604,39 @@ initSocials();
 })();
 
 rlPerf.listen(document.getElementById("refresh"),"click",()=>loadStats(false),false,"Stats refresh");
+// Opt-in client polling, no overlapping requests or hidden-tab traffic.
+function initAutoStats(){
+ const toggle=document.getElementById("autoStatsRefresh"),manual=document.getElementById("refresh"),note=document.getElementById("autoStatsNote");
+ if(!toggle||!manual||!note)return;
+ let enabled=false,timer=0,running=false,failures=0;
+ const delay=30000;
+ function clear(){if(timer)clearTimeout(timer);timer=0;}
+ function available(){return enabled&&!document.hidden&&!document.documentElement.classList.contains("debug-entry");}
+ function sync(){
+  toggle.setAttribute("aria-pressed",String(enabled));toggle.textContent=enabled?"Auto refresh: ON":"Auto refresh: OFF";
+  note.textContent=enabled?(document.hidden?"Paused while page is hidden.":failures?"Connection unavailable; retrying automatically.":"Checks rank and MMR every 30 seconds while this page is visible."):"";
+ }
+ function schedule(ms=delay){clear();if(available())timer=setTimeout(tick,ms);}
+ async function tick(){
+  timer=0;if(!available()||running)return;
+  if(manual.disabled||rlPerf.simulationMode()){schedule(5000);return;}
+  running=true;
+  try{const result=await loadStats(false,true);failures=result?.success&&!result.stale?0:Math.min(3,failures+1);}
+  catch{failures=Math.min(3,failures+1);}
+  finally{running=false;sync();schedule(Math.min(120000,delay*Math.max(1,2**failures)));}
+ }
+ toggle.addEventListener("click",()=>{enabled=!enabled;failures=0;sync();clear();if(enabled&&!running)schedule(0);});
+ document.addEventListener("visibilitychange",()=>{clear();sync();if(available()&&!running)schedule(0);});
+ window.addEventListener("pagehide",clear);
+ window.addEventListener("pageshow",()=>{sync();if(available()&&!running)schedule(0);});
+ sync();
+}
 let extrasStarted=false;
 function startDashboardExtras(){
   if(extrasStarted||document.documentElement.classList.contains("debug-entry"))return;
   extrasStarted=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    try{initRecordedHistory();initLiveLeaderboard();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
+    try{initRecordedHistory();initLiveLeaderboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
     void loadProfile();
     void updateTwitchLive();
   }));
