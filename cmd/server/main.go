@@ -184,6 +184,14 @@ func currentSeason(now time.Time) string {
  if override:=strings.TrimSpace(os.Getenv("RL_SEASON"));override!=""{
   if strings.HasPrefix(strings.ToLower(override),"season "){return override};return "Season "+override
  }
+ // Known official windows are evaluated against the snapshot timestamp, not
+ // the time a browser last requested /season. Otherwise cached snapshots older
+ // than that request can incorrectly be tagged Season unknown.
+ s24Start:=time.Date(2026,9,23,16,0,0,0,time.UTC)
+ s25Start:=time.Date(2026,12,14,17,0,0,0,time.UTC)
+ s25End:=time.Date(2027,3,18,8,0,0,0,time.UTC)
+ if !now.Before(s24Start)&&now.Before(s25Start){return "Season 24"}
+ if !now.Before(s25Start)&&now.Before(s25End){return "Season 25"}
  seasonLookup.mu.Lock()
  defer seasonLookup.mu.Unlock()
  interval:=6*time.Hour
