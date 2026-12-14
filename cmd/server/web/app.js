@@ -2793,6 +2793,12 @@ function initRecordedHistory(){
  function crossedReset(prev,p){return p.event==="season_change"||p.event==="counter_reset"||officialResets.some(r=>prev.t<r.t&&p.t>=r.t)||(p.season&&prev.season&&p.season!=="Season unknown"&&prev.season!=="Season unknown"&&p.season!==prev.season);}
  // Attribute match MMR only to observed match intervals; reset and unknown
  // intervals are reported separately, never treated as gameplay losses.
+ // Server-provided lower observation bound, when a more recent unchanged
+ // snapshot exists. Old workers/records gracefully use the prior plotted point.
+ function observationStart(prev,p){
+  const t=p.interval_start_at==null?NaN:Number(p.interval_start_at)*1000;
+  return Number.isFinite(t)&&t>=prev.t&&t<p.t?t:prev.t;
+ }
  function periodMatchStats(all,start,end){
   const result={net:0,matches:0,resetDelta:0,resetIntervals:0,unknownIntervals:0,boundaryIntervals:0,observations:0};
   for(let i=0;i<all.length;i++){
@@ -2803,7 +2809,7 @@ function initRecordedHistory(){
    if(crossedReset(prev,p)){result.resetDelta+=delta;result.resetIntervals++;continue;}
    const matchCount=Number(p.matches_delta);
    if(["single_match","multiple_matches"].includes(p.event)&&Number.isInteger(matchCount)&&matchCount>0){
-    if(prev.t<start){result.boundaryIntervals++;continue;}
+    if(observationStart(prev,p)<start){result.boundaryIntervals++;continue;}
     result.net+=delta;result.matches+=matchCount;
    }else if(delta!==0||p.event==="unknown_interval"){result.unknownIntervals++;}
   }
@@ -2821,8 +2827,8 @@ function initRecordedHistory(){
    if(crossedReset(prev,p)){resetIntervals++;continue;}
    const n=Number(p.matches_delta),delta=p.mmr-prev.mmr;
    if(!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(n)||n<=0||!Number.isFinite(delta)||p.t<=prev.t){if(delta!==0||p.event==="unknown_interval")unknownIntervals++;continue;}
-   const a=slot(prev.t),b=slot(p.t);
-   if(prev.t<start||a.day!==b.day||a.index!==b.index){excluded+=n;boundaryIntervals++;continue;}
+   const bound=observationStart(prev,p),a=slot(bound),b=slot(p.t);
+   if(bound<start||a.day!==b.day||a.index!==b.index){excluded+=n;boundaryIntervals++;continue;}
    const g=buckets[b.index];g.count+=n;g.net+=delta;g.intervals++;
   }
   return {buckets,excluded,resetIntervals,unknownIntervals,boundaryIntervals};
