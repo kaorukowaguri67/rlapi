@@ -165,6 +165,11 @@ func currentSeason(now time.Time) string {
 			seasonLookup.confirmedAt = time.Time{}
 		}
 	}
+	// Season 25 was publicly confirmed live by the official announcement on
+	// Dec 14, 2026. This conservative observation time is not the launch time.
+	if !now.Before(time.Date(2026,12,14,19,44,0,0,time.UTC)) && seasonLookup.number <= 25 {
+		return "Season 25"
+	}
 	if seasonLookup.number > 0 && !seasonLookup.confirmedAt.IsZero() && !now.Before(seasonLookup.confirmedAt) {
 		return fmt.Sprintf("Season %d", seasonLookup.number)
 	}
@@ -1470,6 +1475,12 @@ func main() {
   data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
   if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
+ })
+ mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
+ mux.HandleFunc("GET /season",func(w http.ResponseWriter,r *http.Request){
+  season:=currentSeason(time.Now().UTC())
+  w.Header().Set("Cache-Control","no-store")
+  writeJSON(w,http.StatusOK,map[string]string{"season":season})
  })
  mux.HandleFunc("GET /mmr-history",func(w http.ResponseWriter,r *http.Request){
   data,err:=historyBridge(http.MethodGet,nil)
