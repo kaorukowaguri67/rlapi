@@ -62,6 +62,7 @@ const officialPatchURL = "https://www.rocketleague.com/news/tag/patch-notes"
 var seasonLookup struct {
 	mu sync.Mutex
 	number int
+	candidate int
 	checkedAt time.Time
 	confirmedAt time.Time
 }
@@ -70,6 +71,7 @@ var seasonHeading = regexp.MustCompile(`(?is)<h[23]\b[^>]*>(.*?)</h[23]>`)
 var seasonTag = regexp.MustCompile(`(?s)<[^>]*>`)
 var seasonTitle = regexp.MustCompile(`(?i)^Season\s+([0-9]{1,3})$`)
 var seasonArticleLink = regexp.MustCompile(`(?i)href\s*=\s*["']((?:https://www\.rocketleague\.com)?/news/[a-z0-9-]+/?)["']`)
+var seasonLive = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})(?:\s+Rocket Pass)?\s+(?:is now live|has arrived|is live|live)\b`)
 var seasonLaunch = regexp.MustCompile(`(?i)Season\s+([0-9]{1,3})\s+(?:launches|starts|begins|kicks off)\s+(?:on\s+)?([A-Za-z]+\s+[0-9]{1,2},\s+[0-9]{4})`)
 
 func officialSeasonPage(endpoint string) (string, error) {
@@ -110,7 +112,11 @@ func homepageSeason(raw string) int {
 // A date-only announcement cannot establish the exact start hour. Conservatively
 // wait until that calendar date has ended in Pacific time (UTC-8 upper bound).
 func confirmedSeasonLaunch(raw string, number int, now time.Time) bool {
-	for _, match := range seasonLaunch.FindAllStringSubmatch(seasonText(raw), -1) {
+	plain := seasonText(raw)
+	for _, match := range seasonLive.FindAllStringSubmatch(plain, -1) {
+		n, _ := strconv.Atoi(match[1]); if n == number { return true }
+	}
+	for _, match := range seasonLaunch.FindAllStringSubmatch(plain, -1) {
 		n, _ := strconv.Atoi(match[1])
 		if n != number { continue }
 		date, err := time.Parse("January 2, 2006", match[2])
@@ -120,56 +126,76 @@ func confirmedSeasonLaunch(raw string, number int, now time.Time) bool {
 	return false
 }
 
-func detectOfficialSeason(now time.Time) (int, error) {
-	home, err := officialSeasonPage(officialSeasonURL)
-	if err != nil { return 0, err }
-	number := homepageSeason(home)
-	// Season 24's launch is already verified; reject older cached homepages.
-	if number < 24 { return 0, fmt.Errorf("active season heading missing or outdated") }
-	if number == 24 { return number, nil }
+// The official news and patch indexes may lag behind the season article.
+// A verified live article is a lower bound, not a guess about future seasons.
+const officialNewsURL = "https://www.rocketleague.com/news"
+const confirmedSeason25URL = "https://www.rocketleague.com/news/rocket-league-season-25-celebrates-the-legends"
+var seasonNumberInLink = regexp.MustCompile(`(?i)(?:season-|s)([0-9]{1,3})(?:-|/|$)`)
 
-	// A homepage can advertise the next season early. Require matching official
-	// launch-date text before accepting any new season.
-	index, err := officialSeasonPage(officialPatchURL)
-	if err != nil { return 0, err }
-	seen := make(map[string]bool)
-	checked := 0
-	for _, match := range seasonArticleLink.FindAllStringSubmatch(index, -1) {
-		link := match[1]
-		if strings.HasPrefix(link, "/") { link = "https://www.rocketleague.com"+link }
-		if seen[link] || !strings.Contains(link, "patch-notes") { continue }
-		seen[link] = true
-		checked++
-		article, err := officialSeasonPage(link)
-		if err == nil && confirmedSeasonLaunch(article, number, now) { return number, nil }
-		if checked >= 5 { break }
-	}
-	return 0, fmt.Errorf("official launch date not yet confirmed for season %d", number)
+func seasonNumberFromLink(link string) int {
+ m:=seasonNumberInLink.FindStringSubmatch(link);if m==nil{return 0};n,_:=strconv.Atoi(m[1]);return n
+}
+func detectOfficialSeason(now time.Time) (int, error) {
+ return detectSeasonFromPages(now,officialSeasonPage)
+}
+
+// Explicitly verified by the dated December 14 announcement. The fallback
+// expires at the start of the published final day (Pacific time), rather than
+// assuming an exact rollover hour that the announcement does not specify.
+func detectSeasonFromPages(now time.Time, page func(string)(string,error)) (int,error) {
+ knownStart:=time.Date(2026,12,14,19,44,0,0,time.UTC)
+ knownEnd:=time.Date(2027,3,18,8,0,0,0,time.UTC)
+ best,candidate:=0,0
+ if !now.Before(knownStart)&&now.Before(knownEnd){
+  best=25
+  // Verify the direct official article even if the news index is stale.
+  // The known dated announcement remains a fallback for transient failures.
+  if article,err:=page(confirmedSeason25URL);err==nil&&!confirmedSeasonLaunch(article,25,now){
+   log.Printf("Season 25 announcement wording changed; retaining verified launch observation")
+  }
+ }
+ if home,err:=page(officialSeasonURL);err==nil{
+  candidate=homepageSeason(home)
+  if candidate==24&&now.Before(knownStart){best=24}
+ }
+ seen:=make(map[string]bool)
+ checked:=0
+ for _,indexURL:=range []string{officialNewsURL,officialPatchURL}{
+  index,err:=page(indexURL);if err!=nil{continue}
+  for _,match:=range seasonArticleLink.FindAllStringSubmatch(index,-1){
+   link:=match[1];n:=seasonNumberFromLink(link)
+   if n<=best||n<24{continue}
+   // Do not re-confirm an expired season from its historical announcement.
+   if n<=25&&!now.Before(knownEnd){continue}
+   if strings.HasPrefix(link,"/"){link="https://www.rocketleague.com"+link}
+   if seen[link]{continue};seen[link]=true
+   if n>candidate{candidate=n}
+   if checked>=5{continue};checked++
+   article,err:=page(link)
+   if err==nil&&confirmedSeasonLaunch(article,n,now)&&n>best{best=n}
+  }
+ }
+ if candidate>best{return candidate,fmt.Errorf("official launch not yet confirmed for season %d",candidate)}
+ if best==0{return 0,fmt.Errorf("active season unavailable")}
+ return best,nil
 }
 
 func currentSeason(now time.Time) string {
-	if override := strings.TrimSpace(os.Getenv("RL_SEASON")); override != "" {
-		if strings.HasPrefix(strings.ToLower(override), "season ") { return override }
-		return "Season " + override
-	}
-	seasonLookup.mu.Lock()
-	defer seasonLookup.mu.Unlock()
-	if seasonLookup.checkedAt.IsZero() || time.Since(seasonLookup.checkedAt) >= 6*time.Hour {
-		seasonLookup.checkedAt = time.Now()
-		number, err := detectOfficialSeason(now)
-		if err == nil && number >= seasonLookup.number {
-			seasonLookup.number = number
-			seasonLookup.confirmedAt = now
-		} else {
-			log.Printf("Official season verification unavailable: %v", err)
-			seasonLookup.confirmedAt = time.Time{}
-		}
-	}
-	if seasonLookup.number > 0 && !seasonLookup.confirmedAt.IsZero() && !now.Before(seasonLookup.confirmedAt) {
-		return fmt.Sprintf("Season %d", seasonLookup.number)
-	}
-	// Do not permanently stamp an unverified season on a new peak.
-	return "Season unknown"
+ if override:=strings.TrimSpace(os.Getenv("RL_SEASON"));override!=""{
+  if strings.HasPrefix(strings.ToLower(override),"season "){return override};return "Season "+override
+ }
+ seasonLookup.mu.Lock()
+ defer seasonLookup.mu.Unlock()
+ interval:=6*time.Hour
+ if seasonLookup.confirmedAt.IsZero(){interval=15*time.Minute}
+ if seasonLookup.checkedAt.IsZero()||time.Since(seasonLookup.checkedAt)>=interval{
+  seasonLookup.checkedAt=time.Now()
+  number,err:=detectOfficialSeason(now)
+  if number>0{seasonLookup.candidate=number}
+  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %v",err);seasonLookup.confirmedAt=time.Time{}}
+ }
+ if seasonLookup.number>0&&!seasonLookup.confirmedAt.IsZero()&&!now.Before(seasonLookup.confirmedAt){return fmt.Sprintf("Season %d",seasonLookup.number)}
+ return "Season unknown"
 }
 
 type App struct {
@@ -1470,6 +1496,12 @@ func main() {
   data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
   if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
+ })
+ mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
+ mux.HandleFunc("GET /season",func(w http.ResponseWriter,r *http.Request){
+  season:=currentSeason(time.Now().UTC())
+  w.Header().Set("Cache-Control","no-store")
+  writeJSON(w,http.StatusOK,map[string]string{"season":season})
  })
  mux.HandleFunc("GET /mmr-history",func(w http.ResponseWriter,r *http.Request){
   data,err:=historyBridge(http.MethodGet,nil)
