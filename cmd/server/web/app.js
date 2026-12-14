@@ -2810,18 +2810,18 @@ function initRecordedHistory(){
   return Number.isFinite(t)&&t>=prev.t&&t<p.t?t:prev.t;
  }
  function periodMatchStats(all,start,end){
-  const result={net:0,matches:0,resetDelta:0,resetIntervals:0,unknownIntervals:0,boundaryIntervals:0,observations:0};
+  const result={net:0,matches:0,resetDelta:0,resetIntervals:0,unknownIntervals:0,boundaryIntervals:0,observations:0,boundaryDelta:0,unknownDelta:0,entries:[]};
   for(let i=0;i<all.length;i++){
    const p=all[i];if(p.t<start||p.t>end)continue;result.observations++;
    if(i===0){result.unknownIntervals++;continue;}
    const prev=all[i-1],delta=p.mmr-prev.mmr;
    if(!Number.isFinite(delta))continue;
-   if(crossedReset(prev,p)){result.resetDelta+=delta;result.resetIntervals++;continue;}
+   if(crossedReset(prev,p)){result.resetDelta+=delta;result.resetIntervals++;result.entries.push({t:p.t,delta,kind:"Reset / adjustment",count:null});continue;}
    const matchCount=Number(p.matches_delta);
    if(["single_match","multiple_matches"].includes(p.event)&&Number.isInteger(matchCount)&&matchCount>0){
-    if(observationStart(prev,p)<start){result.boundaryIntervals++;continue;}
-    result.net+=delta;result.matches+=matchCount;
-   }else if(delta!==0||p.event==="unknown_interval"){result.unknownIntervals++;}
+    if(observationStart(prev,p)<start){result.boundaryIntervals++;result.boundaryDelta+=delta;result.entries.push({t:p.t,delta,kind:"Boundary — excluded",count:matchCount});continue;}
+    result.net+=delta;result.matches+=matchCount;result.entries.push({t:p.t,delta,kind:"Counted",count:matchCount});
+   }else if(delta!==0||p.event==="unknown_interval"){result.unknownIntervals++;result.unknownDelta+=delta;result.entries.push({t:p.t,delta,kind:"Uncertain — excluded",count:null});}
   }
   return result;
  }
@@ -2969,7 +2969,8 @@ function initRecordedHistory(){
   const now=Date.now(),midnight=new Date(now);midnight.setHours(0,0,0,0);
   for(const [id,start] of [["historyToday",midnight.getTime()],["historyWeek",now-7*DAY]]){
    const result=periodMatchStats(all,start,now),el=$(id);
-   set(id,result.matches?deltaText(result.net):"—");set(id+"Note",result.matches?result.matches+" observed matches · "+(id==="historyToday"?"since midnight":"rolling 7 days"):"No confirmed match interval");
+   set(id,result.matches?deltaText(result.net):"—");set(id+"Note",(result.matches?result.matches+" observed matches":"No confirmed match interval")+((result.resetIntervals+result.unknownIntervals+result.boundaryIntervals)?" · partial data":""));
+   const audit=$(id+"Audit");if(audit){audit.replaceChildren();const summary=document.createElement("summary");summary.textContent="Calculation details";audit.appendChild(summary);const info=document.createElement("p");info.textContent="Counted: "+deltaText(result.net)+" MMR · "+result.matches+" matches. Excluded: "+result.resetIntervals+" reset intervals ("+deltaText(result.resetDelta)+" MMR), "+result.boundaryIntervals+" boundary intervals ("+deltaText(result.boundaryDelta)+" MMR), "+result.unknownIntervals+" uncertain intervals ("+deltaText(result.unknownDelta)+" known MMR change). Missing baseline changes are unknown.";audit.appendChild(info);const list=document.createElement("div");list.className="history-audit-list";for(const entry of result.entries.slice(-100).reverse()){const row=document.createElement("div");row.textContent=fmtDate(entry.t)+" · "+deltaText(entry.delta)+" MMR · "+entry.kind+(entry.count===null?"":" · "+entry.count+" match"+(entry.count===1?"":"es"));list.appendChild(row);}if(result.entries.length>100){const note=document.createElement("small");note.textContent="Latest 100 intervals shown; totals include all loaded intervals.";audit.appendChild(note);}audit.appendChild(list);}
    if(el){el.title=result.matches+" recorded matches · "+result.resetIntervals+" reset intervals excluded"+(result.resetIntervals?" (observed reset interval "+deltaText(result.resetDelta)+" MMR)":"")+" · "+(result.unknownIntervals+result.boundaryIntervals)+" uncertain intervals excluded";el.dataset.mmrSign=result.matches?(result.net>0?"gain":result.net<0?"loss":"neutral"):"neutral";el.style.color="";}
   }
   const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
