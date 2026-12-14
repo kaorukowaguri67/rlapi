@@ -371,7 +371,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
  <button type="button" data-board-mode="10" aria-pressed="false">1v1</button><button type="button" data-board-mode="11" aria-pressed="true">2v2</button><button type="button" data-board-mode="13" aria-pressed="false">3v3</button></div><button type="button" id="boardRefresh">Refresh</button></div>
  <p id="boardPosition" aria-live="polite">Loading your leaderboard position…</p><div id="boardRows"></div><p id="boardStatus" class="history-caption" role="status">Connecting to live leaderboard…</p>
 </section>
-<div class="section-heading"><h2>MMR history</h2><span></span><small class="history-demo-tag">LIVE DATA</small></div>
+<div class="section-heading"><h2>MMR history</h2><span></span><small class="history-demo-tag">RECORDED DATA</small></div>
 <section class="card history-card" id="mmrPreview" aria-label="Recorded MMR history">
   <div class="history-controls">
     <div class="history-switch" role="group" aria-label="Playlist">
@@ -401,15 +401,15 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <button type="button" id="historyColors" aria-pressed="true">Dynamic line</button>
     <button type="button" id="historyRanks" aria-pressed="true">Rank guides</button>
     <button type="button" id="historyCompare" aria-pressed="false">Compare</button>
-    <button type="button" id="historyPeakScale" aria-pressed="false" title="Expand the graph to include the lifetime peak">Peak: Smart</button>
+    <button type="button" id="historyPeakScale" aria-pressed="false" title="Expand the graph scale to include the highest loaded snapshot">Peak: Smart</button>
     <button type="button" id="historySelectRange" aria-pressed="false">Select range</button><button type="button" id="historyResetZoom" hidden>Reset zoom</button>
   </div>
   <div class="history-summary">
-    <div><div class="stat-label">Current MMR</div><div class="history-number" id="historyCurrent">—</div></div>
+    <div><div class="stat-label">Latest recorded MMR</div><div class="history-number" id="historyCurrent">—</div></div>
     <div><div class="stat-label">Total MMR change</div><div class="history-number" id="historyDelta">—</div></div>
     <div><div class="stat-label">Period peak</div><div class="history-number" id="historyPeak">—</div></div>
   </div>
-  <div class="history-lifetime" id="historyLifetime" aria-live="polite"><span>🏆 Recorded peak <strong id="historyLifetimeValue">—</strong></span><span class="history-lifetime-meta"><span id="historyLifetimeRange" class="history-peak-range">—</span><span id="historyLifetimeGap">—</span></span></div>
+  <div class="history-lifetime" id="historyLifetime" aria-live="polite"><span>🏆 Peak in loaded history <strong id="historyLifetimeValue">—</strong></span><span class="history-lifetime-meta"><span id="historyLifetimeRange" class="history-peak-range">—</span><span id="historyLifetimeGap">—</span></span></div>
   <div class="history-recovery" id="historyRecovery" aria-live="polite">Recovery: —</div>
   <div class="history-graph-layout"><div class="history-plot" id="historyPlot"><svg id="historySvg" role="img" aria-label="Recorded MMR progression"></svg>
     <div id="historyTooltip" class="history-tooltip" hidden></div>
@@ -417,7 +417,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     </div>
   <section id="historySelection" class="history-selection" hidden aria-label="Selected match interval">
     <div class="history-selection-head"><strong>Range analysis</strong><small>Recorded history</small><button type="button" id="historySelectionClear">Clear</button></div>
-    <p id="historySelectionHint">Drag across the graph or use the handles.</p>
+    <p id="historySelectionHint">Use the start and end handles to select an observed interval.</p>
     <div class="history-selection-sliders"><label>Start <input type="range" id="historySelectionStart" min="0" max="1" value="0"></label><label>End <input type="range" id="historySelectionEnd" min="0" max="1" value="1"></label></div>
     <div id="historySelectionStats" class="history-selection-stats"></div><button type="button" id="historySelectionZoom">Zoom to selection</button>
   </section>
@@ -430,8 +430,8 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <div><span>Today · matches</span><strong id="historyToday">—</strong></div>
     <div><span>Last 7 days · matches</span><strong id="historyWeek">—</strong></div>
     <div><span>Latest session</span><strong id="historySession">—</strong></div>
-    <div><span>Largest gain</span><strong id="historyGain">—</strong></div>
-    <div><span>Largest loss</span><strong id="historyLoss">—</strong></div>
+    <div><span>Largest observed match gain</span><strong id="historyGain">—</strong></div>
+    <div><span>Largest observed match loss</span><strong id="historyLoss">—</strong></div>
     <div><span>Period low</span><strong id="historyLow">—</strong></div>
   </div>
   <p class="history-caption" id="historyPerformanceNote" aria-live="polite">Match statistics exclude reset intervals and uncertain observations.</p>
@@ -442,7 +442,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 
 <footer>
   Live competitive statistics from Rocket League.<br>
-  Historical peaks are recorded from the first successful website check.
+  Historical peaks are the highest MMR observed by this website, not a complete account lifetime record.
 </footer>
 </main>
 
