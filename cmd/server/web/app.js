@@ -3291,7 +3291,16 @@ function initLiveLeaderboard(){
    const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
    for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
    const profile=typeof p.steam_profile_url==="string"&&/^https:\/\/steamcommunity\.com\/profiles\/\d{17}$/.test(p.steam_profile_url)?p.steam_profile_url:null;
-   if(profile){const link=add("a",nameCell,p.name||"Steam player");link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.style.cssText="color:inherit;text-decoration:underline;text-underline-offset:3px";}
+   if(profile){
+    const link=add("a",nameCell);link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.style.cssText="display:inline-flex;align-items:center;gap:8px;max-width:100%;color:inherit;text-decoration:none;vertical-align:middle";
+    const tile=add("span",link);tile.style.cssText="display:inline-grid;place-items:center;width:42px;height:32px;flex:0 0 42px;border-radius:4px;overflow:hidden;border:1px solid rgba(120,160,190,.35);background:linear-gradient(135deg,#21374a,#101b26);position:relative";
+    const fallback=add("span",tile,"STEAM");fallback.style.cssText="font-size:8px;font-weight:700;letter-spacing:.3px;color:#a9c9df";
+    const avatar=add("img",tile);avatar.alt="";avatar.loading="lazy";avatar.decoding="async";avatar.referrerPolicy="no-referrer";avatar.width=42;avatar.height=32;avatar.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0";
+    avatar.addEventListener("load",()=>{avatar.style.opacity="1";fallback.style.visibility="hidden";},{once:true});
+    avatar.addEventListener("error",()=>{avatar.remove();},{once:true});
+    avatar.src="/leaderboard/steam-avatar?id="+encodeURIComponent(profile.slice(-17));
+    const name=add("span",link,p.name||"Steam player");name.style.cssText="text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere";
+   }
    else nameCell.textContent=p.name||"Unknown player";
    if(p.tracked)add("span",nameCell," · YOU");
   }
