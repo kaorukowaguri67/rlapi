@@ -1402,12 +1402,14 @@ function getNumber(value) {
   const n=Number(value);
   return Number.isFinite(n)?n:0;
 }
-function formatNumber(value) { return getNumber(value).toLocaleString(); }
+function formatNumber(value) { return value==null||value===""||!Number.isFinite(Number(value))?DASH:Number(value).toLocaleString(); }
 function formatStreak(value) {
-  const n=getNumber(value);
+  if(value==null||value===""||!Number.isFinite(Number(value)))return DASH;
+  const n=Number(value);
   return n>0?"+"+n:String(n);
 }
 function rankName(tier) {
+  if(tier==null||tier==="")return "Unknown rank";
   const t=Number(tier);
   return Number.isInteger(t)&&t>=0&&t<rankNames.length?rankNames[t]:"Unknown rank";
 }
@@ -1450,10 +1452,12 @@ function peakDivisionName(peak) {
     ?"Division "+["I","II","III","IV"][division]:"";
 }
 function displayMMR(skill) {
+  if(skill?.MMR==null||skill.MMR==="")return DASH;
   const mmr=Number(skill.MMR);
   return Number.isFinite(mmr)?Math.round(mmr*20+100).toLocaleString():DASH;
 }
 function displayPeakMMR(peak) {
+  if(peak?.peak_mmr==null||peak.peak_mmr==="")return DASH;
   const mmr=Number(peak.peak_mmr);
   return Number.isFinite(mmr)?Math.round(mmr).toLocaleString():DASH;
 }
@@ -1684,7 +1688,7 @@ function peakDifference(skill,peak) {
 function appendModePeak(card,peak,skill,peakStatus) {
   const section=createElement("div","mode-peak");
   Object.assign(section.style,{borderTop:"1px solid var(--border)",marginTop:"15px",paddingTop:"12px"});
-  section.appendChild(createElement("div","stat-label","Recorded personal best"));
+  section.appendChild(createElement("div","stat-label","Highest recorded MMR"));
   if(!peak) {
     const empty=createElement("div","mode-division",peakStatus==="syncing"?"Synchronizing peak records — refresh to check":peakStatus==="unavailable"?"Peak records temporarily unavailable":"No recorded peak yet");
     section.appendChild(empty);card.appendChild(section);return;
@@ -1716,8 +1720,8 @@ function appendMMRChange(mmr,delta) {
   const change=createElement("span","mmr-change",(delta>0?"+":"")+delta.toLocaleString());
   const light=currentTheme()==="kaoruko";
   Object.assign(change.style,{display:"inline-block",marginLeft:"9px",fontSize:"14px",fontWeight:"800",color:delta>0?(light?"#16713d":"#69dc99"):(light?"#a92839":"#ff808c"),verticalAlign:"middle"});
-  change.title="MMR change since the previous fresh statistics request in this tab";
-  change.setAttribute("aria-label",(delta>0?"Gained ":"Lost ")+Math.abs(delta)+" MMR since previous update");
+  change.title="Raw MMR change since the previous fresh statistics request in this tab; may include season adjustments, not necessarily match results";
+  change.setAttribute("aria-label","MMR changed by "+(delta>0?"+":"")+delta+" since previous update; may include season adjustments");
   mmr.appendChild(change);
   if(!reduceMotion&&change.animate) change.animate([
     {opacity:0,transform:"translateY(7px) scale(.9)"},
@@ -3281,10 +3285,10 @@ function initLiveLeaderboard(){
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
   if(!isAll){
-   const message=count!==null&&count>100?"Individual platform results are limited to the "+fmt(count)+" players returned by the game API.":"Individual platforms are limited to up to 100 records by the game API. All platforms combines the available lists.";
+   const message=count===null?"Individual platform results are limited to the records supplied by the game API.": "Game API returned "+fmt(count)+" records for this platform. More records cannot be displayed unless the API supplies them. All platforms combines available lists.";
    const warning=add("p",rows,"⚠ "+message);warning.style.cssText="color:#ff626b;background:rgba(255,65,75,.08);border:1px solid rgba(255,85,95,.38);border-radius:6px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px";
   }
-  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique accounts combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
+  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique platform IDs combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
   meta.style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
@@ -3300,9 +3304,10 @@ function initLiveLeaderboard(){
     const tile=add("span",link);tile.style.cssText="display:inline-grid;place-items:center;width:42px;height:32px;flex:0 0 42px;border-radius:4px;overflow:hidden;border:1px solid rgba(120,160,190,.35);background:linear-gradient(135deg,#21374a,#101b26);position:relative";
     const fallback=add("span",tile,"STEAM");fallback.style.cssText="font-size:8px;font-weight:700;letter-spacing:.3px;color:#a9c9df";
     const avatar=add("img",tile);avatar.alt="";avatar.loading="lazy";avatar.decoding="async";avatar.referrerPolicy="no-referrer";avatar.width=42;avatar.height=32;avatar.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0";
-    avatar.addEventListener("load",()=>{avatar.style.opacity="1";fallback.style.visibility="hidden";},{once:true});
-    avatar.addEventListener("error",()=>{avatar.remove();},{once:true});
-    avatar.src="/leaderboard/steam-avatar?id="+encodeURIComponent(profile.slice(-17));
+    avatar.addEventListener("load",()=>{avatar.style.opacity="1";fallback.style.visibility="hidden";tile.title="Open Steam profile";});
+    let retries=0;const avatarURL="/leaderboard/steam-avatar?id="+encodeURIComponent(profile.slice(-17));
+    avatar.addEventListener("error",()=>{avatar.style.opacity="0";fallback.style.visibility="visible";tile.title="Steam avatar temporarily unavailable; profile link still works";if(retries++<1)setTimeout(()=>{if(avatar.isConnected)avatar.src=avatarURL;},50000);});
+    avatar.src=avatarURL;
     const name=add("span",link,p.name||"Steam player");name.style.cssText="text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere";
    }
    else nameCell.textContent=p.name||"Unknown player";
@@ -3426,8 +3431,8 @@ function initRecordedHistory(){
   stop();tip.hidden=true;selected=-1;svg.replaceChildren();visible=points(mode);coords=[];updateZoom();drawMini();
   const all=filtered(mode),peak=all.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);
   const latest=visible.at(-1),first=visible[0];
-  set("historyCurrent",number(all.at(-1)?.mmr));set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
-  set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to recorded peak":"—");
+  set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
+  set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to peak in loaded history":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
   const session=latestSession(all);set("historySession",session?deltaText(session.net)+" MMR · "+session.count+" matches":"—");
   $("historySession").title="Latest observed match session; new session after 45 minutes without a recorded match. Not exact match timestamps.";
@@ -3444,7 +3449,7 @@ function initRecordedHistory(){
   const period=periodMatchStats(all,windowFor()[0],windowFor()[1]),detail=$("historyPerformanceNote");
   if(detail)detail.textContent="Today and last 7 days: recorded match MMR only. Today begins at local midnight."+(period.resetIntervals?" Selected graph contains a reset interval of "+deltaText(period.resetDelta)+" MMR (may include matches; excluded from gameplay totals).":"")+" Uncertain and cross-boundary intervals are excluded; — means no confirmed match interval.";
   $("historyDelta").title="Raw change between first and last visible snapshot, including season adjustments; not gameplay-only MMR.";
-  const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
+  const changes=visible.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(visible[i],p)).map(p=>p.mmr_delta).filter(Number.isFinite);const gains=changes.filter(v=>v>0),losses=changes.filter(v=>v<0);set("historyGain",deltaText(gains.length?Math.max(...gains):NaN));set("historyLoss",deltaText(losses.length?Math.min(...losses):NaN));
   const groups=new Map();
   for(let i=1;i<visible.length;i++){const p=visible[i];if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta)||crossedReset(visible[i-1],p))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
@@ -3487,7 +3492,7 @@ function initRecordedHistory(){
  }
  async function refresh(){
   if(loading)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent="● Recorded history · "+data.length+" snapshots · checked "+new Date().toLocaleTimeString();render();}
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent="● Recorded history · "+data.length+" loaded snapshots · "+(data.length?"latest observation "+fmtDate(data.at(-1).t):"no observations")+" · checked "+new Date().toLocaleTimeString();render();}
   catch{failed=true;status.textContent=data.length?"● Cached snapshots · refresh failed":"● History unavailable · no demo fallback";render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);zoom=1;pan=1;root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
@@ -3516,8 +3521,8 @@ function initRecordedHistory(){
   selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));a.value=selectionStart;b.value=selectionEnd;
   const subset=visible.slice(selectionStart,selectionEnd+1),first=subset[0],last=subset.at(-1);
   if(!first||!last){set("historySelectionStats","No observations in range");return;}
-  const intervals=subset.slice(1),single=intervals.filter(p=>p.event==="single_match").length,unknown=intervals.filter(p=>!["single_match","stats_change"].includes(p.event)).length;
-  set("historySelectionStats",fmtDate(first.t)+" – "+fmtDate(last.t)+" · "+deltaText(last.mmr-first.mmr)+" MMR · "+subset.length+" snapshots · "+single+" single-match intervals · "+unknown+" other intervals");
+  const result=periodMatchStats(subset,first.t,last.t),single=subset.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(subset[i],p)).length,unknown=Math.max(0,result.unknownIntervals-1)+result.boundaryIntervals;
+  set("historySelectionStats",fmtDate(first.t)+" – "+fmtDate(last.t)+" · "+deltaText(last.mmr-first.mmr)+" MMR total change · "+(result.matches?deltaText(result.net)+" MMR from "+result.matches+" observed matches":"No attributable match MMR")+" · "+subset.length+" snapshots · "+single+" single-match intervals · "+result.resetIntervals+" reset intervals · "+unknown+" uncertain intervals");
   const x1=coords[selectionStart]?.x,x2=coords[selectionEnd]?.x;if(Number.isFinite(x1)&&Number.isFinite(x2)){const rect=node("rect",{id:"liveSelection",x:x1,y:12,width:Math.max(2,x2-x1),height:Math.max(1,svg.viewBox.baseVal.height-39),fill:"var(--history-line)",opacity:.14,"pointer-events":"none"});}
  }
  $("historySelectRange").addEventListener("click",e=>{selecting=!selecting;selectionStart=0;selectionEnd=Math.max(0,visible.length-1);e.currentTarget.setAttribute("aria-pressed",String(selecting));updateSelection();});
