@@ -3240,7 +3240,7 @@ function initHistoryPreview(){
 function initLiveLeaderboard(){
  const root=document.getElementById("liveLeaderboard");if(!root)return;
  const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
- let mode=11,request=0,latest=null,selectedPlatform="all";
+ let mode=11,request=0,latest=null,selectedPlatform="all",page=0;const pageSize=25;
  const fmt=n=>Number(n).toLocaleString();
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
  const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
@@ -3260,7 +3260,7 @@ function initLiveLeaderboard(){
   const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
   const ordered=[...unique].sort((a,b)=>a[0]==="all"?-1:b[0]==="all"?1:platformName(a[1]).localeCompare(platformName(b[1])));
   select.replaceChildren();for(const [key,g] of ordered){const option=add("option",select,platformName(g));option.value=key;}
-  if(!unique.has(selectedPlatform))selectedPlatform=ordered[0]?.[0]||"all";
+  if(!unique.has(selectedPlatform)){selectedPlatform=ordered[0]?.[0]||"all";page=0;}
   select.value=selectedPlatform;select.disabled=ordered.length===0;
   return unique.get(selectedPlatform);
  }
@@ -3274,17 +3274,41 @@ function initLiveLeaderboard(){
   else position.textContent=isAll?"Your account is outside the returned list or could not be matched. Exact global position unknown.":"Your account is not listed in the returned "+name+" players.";
   if(d.tracked&&Number.isFinite(d.tracked.mmr))position.textContent+=" · "+fmt(d.tracked.mmr)+" MMR";
   if(isAll&&!g.global)add("p",rows,"Combined returned players · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
+  const limit=Number(d.display_limit)||200;
+  const players=(g.players||[]).filter(p=>p.position<=limit);
+  const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
+  const first=page*pageSize,last=Math.min(first+pageSize,players.length);
+  const count=Number.isInteger(g.returned_count)?g.returned_count:null;
+  const meta=add("p",rows,"Top "+Math.min(limit,players.length)+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" unique accounts combined":" players returned by game API"))+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
+  meta.style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
   const head=add("tr",add("thead",table));for(const t of ["Position","Player","MMR"])add("th",head,t);
   const body=add("tbody",table);
-  for(const p of g.players||[]){
+  for(const p of players.slice(first,last)){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
    for(const val of ["#"+fmt(p.position),p.name+(p.tracked?" · YOU":""),fmt(p.mmr)]){const cell=add("td",tr,val);cell.style.padding="7px 5px";}
   }
-  if(!mine&&d.tracked&&isAll){const card=add("p",rows,"★ Your account · "+fmt(d.tracked.mmr)+" MMR");card.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";}
+  if(pages>1){
+   const nav=add("div",rows);nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
+   const previous=add("button",nav,"← Previous");previous.type="button";previous.disabled=page===0;previous.addEventListener("click",()=>{page--;render();});
+   const chooser=add("select",nav);chooser.setAttribute("aria-label","Leaderboard page");chooser.style.cssText=select.style.cssText;
+   for(let i=0;i<pages;i++){const op=add("option",chooser,fmt(i*pageSize+1)+"–"+fmt(Math.min((i+1)*pageSize,players.length)));op.value=String(i);}
+   chooser.value=String(page);chooser.addEventListener("change",()=>{page=Number(chooser.value);render();});
+   const next=add("button",nav,"Next →");next.type="button";next.disabled=page===pages-1;next.addEventListener("click",()=>{page++;render();});
+  }
+  const cutoff=players.find(p=>p.position===limit);
+  if(d.tracked&&Number.isFinite(d.tracked.mmr)&&cutoff&&isAll){
+   const diff=cutoff.mmr-d.tracked.mmr;const gap=add("p",rows,"#"+limit+" cutoff: "+fmt(cutoff.mmr)+" MMR"+(diff>0?" · "+fmt(diff)+" MMR to match cutoff":" · At or above displayed cutoff"));
+   gap.style.cssText="font-size:12px;color:var(--muted);margin:10px 0 0";
+  }
+  if(mine&&!players.slice(first,last).includes(mine)||!mine&&d.tracked&&isAll){
+   const p=mine||d.tracked,card=add("p",rows,"★ Your account · "+fmt(p.mmr)+" MMR"+(mine?" · #"+fmt(mine.position):""));
+   card.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";
+   if(mine&&mine.position<=limit){const jump=add("button",card,"Show my position");jump.type="button";jump.style.marginLeft="8px";jump.addEventListener("click",()=>{page=Math.floor((mine.position-1)/pageSize);render();});}
+  }
  }
- select.addEventListener("change",()=>{selectedPlatform=select.value;render();});
+ select.addEventListener("change",()=>{selectedPlatform=select.value;page=0;render();});
  async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";}catch{season.textContent="Season unavailable";}}
  async function load(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
@@ -3293,7 +3317,7 @@ function initLiveLeaderboard(){
    latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Live leaderboard")+" · "+new Date(d.fetched_at).toLocaleString();
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();position.textContent="Loading your position…";void load();}));
+ root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();position.textContent="Loading your position…";void load();}));
  document.getElementById("boardRefresh").addEventListener("click",load);
  void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
 }
