@@ -2966,12 +2966,20 @@ function initRecordedHistory(){
   const timeRows=$("historyTimeRows");timeRows.replaceChildren();
   const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
   const total=analysis.buckets.reduce((n,g)=>n+g.count,0);
+  const periods=[{name:"Late night",icon:"<path d='M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z'/><path d='M17 3v4m-2-2h4'/>"},{name:"Morning",icon:"<path d='M3 18h18M5 21h14M7 15a5 5 0 0 1 10 0M12 3v4M4 7l3 3m13-3-3 3'/>"},{name:"Afternoon",icon:"<circle cx='12' cy='12' r='4'/><path d='M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'/>"},{name:"Evening",icon:"<path d='M3 18h18M5 21h14M7 15a5 5 0 0 1 10 0M12 3v5m-3-3 3 3 3-3M4 9l3 2m13-2-3 2'/>"}];
+  const maxAvg=Math.max(1,...analysis.buckets.map(g=>g.count?Math.abs(g.net/g.count):0));
+  const make=(tag,cls,value)=>{const e=document.createElement(tag);e.className=cls;if(value!==undefined)e.textContent=value;return e;};
   for(const g of analysis.buckets){
-   const row=document.createElement("div");row.className="history-time-bucket";
-   const hours=document.createElement("span");hours.textContent=hourLabel(g.hour)+" – "+hourLabel(g.hour+6);
-   const matches=document.createElement("span");matches.textContent=g.count?g.count+" matches":"No reliable data";
-   const result=document.createElement("strong");result.textContent=g.count?deltaText(g.net)+" MMR · "+(g.net/g.count>0?"+":"")+(g.net/g.count).toFixed(1)+"/match":"—";result.dataset.mmrSign=g.count?(g.net>0?"gain":g.net<0?"loss":"neutral"):"neutral";
-   row.append(hours,matches,result);timeRows.appendChild(row);
+   const meta=periods[g.hour/6],avg=g.count?g.net/g.count:0,sign=g.count?(g.net>0?"gain":g.net<0?"loss":"neutral"):"neutral";
+   const card=make("article","history-time-bucket");card.dataset.period=String(g.hour);card.dataset.performance=sign;
+   const head=make("div","time-bucket-head"),icon=make("span","time-bucket-icon");
+   icon.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+meta.icon+'</svg>';
+   const name=make("div","time-bucket-name");name.append(make("strong","",meta.name),make("small","",hourLabel(g.hour)+" – "+hourLabel(g.hour+6)));head.append(icon,name);
+   const result=make("div","time-bucket-result"),value=make("strong","time-bucket-value",g.count?deltaText(g.net):"—");value.dataset.mmrSign=sign;result.append(value,make("small","","MMR"));
+   const track=make("div","time-bucket-track");track.setAttribute("role","img");track.setAttribute("aria-label",g.count?"Average MMR per match "+avg.toFixed(1)+", relative to strongest absolute average in this date range":"No reliable match data");
+   const fill=make("span","time-bucket-fill");fill.style.width=(50*Math.abs(avg)/maxAvg)+"%";fill.dataset.direction=avg<0?"negative":"positive";track.append(fill);
+   const footer=make("div","time-bucket-footer"),match=make("span","",g.count?g.count+" matches":"No reliable data"),mean=make("strong","",g.count?(avg>0?"+":"")+avg.toFixed(1)+" / match":"—");mean.dataset.mmrSign=sign;footer.append(match,mean);
+   card.append(head,result,track,footer);timeRows.appendChild(card);
   }
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||"device local time";
   set("historyTimeBest",(total?total+" attributable matches":"No matches with a reliable time window")+" · "+zone+" · selected date range (independent of graph zoom)."+(analysis.excluded?" "+analysis.excluded+" matches excluded because their observation intervals crossed a time or range boundary.":"")+(analysis.resetIntervals?" "+analysis.resetIntervals+" reset intervals excluded.":"")+(analysis.unknownIntervals?" "+analysis.unknownIntervals+" uncertain intervals excluded.":""));
