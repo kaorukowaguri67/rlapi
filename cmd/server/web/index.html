@@ -325,7 +325,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   </div>
 
   <div class="header-actions">
-    <button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button>
+    <button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button><button class="secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button>
     <a class="twitch-live" id="twitchLive" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="il3mrr is live on Twitch — watch stream" hidden><span class="twitch-live-dot" aria-hidden="true"></span> LIVE <span aria-hidden="true">&#8599;</span></a>
   </div>
 </header>
@@ -337,7 +337,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <div class="reward-note">Reward-level wins are a separate API field, not your total match wins.</div>
 </section>
 
-<div class="status" id="status">Loading player statistics...</div>
+<div class="status" id="status">Loading player statistics...</div><p id="autoStatsNote" aria-live="polite" class="auto-stats-note"></p>
 <div id="error"></div>
 
 <div class="section-heading"><h2>Historical highest rank</h2><span></span></div>
