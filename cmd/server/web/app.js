@@ -2658,7 +2658,7 @@ else if(!document.documentElement.classList.contains("login-required"))window.rl
 function initLiveLeaderboard(){
  const root=document.getElementById("liveLeaderboard");if(!root)return;
  const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
- let mode=11,request=0,latest=null,selectedPlatform="all",page=0;const pageSize=25;
+ let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const pageSize=25;
  const fmt=n=>Number(n).toLocaleString();
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
  const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
@@ -2704,22 +2704,24 @@ function initLiveLeaderboard(){
   rows.replaceChildren();
   if(!g){position.textContent="No leaderboard available for this mode";return;}
   const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
-  if(mine&&mine.position>0)position.textContent=(g.global?"Your position in returned cross-platform list":isAll?"Your position among returned players":"Your "+name+" listed position")+": #"+fmt(mine.position);
-  else position.textContent=isAll?"Your account is outside the returned list or could not be matched. Exact global position unknown.":"Your account is not listed in the returned "+name+" players.";
+  if(mine&&mine.position>0)position.textContent="Your listed position: #"+fmt(mine.position);
+  else position.textContent="Your position: Not listed";
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
-  if(isAll)add("p",rows,(g.global?"Game API cross-platform list":"Combined returned players")+" · not a verified worldwide ranking").style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
   const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
-  if(g.conflict_count>0)add("p",rows,"⚠ Conflicting scores for duplicate accounts in the API response. Listed order may differ from the game.").style.cssText="color:#ff626b;font-size:12px;margin:0 0 8px";
-  if(!isAll){
-   const message=count===null?"Individual platform results are limited to the records supplied by the game API.": "Game API returned "+fmt(count)+" records for this platform. More records cannot be displayed unless the API supplies them. All platforms combines available lists.";
-   const warning=add("p",rows,"⚠ "+message);warning.style.cssText="color:#ff626b;background:rgba(255,65,75,.08);border:1px solid rgba(255,85,95,.38);border-radius:6px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px";
-  }
-  const meta=add("p",rows,"Top "+fmt(Math.min(limit,players.length))+" available"+(count===null?"":" · "+fmt(count)+(isAll&&!g.global?" platform entries received":" players returned by game API"))+(g.duplicate_count?" · "+fmt(g.duplicate_count)+" duplicates removed":"")+(players.length?" · Showing "+fmt(first+1)+"–"+fmt(last):""));
-  meta.style.cssText="font-size:12px;color:var(--muted);margin:0 0 8px";
+  const meta=add("div",rows);meta.className="board-compact-meta";
+  add("span",meta,players.length?fmt(first+1)+"–"+fmt(last)+" of "+fmt(players.length)+" players":"No players returned");
+  const info=add("details",meta);info.className="board-info";info.open=infoOpen;info.addEventListener("toggle",()=>{infoOpen=info.open;});
+  add("summary",info,"ⓘ About data");
+  const panel=add("div",info);panel.className="board-info-panel";
+  add("p",panel,"Data may be incomplete or delayed. Listed positions are not guaranteed worldwide ranks.");
+  add("p",panel,isAll?(g.global?"Cross-platform list from Rocket League.":"Combined platform lists from Rocket League."):"Only records supplied by Rocket League for this platform are available.");
+  if(count!==null)add("p",panel,fmt(count)+" API entries received"+(g.duplicate_count?" · "+fmt(g.duplicate_count)+" duplicates removed":"")+".");
+  if(!mine)add("p",panel,"Not listed means your account was absent from the returned list or could not be matched.");
+  if(!isAll||g.conflict_count>0){const warning=add("p",rows,(!isAll?"Platform results limited by the game API.":"")+(g.conflict_count>0?(!isAll?" ":"")+"Conflicting ratings received.":""));warning.className="board-compact-warning";}
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
   const head=add("tr",add("thead",table));for(const t of ["Listed #","Player","MMR"])add("th",head,t);
@@ -2756,10 +2758,8 @@ function initLiveLeaderboard(){
    const diff=cutoff.mmr-d.tracked.mmr;const gap=add("p",rows,"#"+limit+" cutoff: "+fmt(cutoff.mmr)+" MMR"+(diff>0?" · "+fmt(diff)+" MMR to match cutoff":" · At or above displayed cutoff"));
    gap.style.cssText="font-size:12px;color:var(--muted);margin:10px 0 0";
   }
-  if(mine&&!players.slice(first,last).includes(mine)||!mine&&d.tracked&&isAll){
-   const p=mine||d.tracked,card=add("p",rows,"★ Your account · "+fmt(p.mmr)+" MMR"+(mine?" · #"+fmt(mine.position):""));
-   card.style.cssText="padding:10px;border:1px solid #d6a348;border-radius:8px;font-weight:700";
-   if(mine&&mine.position<=limit){const jump=add("button",card,"Show my position");jump.type="button";jump.style.marginLeft="8px";jump.addEventListener("click",()=>{page=Math.floor((mine.position-1)/pageSize);render();});}
+  if(mine&&!players.slice(first,last).includes(mine)&&mine.position<=limit){
+   const jump=add("button",position,"Show my position");jump.type="button";jump.className="board-jump";jump.addEventListener("click",()=>{page=Math.floor((mine.position-1)/pageSize);render();});
   }
  }
  select.addEventListener("change",()=>{selectedPlatform=select.value;page=0;render();});
@@ -2768,7 +2768,7 @@ function initLiveLeaderboard(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Live leaderboard")+" · "+new Date(d.fetched_at).toLocaleString();
+   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString();
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
  root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();position.textContent="Loading your position…";void load();}));
