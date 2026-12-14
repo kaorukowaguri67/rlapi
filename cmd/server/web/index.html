@@ -137,7 +137,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
       document.dispatchEvent(new Event("rl:boot-recovered"));
       var notice=document.createElement("div");
       notice.id="startupRecovery";notice.setAttribute("role","alert");
-      notice.appendChild(document.createTextNode("The loading animation was stopped. Some features may be unavailable. "));
+      notice.appendChild(document.createTextNode(reason==="Statistics unavailable after startup retries"||reason==="Startup timeout"?"Could not connect to the statistics server. Reload to try again. ":"Startup was interrupted. Reload to try again. "));
       var retry=document.createElement("button");retry.type="button";retry.textContent="Reload page";retry.onclick=function(){location.reload();};notice.appendChild(retry);
       var main=document.querySelector("main");(main||document.body).prepend(notice);
     }
@@ -150,7 +150,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     collectFrame:function(now){if(testMode&&delegated)collectFrame(now);},
     resetFrame:function(){prevFrame=0;}
   };
-  if(!document.documentElement.classList.contains("debug-entry"))timer=setTimeout(function(){recover("Startup timeout");},45000);
+  if(!document.documentElement.classList.contains("debug-entry"))timer=setTimeout(function(){recover("Startup timeout");},authMode||testMode?45000:110000);
   window.addEventListener("error",function(e){
     var target=e.target,src=e.filename||(target&&target.tagName==="SCRIPT"?target.src:"");
     if(src&&/\/static\/app\.js(?:[?#]|$)/.test(src)){state.errors++;if(!state.ready)recover("Application script error");}
