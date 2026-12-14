@@ -2818,8 +2818,9 @@ function initRecordedHistory(){
    if(count>=24||list.length-i>=60)break;
   }
   const a=list[Math.max(first,from)].t,b=list.at(-1).t,pad=Math.max(120000,(b-a)*.08);
-  const span=Math.min(end-start,Math.max(20*60000,b-a+pad*2));
-  const left=Math.max(start,Math.min(end-span,(a+b-span)/2));
+  const floor=first>0?Math.max(start,list[first-1].t+1):start;
+  const span=Math.min(end-floor,Math.max(20*60000,b-a+pad*2));
+  const left=Math.max(floor,Math.min(end-span,(a+b-span)/2));
   return [left,left+span];
  }
  function windowFor(){
@@ -2883,7 +2884,7 @@ function initRecordedHistory(){
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),low=Math.min(...values),high=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5),lo=Math.max(0,Math.floor((low-padding)/step)*step),hi=Math.ceil((high+padding)/step)*step,x=at=>l+(r-l)*(at-start)/Math.max(1,end-start),y=v=>b-(b-t)*(v-lo)/(hi-lo);
-  for(let i=0;i<5;i++){const yy=t+(b-t)*i/4;node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(hi-(hi-lo)*i/4),"end");}
+  for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
   const short=end-start<DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
   const ticks=w>600?4:2;for(let i=0;i<=ticks;i++){const at=start+(end-start)*i/ticks;label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare){
