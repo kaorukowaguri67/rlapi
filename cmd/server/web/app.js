@@ -2780,10 +2780,10 @@ function initRecordedHistory(){
   }
   return result;
  }
- function drawResetMarkers(start,end,l,r,t,b){
+ function drawResetMarkers(start,end,l,r,t,b,mapX=null){
   for(const reset of resetMarkers()){
    if(reset.t<start||reset.t>end)continue;
-   const xx=l+(r-l)*(reset.t-start)/Math.max(1,end-start),right=xx>r-100;
+   const xx=mapX?mapX(reset.t):l+(r-l)*(reset.t-start)/Math.max(1,end-start),right=xx>r-100;
    const group=node("g",{"aria-label":reset.name+" reset · "+fmtDate(reset.t)});
    const line=node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"#ff626b","stroke-width":1.6,"stroke-dasharray":"5 4"},group);
    const title=node("title",{},line);title.textContent=reset.name+" reset · "+fmtDate(reset.t)+(reset.official?" · Official season start":" · First observed season change");
@@ -2806,31 +2806,37 @@ function initRecordedHistory(){
  }
  function baseWindow(){const end=custom?custom.end:Date.now();return [custom?custom.start:end-days*DAY,end];}
  // Fit actual recent observations, not empty calendar time.
- function fitRecentWindow(all,start,end){
+ function fitRecentWindow(all,start,end,resets=[]){
   const list=all.filter(p=>p.t>=start&&p.t<=end);
   if(!list.length)return [start,end];
-  let first=0;
-  for(let i=1;i<list.length;i++)if(crossedReset(list[i-1],list[i]))first=i;
-  let count=0,from=list.length-1;
-  for(let i=list.length-1;i>first;i--){
-   from=i-1;const p=list[i];
-   if(["single_match","multiple_matches"].includes(p.event)&&Number.isFinite(p.matches_delta))count+=p.matches_delta;
-   if(count>=24||list.length-i>=60)break;
-  }
-  const a=list[Math.max(first,from)].t,b=list.at(-1).t,pad=Math.max(120000,(b-a)*.08);
-  const floor=first>0?Math.max(start,list[first-1].t+1):start;
-  const span=Math.min(end-floor,Math.max(20*60000,b-a+pad*2));
-  const left=Math.max(floor,Math.min(end-span,(a+b-span)/2));
+  // Fit the entire selected period's actual observations, including the
+  // pre-reset history. Remove empty margins rather than deleting records.
+  const marks=resets.filter(r=>r.t>=start&&r.t<=end).map(r=>r.t);
+  const a=Math.min(list[0].t,...marks),b=Math.max(list.at(-1).t,...marks);
+  const pad=Math.min(10*60000,Math.max(120000,(b-a)*.08));
+  const span=Math.min(end-start,Math.max(20*60000,b-a+pad*2));
+  const left=Math.max(start,Math.min(end-span,(a+b-span)/2));
   return [left,left+span];
+ }
+ // Piecewise time mapping: preserve chronological order and actual dates,
+ // but cap empty gaps at 30 minutes of horizontal space. Never fake matches.
+ function smartTimeScale(start,end,times){
+  const knots=[...new Set([start,...times.filter(t=>t>start&&t<end),end])].sort((a,b)=>a-b),offset=[0],cap=30*60000;
+  for(let i=1;i<knots.length;i++)offset.push(offset[i-1]+Math.min(cap,knots[i]-knots[i-1]));
+  const total=offset.at(-1)||1;
+  function segment(arr,v){let lo=0,hi=arr.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m]<=v)lo=m;else hi=m;}return lo;}
+  function fraction(t){if(t<=start)return 0;if(t>=end)return 1;const i=segment(knots,t);return (offset[i]+(offset[i+1]-offset[i])*(t-knots[i])/(knots[i+1]-knots[i]))/total;}
+  function time(f){if(f<=0)return start;if(f>=1)return end;const u=f*total,i=segment(offset,u);return knots[i]+(knots[i+1]-knots[i])*(u-offset[i])/(offset[i+1]-offset[i]);}
+  return {fraction,time};
  }
  function windowFor(){
   const [start,end]=baseWindow();
-  if(smartFit&&!compare)return fitRecentWindow(filtered(mode),start,end);
+  if(smartFit&&!compare)return fitRecentWindow(filtered(mode),start,end,resetMarkers());
   const span=(end-start)/zoom,offset=(end-start-span)*pan;return [start+offset,start+offset+span];
  }
  function setSmart(on){smartFit=on;zoom=1;pan=1;}
  const smartButton=$("historySmartFit")||(()=>{const el=document.createElement("button");el.type="button";el.id="historySmartFit";root.querySelector(".history-options").prepend(el);return el;})();
- smartButton.textContent="Smart Fit";smartButton.title="Fit recent observations after the latest reset within the selected date range";smartButton.setAttribute("aria-pressed","true");
+ smartButton.textContent="Smart Fit";smartButton.title="Fit all recorded observations in the selected range, including before season resets; compress empty time gaps";smartButton.setAttribute("aria-pressed","true");
  smartButton.addEventListener("click",()=>{setSmart(!smartFit);if(smartFit&&compare){compare=false;$("historyCompare").setAttribute("aria-pressed","false");}render();});
  function updateZoom(){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow(),span=Math.max(1,baseEnd-baseStart),ratio=span/Math.max(1,end-start);set("historyZoomLevel",ratio.toFixed(ratio%1?1:0)+"×");$("historyResetZoom").hidden=!smartFit&&zoom===1;$("historyMiniWindow").style.left=(100*(start-baseStart)/span)+"%";$("historyMiniWindow").style.width=(100*(end-start)/span)+"%";smartButton.setAttribute("aria-pressed",String(smartFit&&!compare));set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));}
  function setZoom(z){smartFit=false;zoom=Math.max(1,Math.min(4096,z));updateZoom();render();}
@@ -2883,10 +2889,10 @@ function initRecordedHistory(){
   svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
-  const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),low=Math.min(...values),high=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5),lo=Math.max(0,Math.floor((low-padding)/step)*step),hi=Math.ceil((high+padding)/step)*step,x=at=>l+(r-l)*(at-start)/Math.max(1,end-start),y=v=>b-(b-t)*(v-lo)/(hi-lo);
+  const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),low=Math.min(...values),high=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5),lo=Math.max(0,Math.floor((low-padding)/step)*step),hi=Math.ceil((high+padding)/step)*step,axis=smartFit&&!compare?smartTimeScale(start,end,[...series.flatMap(a=>a.p.map(p=>p.t)),...resetMarkers().map(r=>r.t)]):null,x=at=>l+(r-l)*(axis?axis.fraction(at):(at-start)/Math.max(1,end-start)),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
   const short=end-start<DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
-  const ticks=w>600?4:2;for(let i=0;i<=ticks;i++){const at=start+(end-start)*i/ticks;label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
+  const ticks=w>600?4:2;for(let i=0;i<=ticks;i++){const at=axis?axis.time(i/ticks):start+(end-start)*i/ticks;label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare){
    let lastY=-Infinity;
    for(const [threshold,name] of [...rankGuides[mode]].reverse()){
@@ -2904,9 +2910,9 @@ function initRecordedHistory(){
    if(ps.length<=45)for(const p of ps)node("circle",{cx:p.x,cy:p.y,r:ps.length<16?3.2:2,fill:c,stroke:"var(--panel2)","stroke-width":1});
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5});}
   }
-  drawResetMarkers(start,end,l,r,t,b);
+  drawResetMarkers(start,end,l,r,t,b,x);
   if(peak&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
-  set("historyDetail",(smartFit&&!compare?"Smart Fit · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
+  set("historyDetail",(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
   updateSelection();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
