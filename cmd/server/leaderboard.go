@@ -18,6 +18,7 @@ import (
 type boardPlayer struct {
  Position int `json:"position"`
  Name string `json:"name"`
+ Platform string `json:"platform,omitempty"`
  MMR int `json:"mmr"`
  Tracked bool `json:"tracked"`
  SteamProfileURL string `json:"steam_profile_url,omitempty"`
@@ -61,6 +62,19 @@ func boardSteamProfileURL(player rlapi.PlayerID) string {
  if err!=nil||n<76561197960265728||n>76561202255233023{return ""}
  return "https://steamcommunity.com/profiles/"+id
 }
+// Platform comes from the game account ID, not the player's display name.
+func boardPlayerPlatform(player rlapi.PlayerID) string {
+ platform,_,err:=rlapi.ParsePlayerID(string(player))
+ if err!=nil{return ""}
+ switch strings.ToLower(string(platform)){
+ case "steam":return "Steam"
+ case "epic","epicgames":return "Epic"
+ case "xbox","xboxone","xboxseries","xboxlive":return "Xbox"
+ case "ps4","ps5","psn","playstation":return "PlayStation"
+ case "switch","nintendoswitch":return "Switch"
+ default:return ""
+ }
+}
 func boardMMR(v float64) int { return int(math.Round(v*20+100)) }
 func validBoardMMR(v float64) bool { return !math.IsNaN(v)&&!math.IsInf(v,0)&&v*20+100>=0&&v*20+100<=10000 }
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
@@ -85,7 +99,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   for _,p:=range players {
    if !validBoardMMR(p.MMR)||p.PlayerID==""{continue}
    position++
-   row:=boardPlayer{Position:position,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
+   row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
    if old,ok:=combined[p.PlayerID];!ok||p.MMR>old.MMR{combined[p.PlayerID]=p}
@@ -100,7 +114,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   sort.Slice(players,func(i,j int)bool{if players[i].MMR==players[j].MMR{return players[i].PlayerID<players[j].PlayerID};return players[i].MMR>players[j].MMR})
   g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(players),ValidCount:len(players)}
   for i,p:=range players{
-   row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
+   row:=boardPlayer{Position:i+1,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked{out.CombinedPosition=i+1}
    if i<boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
@@ -108,7 +122,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  }
  if rankPlayerID!=""&&out.Tracked==nil{
   if value,e:=a.rpc.GetSkillLeaderboardValueForUser(ctx,rlapi.PlaylistID(playlist),id);e==nil&&value.HasSkill&&value.LeaderboardID==b.LeaderboardID&&validBoardMMR(value.MMR){
-   out.Tracked=&boardPlayer{Name:"Tracked player",MMR:boardMMR(value.MMR),Tracked:true,SteamProfileURL:boardSteamProfileURL(id)}
+   out.Tracked=&boardPlayer{Name:"Tracked player",Platform:boardPlayerPlatform(id),MMR:boardMMR(value.MMR),Tracked:true,SteamProfileURL:boardSteamProfileURL(id)}
   }
  }
 
