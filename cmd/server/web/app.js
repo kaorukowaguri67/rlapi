@@ -3302,7 +3302,18 @@ function initRecordedHistory(){
   set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to recorded peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
   for(const [id,span] of [["historyToday",1],["historyWeek",7]]){const subset=all.filter(p=>p.t>=Date.now()-span*DAY);set(id,deltaText(subset.length>1?subset.at(-1).mmr-subset[0].mmr:NaN));}
-  const changes=visible.slice(1).map((p,i)=>p.mmr-visible[i].mmr);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
+  const changes=visible.slice(1).filter(p=>p.event!=="season_change"&&p.event!=="counter_reset").map(p=>p.mmr_delta).filter(Number.isFinite);set("historyGain",deltaText(changes.length?Math.max(0,...changes):NaN));set("historyLoss",deltaText(changes.length?Math.min(0,...changes):NaN));
+  const groups=new Map();
+  for(const p of visible){if(p.event!=="single_match"||!Number.isFinite(p.mmr_delta))continue;const hour=new Date(p.t).getHours(),slot=Math.floor(hour/6)*6,g=groups.get(slot)||{count:0,net:0};g.count++;g.net+=p.mmr_delta;groups.set(slot,g);}
+  const timeRows=$("historyTimeRows");timeRows.replaceChildren();
+  const hourLabel=h=>((h%12)||12)+(h<12||h===24?" AM":" PM");
+  const ordered=[...groups].sort((a,b)=>a[0]-b[0]);
+  for(const [hour,g] of ordered){const row=document.createElement("div");row.textContent=hourLabel(hour)+" – "+hourLabel(hour+6)+" · "+g.count+" observed single-match intervals · "+deltaText(g.net)+" MMR";timeRows.appendChild(row);}
+  set("historyTimeBest",ordered.length?"Local time of observed snapshots; match end time may differ.":"Not enough single-match observations for time-of-day analysis.");
+  const recovery=$("historyRecovery");let highWater=-Infinity,drop=0,priorPeak=null,trough=null;
+  for(const p of visible){if(p.event==="season_change"||p.event==="counter_reset"){highWater=-Infinity;drop=0;priorPeak=null;trough=null;}highWater=Math.max(highWater,p.mmr);if(highWater-p.mmr>drop){drop=highWater-p.mmr;priorPeak=highWater;trough=p.mmr;}}
+  recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
+
   const w=Math.max(100,plot.clientWidth),h=Math.max(160,svg.clientHeight),l=48,r=w-14,t=12,b=h-27;
   svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
@@ -3317,6 +3328,7 @@ function initRecordedHistory(){
    for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,stroke=dynamic&&a.m===mode&&!compare?(d>0?"var(--history-gain)":d<0?"var(--history-loss)":c):c;node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":2,"stroke-linecap":"round"});}
    if(ps.length===1)node("circle",{cx:ps[0].x,cy:ps[0].y,r:4,fill:c});
   }
+  for(const p of visible){if(p.event==="season_change"&&p.season){const xx=x(p.t);node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"var(--muted)","stroke-dasharray":"4 4"});label(Math.min(r-4,xx+5),t+11,p.season,xx>r-80?"end":"start");}}
   if(peak&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
   set("historyDetail",visible.length+" observed snapshots · select a point for details");
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
@@ -3331,7 +3343,7 @@ function initRecordedHistory(){
  $("historyCompare").addEventListener("click",e=>{compare=!compare;e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  // Advanced preview-only controls remain in source, but cannot display fabricated analysis.
- for(const id of ["historyRanks","historySelectRange","historyRecovery","historySelection","historyTimeAnalysis","historyMilestones","historySession","historySpeedToggle"]) {const el=$(id);if(el)el.hidden=true;}
+ for(const id of ["historyRanks","historySelectRange","historySelection","historyMilestones","historySession","historySpeedToggle"]) {const el=$(id);if(el)el.hidden=true;}
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
  $("historyZoomIn").addEventListener("click",()=>setZoom(zoom*2));$("historyZoomOut").addEventListener("click",()=>setZoom(zoom/2));$("historyZoomReset").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyResetZoom").addEventListener("click",()=>{pan=1;setZoom(1);});$("historyLatest").addEventListener("click",()=>{pan=1;render();});
  const mini=$("historyMinimap");function panAt(e){if(zoom===1)return;const r=mini.getBoundingClientRect(),f=(e.clientX-r.left)/Math.max(1,r.width);pan=Math.max(0,Math.min(1,(f-0.5/zoom)/(1-1/zoom)));render();}
