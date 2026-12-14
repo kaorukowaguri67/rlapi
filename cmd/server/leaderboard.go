@@ -120,6 +120,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  hasGlobal:=false
  for _,group:=range b.Platforms {
   g:=boardGroup{Platform:group.Platform,Global:boardGlobal(group.Platform),Players:[]boardPlayer{},ReturnedCount:len(group.Players)}
+  combined=append(combined,group.Players...)
   players,duplicates,conflicts:=rankBoardPlayers(group.Players)
   g.DuplicateCount,g.ConflictCount=duplicates,conflicts
   position:=0
@@ -128,7 +129,6 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
    row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
-   combined=append(combined,p)
   }
   g.ValidCount=position
   if len(g.Players)>0{out.Groups=append(out.Groups,g);hasGlobal=hasGlobal||g.Global}
