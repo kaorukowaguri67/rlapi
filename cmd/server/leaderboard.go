@@ -21,13 +21,18 @@ type boardPlayer struct {
  MMR int `json:"mmr"`
  Tracked bool `json:"tracked"`
 }
+const boardDisplayLimit = 200
+
 type boardGroup struct {
  Platform string `json:"platform"`
  Players []boardPlayer `json:"players"`
  Global bool `json:"global"`
+ ReturnedCount int `json:"returned_count"`
+ ValidCount int `json:"valid_count"`
 }
 type boardResult struct {
  Playlist int `json:"playlist"`
+ DisplayLimit int `json:"display_limit"`
  Groups []boardGroup `json:"groups"`
  Tracked *boardPlayer `json:"tracked,omitempty"`
  CombinedPosition int `json:"combined_position,omitempty"`
@@ -57,13 +62,13 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  id:=rlapi.PlayerID(rankPlayerID)
  b,err:=a.rpc.GetSkillLeaderboard(ctx,rlapi.PlaylistID(playlist),false)
  if err!=nil{return boardResult{},err}
- out:=boardResult{Playlist:playlist,Groups:[]boardGroup{},FetchedAt:time.Now().UTC()}
+ out:=boardResult{Playlist:playlist,DisplayLimit:boardDisplayLimit,Groups:[]boardGroup{},FetchedAt:time.Now().UTC()}
  // The documented Value field is not an ordinal rank. Never use it as one.
  // Sort the actual returned scores, retaining full precision before rounding.
  combined:=map[rlapi.PlayerID]rlapi.LeaderboardPlayer{}
  hasGlobal:=false
  for _,group:=range b.Platforms {
-  g:=boardGroup{Platform:group.Platform,Global:boardGlobal(group.Platform),Players:[]boardPlayer{}}
+  g:=boardGroup{Platform:group.Platform,Global:boardGlobal(group.Platform),Players:[]boardPlayer{},ReturnedCount:len(group.Players)}
   players:=append([]rlapi.LeaderboardPlayer(nil),group.Players...)
   sort.SliceStable(players,func(i,j int)bool{return players[i].MMR>players[j].MMR})
   position:=0
@@ -72,9 +77,10 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
    position++
    row:=boardPlayer{Position:position,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
    if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
-   if position<=25||row.Tracked{g.Players=append(g.Players,row)}
+   if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
    if old,ok:=combined[p.PlayerID];!ok||p.MMR>old.MMR{combined[p.PlayerID]=p}
   }
+  g.ValidCount=position
   if len(g.Players)>0{out.Groups=append(out.Groups,g);hasGlobal=hasGlobal||g.Global}
  }
  if len(out.Groups)==0{return boardResult{},fmt.Errorf("empty leaderboard response")}
@@ -82,11 +88,11 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   players:=make([]rlapi.LeaderboardPlayer,0,len(combined))
   for _,p:=range combined{players=append(players,p)}
   sort.Slice(players,func(i,j int)bool{if players[i].MMR==players[j].MMR{return players[i].PlayerID<players[j].PlayerID};return players[i].MMR>players[j].MMR})
-  g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{}}
+  g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(players),ValidCount:len(players)}
   for i,p:=range players{
    row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
    if row.Tracked{out.CombinedPosition=i+1}
-   if i<25||row.Tracked{g.Players=append(g.Players,row)}
+   if i<boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
   out.Groups=append([]boardGroup{g},out.Groups...)
  }
