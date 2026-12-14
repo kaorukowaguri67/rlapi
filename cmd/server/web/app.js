@@ -3091,12 +3091,42 @@ function initRecordedHistory(){
  function plotAnchor(e){const rect=svg.getBoundingClientRect(),w=svg.viewBox.baseVal.width,x=(e.clientX-rect.left)*w/Math.max(1,rect.width);return Math.max(0,Math.min(1,(x-43)/Math.max(1,w-58)));}
  svg.addEventListener("dblclick",e=>adjustZoom(2,plotAnchor(e)));svg.addEventListener("wheel",e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();adjustZoom(e.deltaY<0?1.25:.8,plotAnchor(e));},{passive:false});
  $("historySession").hidden=false;$("historySession").parentElement.hidden=false;
- $("historyCustomDurationPane").hidden=true;$("historyCustomDatesPane").hidden=false;$("historyCustomDurationTab").hidden=true;$("historyCustomDatesTab").setAttribute("aria-selected","true");
- const date=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
- $("historyCustomFrom").value=date(Date.now()-7*DAY);$("historyCustomTo").value=date(Date.now());$("historyCustomFrom").max=$("historyCustomTo").max=date(Date.now());
- $("historyCustomButton").addEventListener("click",()=>{const p=$("historyCustomPanel");p.hidden=!p.hidden;$("historyCustomButton").setAttribute("aria-expanded",String(!p.hidden));});
- $("historyCustomClose").addEventListener("click",()=>{$("historyCustomPanel").hidden=true;$("historyCustomButton").setAttribute("aria-expanded","false");});
- $("historyCustomApply").addEventListener("click",()=>{const start=new Date($("historyCustomFrom").value+"T00:00:00").getTime(),end=Math.min(Date.now(),new Date($("historyCustomTo").value+"T23:59:59").getTime());if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>90*DAY){set("historyCustomHint","Choose a valid range of up to 90 days.");return;}custom={start,end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));$("historyCustomButton").setAttribute("aria-pressed","true");$("historyCustomClose").click();render();});
+ const rangePanel=$("historyCustomPanel"),rangeButton=$("historyCustomButton"),rangeFrom=$("historyCustomFrom"),rangeTo=$("historyCustomTo"),rangeApply=$("historyCustomApply"),rangeHint=$("historyCustomHint");
+ function date(t){const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+ function dateOffset(t,n){const d=new Date(t);d.setDate(d.getDate()+n);return date(d);}
+ function validateCustomDates(from,to,now){
+  const valid=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(Date.parse(v)).toISOString().slice(0,10)===v;
+  if(!valid(from)||!valid(to))return {error:"Choose both dates."};
+  if(from>to)return {error:"Start date must be before or on the end date."};
+  if(to>date(now))return {error:"The end date cannot be in the future."};
+  const count=(Date.parse(to)-Date.parse(from))/DAY+1;
+  if(count>90)return {error:"Choose no more than 90 days."};
+  const start=new Date(from+"T00:00:00").getTime(),end=new Date(to+"T00:00:00");end.setDate(end.getDate()+1);
+  return {start,end:Math.min(now,end.getTime()-1),count};
+ }
+ function validateRange(){
+  const today=date(Date.now());rangeFrom.max=rangeTo.max=today;
+  const v=validateCustomDates(rangeFrom.value,rangeTo.value,Date.now());
+  rangeApply.disabled=!!v.error;rangeHint.textContent=v.error||v.count+" day"+(v.count===1?"":"s")+" selected · max. 90 days";
+  rangeHint.dataset.invalid=String(!!v.error);
+  rangePanel.querySelectorAll("[data-range-days]").forEach(b=>b.setAttribute("aria-pressed",String(!v.error&&v.count===Number(b.dataset.rangeDays)&&rangeTo.value===today)));
+  return v;
+ }
+ function pickDays(n){const now=Date.now();rangeFrom.value=dateOffset(now,1-n);rangeTo.value=date(now);validateRange();}
+ function openRange(){
+  if(custom){rangeFrom.value=date(custom.start);rangeTo.value=date(custom.end);}else pickDays(Math.min(90,days));
+  rangePanel.hidden=false;rangeButton.setAttribute("aria-expanded","true");validateRange();
+ }
+ function closeRange(restoreFocus=false){rangePanel.hidden=true;rangeButton.setAttribute("aria-expanded","false");if(restoreFocus)rangeButton.focus();}
+ rangeButton.addEventListener("click",()=>{if(rangePanel.hidden)openRange();else closeRange();});
+ $("historyCustomClose").addEventListener("click",()=>closeRange(true));
+ $("historyCustomCancel")?.addEventListener("click",()=>closeRange(true));
+ for(const input of [rangeFrom,rangeTo]){input.addEventListener("input",validateRange);input.addEventListener("change",validateRange);}
+ rangePanel.querySelectorAll("[data-range-days]").forEach(b=>b.addEventListener("click",()=>pickDays(Number(b.dataset.rangeDays))));
+ rangePanel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeRange(true);}else if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!rangeApply.disabled){e.preventDefault();rangeApply.click();}});
+ root.querySelectorAll("[data-history-range]").forEach(b=>b.addEventListener("click",()=>closeRange()));
+ rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
+ pickDays(7);
  function updateSelection(){
   const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
   panel.hidden=!selecting;svg.querySelector("#liveSelection")?.remove();
