@@ -1,6 +1,9 @@
 package rlapi
 
-import "context"
+import (
+ "context"
+ "encoding/json"
+)
 
 // Skill represents a player's skill data for the specified playlist
 type Skill struct {
@@ -166,4 +169,18 @@ func (p *PsyNetRPC) GetSkillLeaderboardRankForUsers(ctx context.Context, playlis
 		return nil, err
 	}
 	return &result, nil
+}
+
+
+// Probe helpers preserve the exact Result JSON instead of silently dropping
+// undocumented response fields during typed decoding. Never log raw responses.
+func (p *PsyNetRPC) ProbeSkillLeaderboardRanks(ctx context.Context, playlist PlaylistID, ids []PlayerID) (json.RawMessage,error) {
+ var result json.RawMessage
+ err:=p.sendRequestSync(ctx,"Skills/GetSkillLeaderboardRankForUsers v1",GetSkillLeaderboardRankForUsersRequest{Playlist:playlist,PlayerIDs:ids},&result)
+ return result,err
+}
+func (p *PsyNetRPC) ProbeSkillLeaderboardValue(ctx context.Context, playlist PlaylistID, id PlayerID) (json.RawMessage,error) {
+ var result json.RawMessage
+ err:=p.sendRequestSync(ctx,"Skills/GetSkillLeaderboardValueForUser v1",GetSkillLeaderboardValueForUserRequest{Playlist:playlist,PlayerID:id},&result)
+ return result,err
 }
