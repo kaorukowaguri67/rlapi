@@ -20,8 +20,9 @@ type boardPlayer struct {
  Name string `json:"name"`
  MMR int `json:"mmr"`
  Tracked bool `json:"tracked"`
+ SteamProfileURL string `json:"steam_profile_url,omitempty"`
 }
-const boardDisplayLimit = 200
+const boardDisplayLimit = 1000
 
 type boardGroup struct {
  Platform string `json:"platform"`
@@ -51,6 +52,15 @@ func boardGlobal(platform string) bool {
  }
  return false
 }
+// A Steam player ID is a public SteamID64; never guess profiles for Epic or console names.
+func boardSteamProfileURL(player rlapi.PlayerID) string {
+ platform,id,err:=rlapi.ParsePlayerID(string(player))
+ if err!=nil||platform!=rlapi.PlatformSteam||len(id)!=17{return ""}
+ for _,c:=range id{if c<'0'||c>'9'{return ""}}
+ n,err:=strconv.ParseUint(id,10,64)
+ if err!=nil||n<76561197960265728||n>76561202255233023{return ""}
+ return "https://steamcommunity.com/profiles/"+id
+}
 func boardMMR(v float64) int { return int(math.Round(v*20+100)) }
 func validBoardMMR(v float64) bool { return !math.IsNaN(v)&&!math.IsInf(v,0)&&v*20+100>=0&&v*20+100<=10000 }
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
@@ -75,7 +85,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   for _,p:=range players {
    if !validBoardMMR(p.MMR)||p.PlayerID==""{continue}
    position++
-   row:=boardPlayer{Position:position,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
+   row:=boardPlayer{Position:position,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
    if old,ok:=combined[p.PlayerID];!ok||p.MMR>old.MMR{combined[p.PlayerID]=p}
@@ -90,7 +100,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   sort.Slice(players,func(i,j int)bool{if players[i].MMR==players[j].MMR{return players[i].PlayerID<players[j].PlayerID};return players[i].MMR>players[j].MMR})
   g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(players),ValidCount:len(players)}
   for i,p:=range players{
-   row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id}
+   row:=boardPlayer{Position:i+1,Name:p.PlayerName,MMR:boardMMR(p.MMR),Tracked:p.PlayerID==id,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
    if row.Tracked{out.CombinedPosition=i+1}
    if i<boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
@@ -98,7 +108,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  }
  if rankPlayerID!=""&&out.Tracked==nil{
   if value,e:=a.rpc.GetSkillLeaderboardValueForUser(ctx,rlapi.PlaylistID(playlist),id);e==nil&&value.HasSkill&&value.LeaderboardID==b.LeaderboardID&&validBoardMMR(value.MMR){
-   out.Tracked=&boardPlayer{Name:"Tracked player",MMR:boardMMR(value.MMR),Tracked:true}
+   out.Tracked=&boardPlayer{Name:"Tracked player",MMR:boardMMR(value.MMR),Tracked:true,SteamProfileURL:boardSteamProfileURL(id)}
   }
  }
 
