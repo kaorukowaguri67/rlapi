@@ -1690,7 +1690,7 @@ function appendModePeak(card,peak,skill,peakStatus) {
   Object.assign(section.style,{borderTop:"1px solid var(--border)",marginTop:"15px",paddingTop:"12px"});
   section.appendChild(createElement("div","stat-label","Highest recorded MMR"));
   if(!peak) {
-    const empty=createElement("div","mode-division",peakStatus==="syncing"?"Synchronizing peak records — refresh to check":peakStatus==="unavailable"?"Peak records temporarily unavailable":"No recorded peak yet");
+    const empty=createElement("div","mode-division",peakStatus==="syncing"?"Synchronizing saved peak records…":peakStatus==="unavailable"?"Peak records temporarily unavailable":"No recorded peak yet");
     section.appendChild(empty);card.appendChild(section);return;
   }
   const row=createElement("div");
@@ -1787,28 +1787,28 @@ function updateFeatured(peak,currentSkill) {
   document.getElementById("peakStreak").textContent=currentSkill?formatStreak(currentSkill.WinStreak):DASH;
   document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(peak.tier)));
 }
-function updateFeaturedFallback(skills) {
-  const ranked=skills.filter(s=>Number(s.Tier)>0).sort((a,b)=>getRankScore(b)-getRankScore(a));
-  const skill=ranked[0]||skills[0];
-  if(!skill) {
-    document.getElementById("peakMode").textContent="No rank data";
-    document.getElementById("peakRank").textContent="Unavailable";
-    document.getElementById("peakDivision").textContent="";
-    document.getElementById("peakMMR").textContent=DASH;
-    document.getElementById("peakRecord").textContent="No historical record is available yet.";
-    document.getElementById("peakMatches").textContent=DASH;
-    document.getElementById("peakStreak").textContent=DASH;
-    document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(0));
-    return;
+// Historical peaks must never be populated from current skill statistics.
+function showPeakPlaceholder(status){
+  document.getElementById("peakMode").textContent="Historical record";
+  document.getElementById("peakRank").textContent=status==="syncing"?"Loading peak…":status==="unavailable"?"Unavailable":"Not recorded";
+  document.getElementById("peakDivision").textContent="";
+  document.getElementById("peakMMR").textContent=DASH;
+  document.getElementById("peakRecord").textContent=status==="syncing"?"Loading saved historical peak…":status==="unavailable"?"Saved peak temporarily unavailable.":"No historical peak has been recorded yet.";
+  document.getElementById("peakMatches").textContent=DASH;
+  document.getElementById("peakStreak").textContent=DASH;
+  document.getElementById("peakEmblem").replaceChildren();
+}
+const verifiedPeaks=new Map();
+function validHistoricalPeak(p){
+  return p&&mainPlaylistIDs.includes(Number(p.playlist_id))&&Number.isInteger(Number(p.tier))&&Number(p.tier)>0&&Number(p.tier)<=22&&p.peak_mmr!=null&&Number.isFinite(Number(p.peak_mmr))&&Number(p.peak_mmr)>=0&&Number(p.peak_mmr)<=10000;
+}
+function mergeHistoricalPeaks(peaks){
+  for(const p of Array.isArray(peaks)?peaks:[]){
+    if(!validHistoricalPeak(p))continue;
+    const id=Number(p.playlist_id),old=verifiedPeaks.get(id);
+    if(!old||Number(p.peak_mmr)>=Number(old.peak_mmr))verifiedPeaks.set(id,p);
   }
-  document.getElementById("peakMode").textContent=playlistName(skill.Playlist);
-  document.getElementById("peakRank").textContent=rankName(skill.Tier);
-  document.getElementById("peakDivision").textContent=divisionName(skill);
-  document.getElementById("peakMMR").textContent=displayMMR(skill);
-  document.getElementById("peakRecord").textContent="Historical record not available. Showing current rank.";
-  document.getElementById("peakMatches").textContent=formatNumber(skill.MatchesPlayed);
-  document.getElementById("peakStreak").textContent=formatStreak(skill.WinStreak);
-  document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(skill.Tier)));
+  return [...verifiedPeaks.values()];
 }
 function updateRewards(data) {
   const levels=data&&data.RewardLevels;
@@ -1825,11 +1825,7 @@ function renderSkills(skills,data) {
   const byPlaylist=new Map();
   sorted.forEach(skill=>byPlaylist.set(Number(skill.Playlist),skill));
 
-  const peaks=Array.isArray(data.HistoricalPeaks)?data.HistoricalPeaks:[];
-  const validPeaks=peaks.filter(peak=>peak&&
-    mainPlaylistIDs.includes(Number(peak.playlist_id))&&Number(peak.tier)>0&&
-    peak.peak_mmr!=null&&Number.isFinite(Number(peak.peak_mmr))
-  );
+  const validPeaks=mergeHistoricalPeaks(data.HistoricalPeaks);
   const peakByPlaylist=new Map();
   validPeaks.forEach(peak=>{
     const id=Number(peak.playlist_id),old=peakByPlaylist.get(id);
@@ -1855,9 +1851,7 @@ function renderSkills(skills,data) {
     const best=validPeaks[0];
     updateFeatured(best,byPlaylist.get(Number(best.playlist_id)));
   } else {
-    updateFeaturedFallback(sorted);
-    if(data.HistoricalPeaksStatus==="syncing") document.getElementById("peakRecord").textContent="Synchronizing historical records. Showing current rank until records are available.";
-    if(data.HistoricalPeaksStatus==="unavailable") document.getElementById("peakRecord").textContent="Historical records temporarily unavailable. Showing current rank.";
+    showPeakPlaceholder(data.HistoricalPeaksStatus||"syncing");
   }
   updateRewards(data);
 }
@@ -2517,6 +2511,22 @@ async function updateTwitchLive() {
   } catch (_) { link.hidden=true; }
   finally { clearTimeout(timer); twitchCheckPending=false; }
 }
+let peakSyncTimer=0,peakSyncAttempts=0;
+function schedulePeakSync(status){
+  if(status==="ready"||verifiedPeaks.size>0){clearTimeout(peakSyncTimer);peakSyncTimer=0;peakSyncAttempts=0;return;}
+  if(!["syncing","unavailable"].includes(status)||peakSyncTimer||peakSyncAttempts>=6)return;
+  peakSyncTimer=setTimeout(()=>{
+    peakSyncTimer=0;
+    if(document.hidden||document.getElementById("refresh").disabled||!document.body.classList.contains("revealed")){schedulePeakSync(status);return;}
+    peakSyncAttempts++;
+    void loadStats(false,true).then(result=>{
+      if(!result?.success)schedulePeakSync(status);
+    });
+  },Math.min(15000,2000*2**peakSyncAttempts));
+}
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden&&!verifiedPeaks.size&&!peakSyncTimer&&document.getElementById("peakRank")?.textContent==="Loading peak…")schedulePeakSync("syncing");
+});
 async function loadStats(initial=false,automatic=false) {
   const button=document.getElementById("refresh");
   if(button.disabled&&!initial)return;
@@ -2555,7 +2565,7 @@ async function loadStats(initial=false,automatic=false) {
     if(!Array.isArray(data.Skills)) throw new Error("The API response did not contain a Skills list.");
     window.rlBoot?.mark?.("Skills decoded");
     cinematic?.advance("genjutsu-cracks");
-    renderSkills(data.Skills,data);window.rlBoot?.mark?.("Stats rendered");
+    renderSkills(data.Skills,data);if(!simulation)schedulePeakSync(data.HistoricalPeaksStatus||"syncing");window.rlBoot?.mark?.("Stats rendered");
     success=true;rlPerf.networkResult(diagnosticPath,diagnosticStatus,"OK",apiMS);
     stale=Boolean(data.StatsStale);
     const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
