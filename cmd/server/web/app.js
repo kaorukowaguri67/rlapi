@@ -1803,11 +1803,13 @@ function validHistoricalPeak(p){
   return p&&mainPlaylistIDs.includes(Number(p.playlist_id))&&Number.isInteger(Number(p.tier))&&Number(p.tier)>0&&Number(p.tier)<=22&&p.peak_mmr!=null&&Number.isFinite(Number(p.peak_mmr))&&Number(p.peak_mmr)>=0&&Number(p.peak_mmr)<=10000;
 }
 function mergeHistoricalPeaks(peaks){
+  let changed=false;
   for(const p of Array.isArray(peaks)?peaks:[]){
     if(!validHistoricalPeak(p))continue;
     const id=Number(p.playlist_id),old=verifiedPeaks.get(id);
-    if(!old||Number(p.peak_mmr)>=Number(old.peak_mmr))verifiedPeaks.set(id,p);
+    if(!old||Number(p.peak_mmr)>=Number(old.peak_mmr)){if(!old||Number(p.peak_mmr)>Number(old.peak_mmr))changed=true;verifiedPeaks.set(id,p);}
   }
+  if(changed)window.dispatchEvent(new Event("rl-historical-peaks-updated"));
   return [...verifiedPeaks.values()];
 }
 function updateRewards(data) {
@@ -2953,9 +2955,15 @@ function initRecordedHistory(){
   scrub.value=selected;svg.querySelector("#liveCursor")?.remove();const g=node("g",{id:"liveCursor"});node("line",{x1:q.x,x2:q.x,y1:12,y2:Math.max(20,svg.viewBox.baseVal.height-26),stroke:"var(--muted)","stroke-dasharray":"4 4"},g);node("circle",{cx:q.x,cy:q.y,r:5,fill:"var(--history-line)",stroke:"white","stroke-width":1},g);
   tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left=Math.max(4,Math.min(q.x-70,plot.clientWidth-170))+"px";tip.style.top=Math.max(4,q.y-44)+"px";tip.style.transform="none";set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
  }
+ function peakAxisBounds(values,full,reference){
+  const low=Math.min(...values),high=Math.max(...values,full&&Number.isFinite(reference)?reference:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5);
+  return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
+ }
  function render(){
   viewNow=Date.now();stop();tip.hidden=true;selected=-1;svg.replaceChildren();visible=points(mode);coords=[];updateZoom();drawMini();
   const all=filtered(mode),peak=all.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);
+  const storedPeak=verifiedPeaks.get(mode),storedMMR=validHistoricalPeak(storedPeak)?Math.round(Number(storedPeak.peak_mmr)):null,reference=Math.max(peak?.mmr??-Infinity,storedMMR??-Infinity),hasReference=Number.isFinite(reference);
+  const peakButton=$("historyPeakScale");peakButton.disabled=!hasReference;peakButton.title=hasReference?(peakScale?"Full scale includes historical peak of "+number(reference)+" MMR; click to fit visible MMR":"Fit visible MMR; click to include historical peak of "+number(reference)+" MMR"):"No historical peak available yet";
   const latest=visible.at(-1),first=visible[0];
   set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
   set("historyLifetimeValue",peak?number(peak.mmr)+" MMR":"—");set("historyLifetimeRange",peak?fmtDate(peak.t):"No records");set("historyLifetimeGap",peak&&all.length?number(peak.mmr-all.at(-1).mmr)+" MMR to peak in loaded history":"—");
@@ -3015,7 +3023,7 @@ function initRecordedHistory(){
   svg.setAttribute("viewBox","0 0 "+w+" "+h);scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
-  const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),low=Math.min(...values),high=Math.max(...values,peakScale&&peak?peak.mmr:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5),lo=Math.max(0,Math.floor((low-padding)/step)*step),hi=Math.ceil((high+padding)/step)*step,axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
+  const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
   const short=end-start<DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
   const ticks=w>600?4:2;for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks);label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
@@ -3028,6 +3036,10 @@ function initRecordedHistory(){
     const text=node("text",{x:r-3,y:Math.max(t+10,yy-4),"text-anchor":"end",fill:"#d6a348","font-size":10,"pointer-events":"none"});text.textContent=name+" ≈"+threshold;
    }
   }
+  if(peakScale&&hasReference){
+   const yy=y(reference);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"#e8b94f","stroke-width":1.7,"stroke-dasharray":"5 4","pointer-events":"none"});
+   const guide=node("text",{x:l+4,y:Math.max(t+10,yy-6),fill:"#e8b94f","font-size":11,"font-weight":700,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"});guide.textContent="Peak · "+number(reference);
+  }
   const palette={10:"#6aa9ff",11:"#c67aff",13:"#38c5ae"};
   for(const a of series){
    const c=a.m===mode?"var(--history-line)":palette[a.m];const ps=a.p.map(p=>({x:x(p.t),y:y(p.mmr)}));
@@ -3037,8 +3049,8 @@ function initRecordedHistory(){
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5});}
   }
   drawResetMarkers(start,end,l,r,t,b,x);
-  if(peak&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
-  set("historyDetail",(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
+  if(peak&&peak.mmr===reference&&peak.t>=start&&peak.t<=end)node("circle",{cx:x(peak.t),cy:y(peak.mmr),r:5,fill:"#e8b94f",stroke:"#fff","stroke-width":1});
+  set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
   updateSelection();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
@@ -3054,6 +3066,7 @@ function initRecordedHistory(){
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
+ window.addEventListener("rl-historical-peaks-updated",()=>{if(peakScale||$("historyPeakScale").disabled)render();});
   $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,all=filtered(mode),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
  const mini=$("historyMinimap");let drag=null,dragFrame=0;
  mini.tabIndex=0;mini.setAttribute("aria-label","Timeline navigator: drag viewport or its edges; use arrow keys to pan");
