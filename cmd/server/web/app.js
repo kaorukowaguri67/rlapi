@@ -2628,7 +2628,7 @@ function initLiveLeaderboard(){
  picker.style.cssText="display:inline-flex;align-items:center;gap:7px;flex:0 1 auto;font-size:13px";
  picker.insertBefore(document.createTextNode("Platform "),select);
  select.id="boardPlatform";select.setAttribute("aria-label","Leaderboard platform");
- select.style.cssText="max-width:100%;min-width:110px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card, var(--bg));color:inherit;font:inherit";
+ select.className="board-select";select.style.cssText="max-width:100%;min-width:110px";
  select.disabled=true;const initial=add("option",select,"Loading…");initial.value="all";
  controls.insertBefore(picker,document.getElementById("boardRefresh"));
  function groupKey(g){return g.global||g.platform==="Combined returned players"?"all":String(g.platform||"unknown");}
@@ -2707,9 +2707,9 @@ function initLiveLeaderboard(){
    if(p.tracked)add("span",nameCell," · YOU");
   }
   if(pages>1){
-   const nav=add("div",rows);nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
+   const nav=add("div",rows);nav.className="board-pagination";nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
    const previous=add("button",nav,"← Previous");previous.type="button";previous.disabled=page===0;previous.addEventListener("click",()=>{page--;render();});
-   const chooser=add("select",nav);chooser.setAttribute("aria-label","Leaderboard page");chooser.style.cssText=select.style.cssText;
+   const chooser=add("select",nav);chooser.setAttribute("aria-label","Leaderboard page");chooser.className="board-select";chooser.style.cssText=select.style.cssText;
    for(let i=0;i<pages;i++){const op=add("option",chooser,fmt(i*pageSize+1)+"–"+fmt(Math.min((i+1)*pageSize,players.length)));op.value=String(i);}
    chooser.value=String(page);chooser.addEventListener("change",()=>{page=Number(chooser.value);render();});
    const next=add("button",nav,"Next →");next.type="button";next.disabled=page===pages-1;next.addEventListener("click",()=>{page++;render();});
@@ -2849,14 +2849,14 @@ function initRecordedHistory(){
  function setSmart(on){smartFit=on;autoFit=on;zoom=1;pan=1;}
  const smartButton=$("historySmartFit")||(()=>{const el=document.createElement("button");el.type="button";el.id="historySmartFit";root.querySelector(".history-options").prepend(el);return el;})();
  smartButton.textContent="Smart Fit";smartButton.title="Compress inactive time consistently in the graph and navigator; keep all observations and season resets";smartButton.setAttribute("aria-pressed","true");
- smartButton.addEventListener("click",()=>{setSmart(!smartFit);if(smartFit&&compare){compare=false;$("historyCompare").setAttribute("aria-pressed","false");}render();});
+ smartButton.addEventListener("click",()=>{setSmart(!(smartFit&&!compare));if(smartFit&&compare){compare=false;$("historyCompare").setAttribute("aria-pressed","false");}render();});
  function updateZoom(){
   const [a,b]=viewportFractions(),[start,end]=windowFor(),ratio=1/Math.max(1e-9,b-a),win=$("historyMiniWindow");
   set("historyZoomLevel",ratio.toFixed(ratio<10?1:0).replace(/\.0$/,"")+"×");
   win.style.left=(100*a)+"%";win.style.width=(100*(b-a))+"%";
   win.classList.toggle("history-mini-zoomed",ratio>1.001);
   smartButton.setAttribute("aria-pressed",String(smartFit&&!compare));
-  $("historyZoomReset").disabled=!smartFit&&ratio<=1.001;
+  $("historyZoomReset").disabled=!(smartFit&&!compare)&&ratio<=1.001;
   $("historyZoomIn").disabled=ratio>=4095;
   $("historyZoomOut").disabled=ratio<=1.001;
   set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));
@@ -2964,9 +2964,9 @@ function initRecordedHistory(){
   try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent="● Recorded history · "+data.length+" loaded snapshots · "+(data.length?"latest observation "+fmtDate(data.at(-1).t):"no observations")+" · checked "+new Date().toLocaleTimeString();render();}
   catch{failed=true;status.textContent=data.length?"● Cached snapshots · refresh failed":"● History unavailable · no demo fallback";render();}finally{loading=false;}
  }
- root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);setSmart(!compare);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
- root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;setSmart(!compare);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
- $("historyCompare").addEventListener("click",e=>{compare=!compare;if(compare)setSmart(false);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
+ root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
+ $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
@@ -3000,7 +3000,7 @@ function initRecordedHistory(){
  $("historyCustomFrom").value=date(Date.now()-7*DAY);$("historyCustomTo").value=date(Date.now());$("historyCustomFrom").max=$("historyCustomTo").max=date(Date.now());
  $("historyCustomButton").addEventListener("click",()=>{const p=$("historyCustomPanel");p.hidden=!p.hidden;$("historyCustomButton").setAttribute("aria-expanded",String(!p.hidden));});
  $("historyCustomClose").addEventListener("click",()=>{$("historyCustomPanel").hidden=true;$("historyCustomButton").setAttribute("aria-expanded","false");});
- $("historyCustomApply").addEventListener("click",()=>{const start=new Date($("historyCustomFrom").value+"T00:00:00").getTime(),end=Math.min(Date.now(),new Date($("historyCustomTo").value+"T23:59:59").getTime());if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>90*DAY){set("historyCustomHint","Choose a valid range of up to 90 days.");return;}custom={start,end};setSmart(false);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));$("historyCustomButton").setAttribute("aria-pressed","true");$("historyCustomClose").click();render();});
+ $("historyCustomApply").addEventListener("click",()=>{const start=new Date($("historyCustomFrom").value+"T00:00:00").getTime(),end=Math.min(Date.now(),new Date($("historyCustomTo").value+"T23:59:59").getTime());if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>90*DAY){set("historyCustomHint","Choose a valid range of up to 90 days.");return;}custom={start,end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));$("historyCustomButton").setAttribute("aria-pressed","true");$("historyCustomClose").click();render();});
  function updateSelection(){
   const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
   panel.hidden=!selecting;svg.querySelector("#liveSelection")?.remove();
