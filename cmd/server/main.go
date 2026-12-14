@@ -143,7 +143,7 @@ func detectOfficialSeason(now time.Time) (int, error) {
 // expires at the start of the published final day (Pacific time), rather than
 // assuming an exact rollover hour that the announcement does not specify.
 func detectSeasonFromPages(now time.Time, page func(string)(string,error)) (int,error) {
- knownStart:=time.Date(2026,12,14,19,44,0,0,time.UTC)
+ knownStart:=time.Date(2026,12,14,17,0,0,0,time.UTC) // Official v2.80 patch notes: 9 AM PT
  knownEnd:=time.Date(2027,3,18,8,0,0,0,time.UTC)
  best,candidate:=0,0
  if !now.Before(knownStart)&&now.Before(knownEnd){
