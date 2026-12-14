@@ -406,7 +406,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   </div>
   <div class="history-summary">
     <div><div class="stat-label">Current MMR</div><div class="history-number" id="historyCurrent">—</div></div>
-    <div><div class="stat-label">Net change</div><div class="history-number" id="historyDelta">—</div></div>
+    <div><div class="stat-label">Total MMR change</div><div class="history-number" id="historyDelta">—</div></div>
     <div><div class="stat-label">Period peak</div><div class="history-number" id="historyPeak">—</div></div>
   </div>
   <div class="history-lifetime" id="historyLifetime" aria-live="polite"><span>🏆 Recorded peak <strong id="historyLifetimeValue">—</strong></span><span class="history-lifetime-meta"><span id="historyLifetimeRange" class="history-peak-range">—</span><span id="historyLifetimeGap">—</span></span></div>
@@ -427,13 +427,14 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <div class="history-caption"><span id="historyDetail">Explore the graph</span><span>Recorded snapshots · not individual match replays</span></div>
   <div id="historyLegend" class="history-legend" hidden></div>
   <div class="history-extra">
-    <div><span>Today</span><strong id="historyToday">—</strong></div>
-    <div><span>Last 7 days</span><strong id="historyWeek">—</strong></div>
+    <div><span>Today · matches</span><strong id="historyToday">—</strong></div>
+    <div><span>Last 7 days · matches</span><strong id="historyWeek">—</strong></div>
     <div><span>Latest session</span><strong id="historySession">—</strong></div>
     <div><span>Largest gain</span><strong id="historyGain">—</strong></div>
     <div><span>Largest loss</span><strong id="historyLoss">—</strong></div>
     <div><span>Period low</span><strong id="historyLow">—</strong></div>
   </div>
+  <p class="history-caption" id="historyPerformanceNote" aria-live="polite">Match statistics exclude reset intervals and uncertain observations.</p>
   <details class="history-time-analysis" id="historyTimeAnalysis"><summary>Time-of-day performance <small>· recorded</small></summary><p id="historyTimeBest"></p><div id="historyTimeRows"></div><small>Grouped by local time of each recorded snapshot. MMR change is not a win-rate measurement.</small></details>
   <div class="history-caption history-sync"><span>● Loading recorded history</span><span>No synthetic matches</span></div>
 </section>
