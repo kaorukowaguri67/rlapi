@@ -1774,8 +1774,8 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 #personalDashboard[data-view="overview"] .dashboard-chart .history-plot svg{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--history-line) 16%,transparent))}
 
 /* Profile banner and controls: measured from the approved reference, theme-neutral. */
-.personal-header .dashboard-topbar h1 .rl-original-mark{display:block;position:relative;width:34px;height:34px;flex:0 0 34px;overflow:hidden}
-.personal-header .dashboard-topbar h1 .rl-original-mark img{display:block;height:100%;width:auto;max-width:none}
+.personal-header .dashboard-topbar h1 .rl-original-mark{display:grid;place-items:center;position:relative;width:clamp(28px,2.5vw,44px);height:clamp(28px,2.5vw,44px);flex:0 0 auto;min-width:0;overflow:visible;box-sizing:border-box}
+.personal-header .dashboard-topbar h1 .rl-original-mark img{display:block;height:100%;width:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
 .personal-header .dashboard-topbar h1 .rl-original-mark[hidden]{display:none}
 .personal-header .dashboard-topbar h1 b{font-size:25px;letter-spacing:-.025em}
 .personal-header .dashboard-profilebar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;padding:6px clamp(12px,1.45vw,20px);gap:clamp(14px,2vw,28px);min-height:0}
@@ -1790,7 +1790,7 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 .personal-header .dashboard-social-icon[data-brand="discord"]>svg{width:25px;height:25px}
 .personal-header #dashboardSeasonPicker{appearance:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:7px 10px;font:inherit;font-size:12px;max-width:152px;min-width:100px}
 .season-live-status{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
-.logo-credit{font-size:9px;color:var(--muted)}.logo-credit a{color:inherit}
+
 #personalDashboard[data-view="overview"] .dashboard-chart .history-sync{display:none!important}
 #personalDashboard[data-view="overview"] .dashboard-chart .history-switch button{box-sizing:border-box;min-width:0;white-space:nowrap}
 @media(min-width:1000px){
@@ -2174,3 +2174,8 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 #personalDashboard .history-compressed-axis-note{display:none}
 #personalDashboard[data-view="history"] .history-compressed-axis-note:not([hidden]){display:inline;font-size:9px;line-height:1.2;color:var(--muted);font-weight:500;white-space:nowrap}
 @media(max-width:1200px){#personalDashboard[data-view="history"] .history-compressed-axis-note:not([hidden]){white-space:normal;font-size:8px}}
+
+/* Keep the complete shield visible at every responsive header breakpoint. */
+.personal-header .dashboard-topbar h1{flex-shrink:0;overflow:visible;min-width:max-content;line-height:1.1}
+.personal-header .dashboard-topbar{overflow:visible}
+.personal-header .dashboard-topbar h1 b{white-space:nowrap;flex-shrink:0}
