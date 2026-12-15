@@ -664,8 +664,8 @@ const mainPlaylistIDs = [10,11,13];
 /* ---------- Themes: Black & White (bw) plus two hidden themes ---------- */
 const PREF_UNLOCK_KEY = "rlUnlockedThemes";
 const PREF_THEME_KEY = "rlTheme";
-const SECRET_THEMES = ["kaoruko","naruto"];
-const THEME_COLORS = {bw:"#050505", kaoruko:"#e6d0d6", naruto:"#030303"};
+const SECRET_THEMES = ["kaoruko","naruto","purple"];
+const THEME_COLORS = {bw:"#050505", kaoruko:"#e6d0d6", naruto:"#030303", purple:"#0d0913"};
 
 function preferenceGet(key) {
   try {
@@ -1207,7 +1207,7 @@ function switchTheme(name) {
   if(name===currentTheme())return;
   const artwork=prepareThemeArtwork(name);
   rlPerf.begin("Theme switch "+name,5500);
-  if(reduceMotion || SECRET_THEMES.indexOf(name)<0) { applyTheme(name); return; }
+  if(reduceMotion || name==="purple" || SECRET_THEMES.indexOf(name)<0) { applyTheme(name); return; }
   fxBusy=true;
   const effect=name==="naruto"?playScroll:playRibbon;
   const task=rlPerf.taskStart("Theme transition",12000);
