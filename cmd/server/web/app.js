@@ -2905,7 +2905,7 @@ function initPersonalDashboard(){
    return animate(p,[{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"none"}],{duration:260,easing:"ease-out"});
   }));
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}
-  if(view==="analytics"&&!source?.dataset.historyTarget)document.getElementById("mmrPreview")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});
+  if(view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected)returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
   busy=false;
@@ -3353,7 +3353,7 @@ function initRecordedHistory(){
  <div><small>Estimated playtime</small><strong id="projectionTime">—</strong><small>5 min per match · no queue or overtime</small></div>
  <div><small>Required win rate</small><strong id="projectionRequired">—</strong><label>Within <select id="projectionBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select></label></div>
  </div>
- <small id="projectionNote" class="projection-note" aria-live="polite"></small></section>`;
+ <details class="analytics-estimate-details"><summary>Estimate details</summary><small id="projectionNote" class="projection-note" aria-live="polite"></small></details></section>`;
  const projectionStyle=document.createElement("style");
  projectionStyle.textContent=`
  #historyProjection[hidden]{display:none!important}
@@ -3383,7 +3383,7 @@ function initRecordedHistory(){
  .projection-form-markers i[data-inferred="true"]{opacity:.45}
  #projectionRates{font-size:12px;color:var(--muted)}
  .projection-note{border-top:1px solid var(--border);padding-top:10px}
- @media(min-width:1100px){#personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);align-items:start;gap:12px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:2;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-metrics{grid-column:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-time-analysis{grid-column:2}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{grid-template-columns:1fr}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small:last-child,#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>label{grid-column:1/-1}}
+
  @media(max-width:500px){.projection-metrics{grid-template-columns:1fr 1fr}.projection-metrics>div:last-child{grid-column:1/-1}.projection-rank-copy strong{font-size:19px}#historyProjection{padding:12px}}
  `;
  projectionStyle.textContent+=`
@@ -3455,8 +3455,76 @@ function initRecordedHistory(){
  }
  @media(max-width:560px){#analyticsBottom{grid-template-columns:1fr}#analyticsNav button{font-size:11px;padding:7px 9px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:10px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:260px}}
  `;
+ projectionStyle.textContent+=`
+ /* Compact analytics: one graph toolbar, one navigator row, no duplicate totals. */
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:inline-block!important}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:12px;display:flex;flex-direction:column;min-width:0;gap:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head{margin:0 0 4px;min-height:34px;gap:6px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head h2{font-size:16px;min-width:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .dash-heading-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-more{display:none}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-playlist{font-size:11px;padding:5px 7px;min-height:30px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-options{margin:5px 0;gap:4px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-options button{min-height:28px;padding:4px 7px;font-size:10px;line-height:1.15}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary{display:flex;flex-wrap:wrap;gap:8px 18px;margin:5px 0;padding:6px 0;border-top:1px solid var(--border)}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary>div{display:flex;align-items:baseline;gap:6px;min-width:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary>div:first-child{display:none}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary .stat-label{font-size:10px;letter-spacing:0;text-transform:none}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-number{font-size:15px;margin:0;line-height:1.2}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-lifetime{margin:0 0 2px;padding:5px 7px;font-size:10px;border-radius:7px;gap:4px 8px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-recovery{font-size:10px;padding:2px 0 3px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(210px,24vh,320px);width:100%;max-width:100%}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{flex:1 1 auto;display:block}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-overview-head{margin:3px 0;font-size:11px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{display:flex;align-items:center;gap:4px;margin:3px 0 6px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls>button{min-width:28px;min-height:28px;font-size:10px;padding:3px 6px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{font-size:10px;order:3;flex:1 1 100%;text-align:right;margin:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill{margin:0 0 0 auto;padding:2px 4px;gap:3px;box-shadow:none;max-width:100%;order:2}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill :is(#historyPlayPause,#historyReplay){width:29px;height:29px;min-width:29px;min-height:29px;padding:4px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill .history-speed-toggle{width:43px;height:28px;font-size:10px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill .history-speed-control{padding-left:4px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-minimap{height:38px;margin:0 0 8px;border-radius:7px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-mini-ruler{margin:-5px 0 4px;font-size:9px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-caption{font-size:10px;line-height:1.25;gap:3px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-scrubber{margin:2px 0;height:12px}
+ #personalDashboard[data-view="analytics"] #historyProjection{gap:8px;align-content:start}
+ #personalDashboard[data-view="analytics"] .analytics-status h3{justify-content:flex-start}
+ #personalDashboard[data-view="analytics"] .analytics-status,#personalDashboard[data-view="analytics"] .analytics-target{padding:10px;gap:7px}
+ #personalDashboard[data-view="analytics"] .analytics-rank{padding:7px;gap:8px;margin-bottom:6px}
+ #personalDashboard[data-view="analytics"] .analytics-rank-emblem{height:40px;width:40px;flex-basis:40px}
+ #personalDashboard[data-view="analytics"] .analytics-rank strong{font-size:15px}
+ #personalDashboard[data-view="analytics"] .analytics-status-grid>div{padding:6px;gap:2px}
+ #personalDashboard[data-view="analytics"] .analytics-status-grid strong{font-size:18px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-head{display:grid;grid-template-columns:1fr;gap:5px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-head label{justify-content:space-between;flex-wrap:nowrap}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-head select{flex:1 1 auto;width:0;min-width:0;font-size:11px;min-height:28px;padding:4px 6px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;min-width:0;padding:7px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small,#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>strong{display:block;position:static;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>strong{font-size:17px;margin:0}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small{font-size:10px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child>label{grid-column:1/-1}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child>strong{text-align:right}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-rank{gap:5px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-rank-copy strong{font-size:18px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-rank-copy small,#personalDashboard[data-view="analytics"] #historyProjection .projection-track small{font-size:10px}
+ .analytics-estimate-details{border-top:1px solid var(--border);padding:5px 0 0}
+ .analytics-estimate-details summary{font-size:10px;color:var(--muted);cursor:pointer}
+ .analytics-estimate-details .projection-note{display:block;border:0;padding:6px 0 0}
+ #personalDashboard[data-view="analytics"] #analyticsNav{padding:3px;gap:3px}
+ #personalDashboard[data-view="analytics"] #analyticsNav button{padding:7px 9px;font-size:11px}
+ #personalDashboard[data-view="analytics"] #analyticsBottom{gap:8px}
+ #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini{padding:10px;gap:5px}
+ @media(min-width:900px){#personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,3fr) minmax(250px,1fr);gap:9px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{align-self:stretch}#personalDashboard[data-view="analytics"] #analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}}
+ @media(max-width:899px){#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:250px}}
+ @media(max-width:560px){#personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head{flex-wrap:wrap}#personalDashboard[data-view="analytics"] .dashboard-chart .dash-heading-actions{justify-content:flex-start}#personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill{margin-left:0}}
+ `;
  document.head.append(projectionStyle);
  root.querySelector(".dashboard-chart").after(projectionPanel);
+ const playback=root.querySelector(".history-playback-pill"),navigator=root.querySelector(".history-navigator-controls");
+ if(playback&&navigator)navigator.append(playback);
  const analyticsBottom=document.createElement("section");
  analyticsBottom.id="analyticsBottom";analyticsBottom.hidden=true;
  analyticsBottom.innerHTML=`
@@ -3547,9 +3615,9 @@ function initRecordedHistory(){
   if(gap===0){set("projectionMatches","0");set("projectionTime","0m");set("projectionRequired","—");set("projectionRange","MMR target already reached");set("projectionNote","Guide thresholds are approximate; actual promotion may differ. "+source);return;}
   if(!result.ready){set("projectionNote","Need at least 10 eligible single matches, including 3 wins and 3 losses. Grouped matches and season resets are excluded. "+source);return;}
   set("projectionRequired",result.required>1?"Not achievable":pct(result.required));
-  set("projectionMatches",result.eta===null?"No positive pace":"~"+number(result.eta));
+  set("projectionMatches",result.eta===null?"—":"~"+number(result.eta));
   set("projectionTime",result.eta===null?"—":"~"+duration(result.eta));
-  set("projectionRange",result.fast===null?"No positive pace in rate range":result.slow===null?"~"+number(result.fast)+"+ matches · no upper estimate":"~"+number(result.fast)+"–"+number(result.slow)+" matches");
+  set("projectionRange",result.eta===null?"Current pace is not climbing":result.fast===null?"No positive pace in rate range":result.slow===null?"~"+number(result.fast)+"+ matches · no upper estimate":"~"+number(result.fast)+"–"+number(result.slow)+" matches");
   set("projectionNote","Estimate from recent win rate and average MMR gains/losses; range varies the win rate using a 95% Wilson interval, not a guarantee. Guide cutoffs are approximate. "+source);
  }
  function latestSession(all){
