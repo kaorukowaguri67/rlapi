@@ -2133,8 +2133,8 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 #personalDashboard[data-view="history"] .history-activity-bars svg{max-height:100%;height:auto}
 #personalDashboard[data-view="history"] .history-match-dot{filter:drop-shadow(0 0 2px #ffffff80)}
 @media(min-width:1000px){
- #personalDashboard[data-view="history"]{--hi-activity-height:clamp(174px,14.6cqw,350px);--hi-graph-height:clamp(185px,16.3cqw,390px);grid-template-rows:auto var(--hi-activity-height) var(--hi-graph-height);row-gap:var(--hi-gap);align-items:stretch}
- #personalDashboard[data-view="history"]:has(#historyCustomPanel:not([hidden])){grid-template-rows:auto var(--hi-activity-height) minmax(var(--hi-graph-height),auto)}
+ #personalDashboard[data-view="history"]{--hi-activity-height:clamp(174px,14.6cqw,350px);--hi-graph-height:clamp(185px,16.3cqw,390px);grid-template-rows:auto minmax(var(--hi-activity-height),auto) var(--hi-graph-height);row-gap:var(--hi-gap);align-items:stretch}
+ #personalDashboard[data-view="history"]:has(#historyCustomPanel:not([hidden])){grid-template-rows:auto minmax(var(--hi-activity-height),auto) minmax(var(--hi-graph-height),auto)}
  #personalDashboard[data-view="history"] .history-timeline-card{min-height:clamp(166px,14.1cqw,338px)}
  #personalDashboard[data-view="history"] .history-table-card{display:flex;flex-direction:column;min-height:0;overflow:hidden}
  #personalDashboard[data-view="history"] .history-table-card .history-table-scroll{flex:0 1 auto;min-height:0;overflow:auto}
@@ -2477,3 +2477,46 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
 #personalDashboard[data-view="rankings"] #boardRows tr[data-podium] td:first-child{padding-block:2px!important}
 #rangeAnalysisDialog{--history-line:var(--control-accent,var(--accent,#d28af7))}
 #rangeAnalysisDialog #raGraph{opacity:1;visibility:visible;display:block}
+
+/* History: keep artwork and activity metrics inside their own reserved space. */
+#personalDashboard[data-view="history"] #historySessionCard{container-type:inline-size;container-name:session-activity;min-width:0;min-height:min-content;box-sizing:border-box}
+#personalDashboard[data-view="history"] #historySessionCard .history-session-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,43%);gap:10px;align-items:stretch;flex:1 1 auto;min-width:0;min-height:0}
+#historySessionCard #historyActivityBars{min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#historySessionCard #historyActivityBars svg{display:block;width:100%;height:auto;max-width:100%;max-height:100%;flex:0 1 auto}
+#personalDashboard[data-view="history"] #historyActivitySummary{display:grid;grid-template-rows:repeat(3,minmax(34px,1fr));align-items:stretch;min-width:0;max-width:100%;min-height:104px;padding:0;gap:0;box-sizing:border-box;align-self:stretch;border-radius:8px;overflow:visible}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{display:grid;grid-template-columns:15px minmax(0,1fr);align-content:center;align-items:center;gap:6px;min-height:34px;min-width:0;max-width:100%;padding:4px 6px;box-sizing:border-box;border-radius:0}
+#historyActivitySummary .history-activity-stat:first-child{border-radius:7px 7px 0 0}
+#historyActivitySummary .history-activity-stat:last-child{border-radius:0 0 7px 7px}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon{width:15px;height:15px;min-width:0;display:grid;place-items:center;align-self:center;justify-self:center}
+#historyActivitySummary .history-feature-icon svg{display:block;width:15px;height:15px}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;width:100%;min-width:0;max-width:100%;overflow-wrap:normal}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy strong{font-size:clamp(13px,4.6cqw,19px);line-height:1.12;max-width:100%;white-space:nowrap;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy small{font-size:clamp(10px,3.05cqw,12px);line-height:1.15;max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal;letter-spacing:0}
+#personalDashboard[data-view="history"] #historyActivityNote{flex:0 0 auto;min-width:0;max-width:100%;margin:6px 0 0;white-space:normal;overflow-wrap:normal;line-height:1.25}
+@container session-activity (max-width:260px){
+ #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) minmax(100px,46%);gap:6px}
+ #personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{grid-template-columns:12px minmax(0,1fr);gap:4px;padding:4px}
+ #personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon,#historyActivitySummary .history-feature-icon svg{width:12px;height:12px}
+}
+@container session-activity (max-width:210px){
+ #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) minmax(86px,48%);gap:4px}
+ #personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{grid-template-columns:minmax(0,1fr);padding:4px 5px}
+ #personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon{display:none}
+}
+#personalDashboard[data-view="history"] #historyRankCard{container-type:inline-size;container-name:current-rank;min-width:0}
+#personalDashboard[data-view="history"] #historyRankContent{display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);gap:clamp(12px,5cqw,24px);padding:8px 6px 7px;align-items:center;justify-items:center;min-height:105px;width:100%;box-sizing:border-box}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-art{position:relative;display:grid;place-items:center;width:100%;max-width:144px;aspect-ratio:1;min-width:0;padding:8% 10%;box-sizing:border-box;isolation:isolate;align-self:center;justify-self:center}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-emblem{display:block;position:relative;grid-area:1/1;width:100%;height:auto;max-width:100%;max-height:132px;aspect-ratio:1;object-fit:contain;object-position:center;transform:none;margin:0;z-index:1}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-art::before{inset:5%;z-index:-1}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-art .history-rank-laurel{width:25%;height:54%;bottom:5%;top:auto;z-index:0;opacity:.92}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-art .overview-laurel-left{left:0;right:auto;transform:rotate(-7deg);transform-origin:center}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-art .overview-laurel-right{right:0;left:auto;transform:scaleX(-1) rotate(-7deg);transform-origin:center}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-text{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;width:100%;max-width:100%;text-align:center}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-mmr{font-size:clamp(22px,9cqw,40px);line-height:1.1;white-space:nowrap;letter-spacing:-.035em}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-mmr small{font-size:.40em;letter-spacing:0}
+#personalDashboard[data-view="history"] #historyRankContent .history-rank-text>span:not(.rl-select-wrap){font-size:clamp(11px,4.6cqw,17px);line-height:1.2;overflow-wrap:normal}
+@container current-rank (max-width:230px){
+ #personalDashboard[data-view="history"] #historyRankContent{gap:9px;padding:8px 2px;grid-template-columns:minmax(0,42fr) minmax(0,58fr)}
+ #personalDashboard[data-view="history"] #historyRankContent .history-rank-art{padding:5% 7%}
+ #personalDashboard[data-view="history"] #historyRankContent .history-rank-text{gap:6px}
+}
