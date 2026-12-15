@@ -3006,7 +3006,7 @@ function initLiveLeaderboard(){
   rows.replaceChildren();mini?.replaceChildren();
   if(!g){position.textContent="No leaderboard available for this mode";if(mini)mini.textContent="No players available";return;}
   const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
-   const heading=root.querySelector(".dashboard-panel-head h2 span");if(heading)heading.textContent=rankingView()?(g.global?"Leaderboard – Global":"Leaderboard – "+name):"Leaderboard";
+   const heading=root.querySelector(".dashboard-panel-head h2 span");if(heading)heading.textContent=rankingView()&&g.global?"Leaderboard – Global":"Leaderboard";
   if(mine&&mine.position>0)position.textContent="Your listed position: #"+fmt(mine.position);
   else position.textContent="Your position: Not listed";
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
@@ -3064,7 +3064,7 @@ function initLiveLeaderboard(){
    latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=historicRanking()?"No historical leaderboard available":(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- document.addEventListener("rl:dashboard-view",()=>{if(rankingView()){if(beforeRankingPlatform===null)beforeRankingPlatform=selectedPlatform;selectedPlatform="all";}else if(beforeRankingPlatform!==null){selectedPlatform=beforeRankingPlatform;beforeRankingPlatform=null;}page=0;if(latest)render();});
+ document.addEventListener("rl:dashboard-view",()=>{if(rankingView()){if(beforeRankingPlatform===null)beforeRankingPlatform=selectedPlatform;}else if(beforeRankingPlatform!==null){beforeRankingPlatform=null;}page=0;if(latest)render();});
   document.getElementById("dashboardSeasonPicker")?.addEventListener("change",()=>{if(rankingView()&&latest)render();});
   root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
