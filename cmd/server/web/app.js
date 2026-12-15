@@ -3245,8 +3245,8 @@ function initRecordedHistory(){
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
   if(morphFrame!==null)cancelAnimationFrame(morphFrame);morphFrame=null;
-  const from=morphValue,to=playing?1:0,begin=performance.now(),a=[[8,5],[14,8.5],[14,15.5],[8,19],[14,8.5],[20,12],[14,15.5],[14,15.5]],b=[[7,5],[10,5],[10,19],[7,19],[14,5],[17,5],[17,19],[14,19]];
-  function draw(v){morphValue=v;if(v===0){path?.setAttribute("d","M8 5 L20 12 L8 19 Z");return;}const p=a.map((q,i)=>q.map((n,j)=>n+(b[i][j]-n)*v).join(" "));path?.setAttribute("d","M"+p.slice(0,4).join(" L")+" Z M"+p.slice(4).join(" L")+" Z");}
+  const from=morphValue,to=playing?1:0,begin=performance.now(),a=[[7,5],[12.5,8.5],[12.5,15.5],[7,19],[12.5,8.5],[18,12],[12.5,15.5],[12.5,15.5]],b=[[7,5],[10,5],[10,19],[7,19],[14,5],[17,5],[17,19],[14,19]];
+  function draw(v){morphValue=v;const p=a.map((q,i)=>q.map((n,j)=>n+(b[i][j]-n)*v).join(" "));path?.setAttribute("d","M"+p.slice(0,4).join(" L")+" Z M"+p.slice(4).join(" L")+" Z");}
   if(from===to||window.matchMedia("(prefers-reduced-motion: reduce)").matches){draw(to);return;}
   function tick(now){const t=Math.min(1,(now-begin)/240);draw(from+(to-from)*(1-Math.pow(1-t,3)));if(t<1)morphFrame=requestAnimationFrame(tick);else morphFrame=null;}
   morphFrame=requestAnimationFrame(tick);
@@ -3385,7 +3385,7 @@ function initRecordedHistory(){
    const tr=hx("tr"),resultCell=hx("td"),badge=hx("span","history-result",m.outcome==="Group"?m.count+" matches":m.outcome);badge.dataset.result=m.outcome;badge.title=m.count>1?"Grouped interval":m.confirmed?"Streak-supported result":"Inferred from MMR change";resultCell.append(badge);
    const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]+" Competitive"));modeCell.append(modeWrap);
    const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));date.title="Detected at this time; actual match time may be earlier due to API polling.";
-   const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>';button.title="Match details or replay";button.setAttribute("aria-label","Open match options");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
+   const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5 L20 12 L8 19 Z"/></svg>';button.title="Match details or replay";button.setAttribute("aria-label","Open match options");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
   }
   if(!table.length){const tr=hx("tr"),td=hx("td","history-subnote","No recorded matches for this filter");td.colSpan=6;tr.append(td);body.append(tr);}
   set("historyPageLabel",table.length?(historyPage*8+1)+"–"+Math.min(table.length,historyPage*8+8)+" of "+table.length+" intervals":"0 intervals");
