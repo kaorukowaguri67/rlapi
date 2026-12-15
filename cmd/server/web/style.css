@@ -1772,3 +1772,31 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 #personalDashboard[data-view="overview"] #featured .featured-record{max-width:100%;color:var(--text)}
 #personalDashboard[data-view="overview"] .dashboard-recent-row [data-result="win"]{color:#68e5a2}
 #personalDashboard[data-view="overview"] .dashboard-chart .history-plot svg{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--history-line) 16%,transparent))}
+
+/* Profile banner and controls: measured from the approved reference, theme-neutral. */
+.personal-header .dashboard-topbar h1 .rl-original-mark{display:block;position:relative;width:34px;height:34px;flex:0 0 34px;overflow:hidden}
+.personal-header .dashboard-topbar h1 .rl-original-mark img{display:block;height:100%;width:auto;max-width:none}
+.personal-header .dashboard-topbar h1 .rl-original-mark[hidden]{display:none}
+.personal-header .dashboard-topbar h1 b{font-size:25px;letter-spacing:-.025em}
+.personal-header .dashboard-profilebar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;padding:6px clamp(12px,1.45vw,20px);gap:clamp(14px,2vw,28px);min-height:0}
+.personal-header .dashboard-profilebar .profile-card{display:flex;align-items:center;gap:clamp(13px,2vw,28px);padding:0;flex:0 1 auto;min-width:0}
+.personal-header .dashboard-profilebar .avatar{width:clamp(56px,6.25vw,94px);height:clamp(56px,6.25vw,94px);flex:0 0 auto}
+.personal-header .dashboard-profilebar .profile-meta{min-width:0;text-align:left}
+.personal-header .dashboard-profilebar .player-name{font-size:clamp(23px,2.1vw,32px);font-weight:800;line-height:1.13;letter-spacing:-.025em}
+.personal-header .dashboard-profilebar .subtitle{font-size:clamp(14px,1.2vw,18px);margin-top:4px;line-height:1.2}
+.personal-header .dashboard-socials{align-items:center;justify-content:flex-start;border-left:1px solid var(--border);padding-left:clamp(16px,2.5vw,38px);gap:clamp(10px,1.15vw,18px)}
+.personal-header .dashboard-social-icon{width:clamp(40px,3.55vw,53px);height:clamp(40px,3.55vw,53px);border-radius:11px}
+.personal-header .dashboard-social-icon>svg,.personal-header .dashboard-social-icon>.brand-icon{width:23px;height:23px}
+.personal-header .dashboard-social-icon[data-brand="discord"]>svg{width:25px;height:25px}
+.personal-header #dashboardSeasonPicker{appearance:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:7px 10px;font:inherit;font-size:12px;max-width:152px;min-width:100px}
+.season-live-status{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
+.logo-credit{font-size:9px;color:var(--muted)}.logo-credit a{color:inherit}
+#personalDashboard[data-view="overview"] .dashboard-chart .history-sync{display:none!important}
+#personalDashboard[data-view="overview"] .dashboard-chart .history-switch button{box-sizing:border-box;min-width:0;white-space:nowrap}
+@media(min-width:1000px){
+ #personalDashboard[data-view="overview"] .dashboard-chart{grid-template-columns:minmax(0,1fr) 60px;grid-template-rows:auto minmax(134px,1fr) auto}
+ #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(5,minmax(23px,1fr));gap:3px;align-self:stretch;min-height:131px;box-sizing:border-box;padding:3px;width:100%;justify-content:stretch}
+ #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{display:block;min-width:0;width:100%;min-height:23px;height:100%;padding:2px;line-height:1.1;font-size:11px;border:1px solid color-mix(in srgb,var(--border) 65%,transparent);border-radius:6px}
+}
+@media(max-width:999px){#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:flex;flex-wrap:wrap;max-width:100%}#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{width:auto;min-height:27px;padding:3px 7px}}
+@media(max-width:700px){.personal-header .dashboard-profilebar{padding:9px;gap:11px}.personal-header .dashboard-socials{padding-left:0;border-left:0;gap:7px}.personal-header .dashboard-profilebar .avatar{width:56px;height:56px}.personal-header .dashboard-social-icon{width:37px;height:37px}.personal-header .dashboard-social-icon>svg,.personal-header .dashboard-social-icon>.brand-icon{width:19px;height:19px}.personal-header #dashboardSeasonPicker{max-width:125px;font-size:11px;padding:5px}}

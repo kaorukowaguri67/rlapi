@@ -1377,8 +1377,7 @@ async function copyText(text) {
 }
 function initSocials() {
   const toggle=document.getElementById("socialToggle");
-  if(!toggle)return;
-  toggle.addEventListener("click",openSocialModal);
+  toggle?.addEventListener("click",openSocialModal);
   document.getElementById("socialClose").addEventListener("click",closeSocialModal);
   socialModal.addEventListener("mousedown",e=>{ if(e.target===socialModal) closeSocialModal(); });
   socialModal.addEventListener("keydown",e=>{
@@ -1393,7 +1392,7 @@ function initSocials() {
     const button=e.currentTarget,ok=await copyText(DISCORD_USER);
     button.title=ok?"Discord username copied":DISCORD_USER;
     button.setAttribute("aria-label",button.title);
-    if(!ok)document.getElementById("socialToggle")?.click();
+    if(!ok){openSocialModal();discordSub.textContent=DISCORD_USER+" (copy it manually)";}
     else {button.dataset.copied="true";setTimeout(()=>{delete button.dataset.copied;button.title="Copy Discord username";button.setAttribute("aria-label",button.title);},1800);}
   });
   document.getElementById("discordCopy").addEventListener("click",async()=>{
@@ -2888,7 +2887,7 @@ function initLiveLeaderboard(){
   }
  }
  select.addEventListener("change",()=>{selectedPlatform=select.value;page=0;render();});
- async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";document.querySelectorAll("[data-season-caption]").forEach(e=>e.textContent=d.season||"");}catch{season.textContent="Season unavailable";}}
+ async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";document.dispatchEvent(new Event("rl:season-label"));document.querySelectorAll("[data-season-caption]").forEach(e=>e.textContent=d.season||"");}catch{season.textContent="Season unavailable";document.dispatchEvent(new Event("rl:season-label"));}}
  async function load(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
@@ -2911,6 +2910,31 @@ function initRecordedHistory(){
  const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
  if(![1,7,30,90].includes(days))days=7;
  const filtered=m=>data.filter(p=>p.playlist_id===m);
+ let historySeason="live";
+ const seasonPicker=$("dashboardSeasonPicker");
+ const seasonKey=s=>{const m=String(s||"").match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):"";};
+ function syncSeasonPicker(){
+  if(!seasonPicker)return;
+  const current=seasonKey($("currentSeasonLabel")?.textContent),seasons=[...new Set(data.map(p=>seasonKey(p.season)).filter(Boolean))].sort((a,b)=>Number(b.slice(7))-Number(a.slice(7)));
+  const options=[["live",current||"Live season"],...seasons.map(s=>[s,s+" history"])];
+  if(!options.some(([key])=>key===historySeason))historySeason="live";
+  seasonPicker.replaceChildren(...options.map(([key,label])=>{const el=document.createElement("option");el.value=key;el.textContent=label;return el;}));seasonPicker.value=historySeason;
+ }
+ function clearSeasonScope(){historySeason="live";if(seasonPicker)seasonPicker.value="live";}
+ seasonPicker?.addEventListener("change",()=>{
+  historySeason=seasonPicker.value;custom=null;
+  if(historySeason!=="live"){
+   const records=data.filter(p=>seasonKey(p.season)===historySeason);
+   if(!records.length){clearSeasonScope();return;}
+   const end=Math.min(Date.now(),records.at(-1).t+1);
+   custom={start:Math.max(records[0].t-1,end-90*DAY),end};
+  }
+  setSmart(smartFit);
+  root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(!custom&&(b.dataset.historyRange==="all"?90:Number(b.dataset.historyRange))===days)));
+  $("historyCustomButton").setAttribute("aria-pressed","false");render();
+ });
+ document.addEventListener("rl:season-label",syncSeasonPicker);syncSeasonPicker();
+
  // Official patch v2.80: https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280
  // Schedule markers do not insert artificial MMR observations.
  const officialResets=[{t:Date.UTC(2026,11,14,17),name:"Season 25",official:true}];
@@ -3072,7 +3096,7 @@ function initRecordedHistory(){
   if(p.length<=60)for(const a of p)node("circle",{cx:x(a.t),cy:y(a.mmr),r:1.8,fill:"var(--history-line)"},mini);
  }
 
- function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return filtered(m).filter(p=>Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
+ function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return filtered(m).filter(p=>(historySeason==="live"||seasonKey(p.season)===historySeason)&&Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
  function deltaText(v){return Number.isFinite(v)?(v>0?"+":"")+number(v):"—";}
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
@@ -3108,10 +3132,10 @@ function initRecordedHistory(){
  }
  function renderDashboardSummaries(all,stored){
   const recent=$("dashboardRecentRows"),seasons=$("dashboardSeasonRows");if(!recent||!seasons)return;
-  const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=filtered(recentMode);stored=verifiedPeaks.get(seasonMode);
+  const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=filtered(recentMode);if(historySeason!=="live")all=all.filter(p=>seasonKey(p.season)===historySeason);stored=verifiedPeaks.get(seasonMode);
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
-  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));const stamp=new Date(p.t).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});time.className="recent-time";const exact=document.createElement("span"),relative=document.createElement("span");exact.className="recent-exact";exact.textContent=stamp;relative.className="recent-relative";relative.textContent=ago<1?"Just now":ago.toLocaleString("en-US")+" min ago";time.append(exact,relative);time.title="Snapshot observed "+stamp+"; actual match time may be earlier";info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
+  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));const stamp=new Date(p.t).toLocaleString("en-US",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});time.className="recent-time";const exact=document.createElement("span"),relative=document.createElement("span");exact.className="recent-exact";exact.textContent=stamp;relative.className="recent-relative";relative.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":ago<43200?Math.floor(ago/1440)+"d ago":ago<525600?Math.floor(ago/43200)+"mo ago":Math.floor(ago/525600)+"y ago";time.append(exact,relative);time.title="Snapshot observed "+stamp+"; actual match time may be earlier";info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of filtered(seasonMode))addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
@@ -3245,13 +3269,13 @@ function initRecordedHistory(){
  }
  async function refresh(){
   if(loading||playTimer!==null||replayActive||entranceFrame!==null)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;syncSeasonPicker();status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive&&entranceFrame===null)render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
  $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
  for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
- root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{clearSeasonScope();custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
@@ -3316,7 +3340,7 @@ function initRecordedHistory(){
  rangePanel.querySelectorAll("[data-range-days]").forEach(b=>b.addEventListener("click",()=>pickDays(Number(b.dataset.rangeDays))));
  rangePanel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeRange(true);}else if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!rangeApply.disabled){e.preventDefault();rangeApply.click();}});
  root.querySelectorAll("[data-history-range]").forEach(b=>b.addEventListener("click",()=>closeRange()));
- rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
+ rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;clearSeasonScope();custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
  pickDays(7);
  function updateSelection(){
   const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
