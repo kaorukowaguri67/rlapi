@@ -1487,3 +1487,11 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
  .personal-dashboard[data-view="overview"] #featured #peakEmblem{max-width:105px}
  .personal-dashboard[data-view="overview"] .dashboard-ranks,.personal-dashboard[data-view="overview"] .dashboard-rewards{padding:9px}
 }
+
+
+/* Actual reward level replaces the raw API integer. */
+#rewardLevel{display:flex;flex-direction:column;align-items:center;gap:5px;line-height:1.2}
+.reward-rank-badge{width:64px;height:64px;object-fit:contain;filter:drop-shadow(0 0 8px color-mix(in srgb,var(--control-accent) 25%,transparent))}
+.personal-dashboard[data-view="overview"] .dashboard-rewards #rewardLevel{font-size:15px}
+.personal-dashboard[data-view="overview"] .dashboard-rewards #rewardLevel .reward-rank-badge{width:53px;height:53px}
+.personal-dashboard[data-view="overview"] .dashboard-rewards #rewards>.reward-box:first-child>.stat-label{display:none}
