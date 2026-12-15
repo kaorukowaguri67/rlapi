@@ -11,7 +11,8 @@ func TestRankModelAllPlaylists(t *testing.T){
 }
 func TestRankModelHistoricalAndScope(t *testing.T){
  d,e:=buildRankModel(11,23,25,time.Now());if e!=nil||d.Estimated||!d.SeasonVerified||!d.PlaylistVerified||d.Ranks[18].Percent!=.869{t.Fatal("historical table misrepresented")}
- if _,e=buildRankModel(11,24,25,time.Now());e==nil{t.Fatal("unverified historical gap accepted")}
+ gap,e:=buildRankModel(11,24,25,time.Now());if e!=nil||!gap.Estimated||!gap.HistoricalEstimate||gap.SeasonVerified||gap.LiveCalibration{t.Fatal("historical estimate mislabeled")}
+ if _,e=buildRankModel(11,20,25,time.Now());e==nil{t.Fatal("unknown older season accepted")}
  if _,e=buildRankModel(11,26,25,time.Now());e==nil{t.Fatal("future season accepted")}
  if _,e=buildRankModel(99,25,25,time.Now());e==nil{t.Fatal("invalid playlist accepted")}
 }

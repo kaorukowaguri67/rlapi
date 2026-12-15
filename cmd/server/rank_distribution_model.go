@@ -12,7 +12,7 @@ import (
 
 // Percentages published directly by Psyonix via the r/RocketLeague moderators.
 // All values are percentages (not counts); the source tables are rounded.
-// Season 24 is intentionally excluded: no independent full-tier table verified.
+// Season 24 has no verified full-tier table; use an explicitly labeled historical estimate.
 var modelHistorical = map[int]map[int][22]float64{
 21: {10: {0.916,1.045,2.026,4.637,7.384,10.938,12.912,14.531,15.485,13.428,8.276,4.242,2.181,1.083,0.486,0.239,0.105,0.048,0.023,0.008,0.004,0.003},
 11: {1.746,1.595,2.618,4.127,5.896,7.685,9.444,9.993,9.671,9.306,7.618,6.196,7.002,5.117,3.708,4.02,2.045,1.116,0.728,0.26,0.074,0.033},
@@ -29,7 +29,7 @@ var modelSources=map[int]string{
 22: "https://www.reddit.com/r/RocketLeague/comments/1u46v1d/season_22_rank_distribution/",
 23: "https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/",
 }
-const rankModelVersion="historical-validated-v1"
+const rankModelVersion="historical-validated-v2"
 type rankModelRow struct {
  Tier int `json:"tier"`
  Percent float64 `json:"percent"`
@@ -42,6 +42,7 @@ type rankModelResult struct {
  Season int `json:"season"`
  Playlist int `json:"playlist_id"`
  Estimated bool `json:"estimated"`
+ HistoricalEstimate bool `json:"historical_estimate"`
  SeasonVerified bool `json:"season_verified"`
  PlaylistVerified bool `json:"playlist_verified"`
  CollectionMethod string `json:"collection_method"`
@@ -86,8 +87,10 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
   // only for the cumulative statistic, since the printed source rounds tiers.
   a=exact;d.Source="Psyonix";d.SourceURLs=[]string{modelSources[season]};d.BaselineSeasons=[]int{season};d.Weights=[]float64{1};d.Confidence="official historical";d.Strategy="published table";d.SeasonVerified=true;d.PlaylistVerified=true;d.CollectionMethod="official-historical"
  }else{
-  // No estimates for unknown/future seasons or unidentified historical gaps.
-  if season!=active||season<=23{return d,fmt.Errorf("No verified historical distribution for this season")}
+  // Allow the known S24 gap as a retrospective estimate and the active season
+  // as a baseline-only estimate. Do not fill unknown older/future seasons.
+  if season<=23||active<season||(season!=24&&season!=active){return d,fmt.Errorf("No distribution for this season")}
+  d.HistoricalEstimate=season<active
   d.Estimated=true;d.Source="Kaoruko historical model";d.Confidence="low";d.CollectionMethod="historical-model";d.BaselineSeasons=[]int{21,22,23};d.Weights=[]float64{1.0/6,2.0/6,3.0/6}
   for _,s:=range d.BaselineSeasons{d.SourceURLs=append(d.SourceURLs,modelSources[s])}
   var e error;a,e=modelBlend(playlist,d.BaselineSeasons);if e!=nil{return d,e}

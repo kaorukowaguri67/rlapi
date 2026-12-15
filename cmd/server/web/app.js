@@ -413,7 +413,7 @@ const rlPerf=(()=>{
     try{
       const r=await fetch("/rank-distribution/model?playlist="+encodeURIComponent(mode.value),{cache:"no-store",signal:AbortSignal.timeout(12000)});
       const v=await r.json();if(!r.ok||!v.data)throw Error(v.error||v.reason||"Model unavailable");const d=v.data;
-      const lines=["Model: "+d.model,"Season: "+d.season,"Status: "+(d.estimated?"Estimated — not live":"Official historical"),"Confidence: "+d.confidence,"Official baselines: "+d.baseline_seasons.join(", "),"Selected strategy: "+d.strategy,"Weights: "+d.weights.map(x=>(x*100).toFixed(1)+"%").join(", "),"Current-season calibration: "+(d.live_calibration?"Enabled":"Disabled"),d.live_calibration_reason,"Weighted holdout S"+d.backtest_season+": mean tier error "+d.backtest_mae_pp.toFixed(3)+" percentage points","Latest-season-only comparison: "+d.backtest_latest_mae_pp.toFixed(3)+" pp","Rank percentage sum: "+d.ranks.reduce((a,r)=>a+r.percent,0).toFixed(3)+"%","Population count: Unknown","Calculated: "+new Date(d.fetched_at*1000).toLocaleString(),"","Rank | Share | Top % | Historical top range"];
+      const lines=["Model: "+d.model,"Season: "+d.season,"Status: "+(d.estimated?(d.historical_estimate?"Historical estimate":"Current-season estimate — not live"):"Official historical"),"Confidence: "+d.confidence,"Official baselines: "+d.baseline_seasons.join(", "),"Selected strategy: "+d.strategy,"Weights: "+d.weights.map(x=>(x*100).toFixed(1)+"%").join(", "),"Current-season calibration: "+(d.live_calibration?"Enabled":"Disabled"),d.live_calibration_reason,"Weighted holdout S"+d.backtest_season+": mean tier error "+d.backtest_mae_pp.toFixed(3)+" percentage points","Latest-season-only comparison: "+d.backtest_latest_mae_pp.toFixed(3)+" pp","Rank percentage sum: "+d.ranks.reduce((a,r)=>a+r.percent,0).toFixed(3)+"%","Population count: Unknown","Calculated: "+new Date(d.fetched_at*1000).toLocaleString(),"","Rank | Share | Top % | Historical top range"];
       for(const row of d.ranks)lines.push(rankName(row.tier)+" | "+row.percent.toFixed(3)+"% | "+row.top_percent.toFixed(3)+"% | "+row.historical_top_low.toFixed(3)+"–"+row.historical_top_high.toFixed(3)+"%");
       lines.push("","Official source tables:",...d.source_urls);
       out.textContent=lines.join("\n");
@@ -3054,7 +3054,7 @@ function initRankingDashboard(){
  let selected=Number($("overviewBoardMode")?.value)||11,request=0,loadedScope="",lastLoad=0;
  const current=()=>seasonKey($("currentSeasonLabel")?.textContent),scope=()=>seasonKey($("dashboardSeasonPicker")?.value)||($("dashboardSeasonPicker")?.value==="all"?"":current());
  function seasonKey(s){const m=String(s||"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):""}
- const shown=()=>root.dataset.view==="rankings",fmt=n=>Number.isFinite(n)?n.toLocaleString():"—",text=(id,v)=>{$(id).textContent=v},delta=(n)=>n===null||!Number.isFinite(n)?"—":(n>0?"▲ +":n<0?"▼ −":"")+fmt(Math.abs(n));
+ const shown=()=>root.dataset.view==="rankings",fmt=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",text=(id,v)=>{$(id).textContent=v},delta=(n)=>n===null||!Number.isFinite(n)?"—":(n>0?"▲ +":n<0?"▼ −":"")+fmt(Math.abs(n));
  function setDelta(el,n,label){el.textContent=delta(n)+(label||"");el.classList.add("ranking-delta");el.dataset.sign=n>0?"gain":n<0?"loss":"neutral";}
  function badge(el,tier){el.replaceChildren();if(Number.isInteger(tier)&&tier>=0&&tier<=22)el.append(rankBadgeImage(tier));}
  function records(id,s){return rankEventRows.filter(p=>p.playlist_id===id&&(!s||seasonKey(p.season)===s)&&Number.isFinite(p.mmr)&&Number.isFinite(p.t));}
@@ -3091,7 +3091,7 @@ function initRankingDashboard(){
   const sums=groups.map(([,a,b])=>valid?rows.filter(r=>r.tier>=a&&r.tier<=b).reduce((n,r)=>n+Number(r.percent),0):null),max=Math.max(1,...sums.filter(Number.isFinite)),rank=currentRank(selected,s);
   const fmtPct=n=>n.toFixed(n<.1?3:n<1?2:1)+"%";
   for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":fmtPct(pct)));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · no matching distribution":label+" · "+fmtPct(pct)+(estimated?" estimated":history?" official historical":" of tracked players");grid.append(col);}
-  const note=estimated?"Estimated · "+(d.weights?.[2]===1?"S23 baseline":"S21–23 baseline")+" · low confidence · not live":history?"Official Psyonix · "+s:valid?"Tracker Network"+(confirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No distribution for this season";
+  const note=estimated?(d.historical_estimate?"Historical estimate":"Current season estimate")+" · "+(d.weights?.[2]===1?"S23 baseline":"S21–23 baseline")+" · low confidence · not live":history?"Official Psyonix · "+s:valid?"Tracker Network"+(confirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No distribution for this season";
   text("rankingDistributionNote",note);
   const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
   text("rankingPercentileValue",percent===null?"—":(estimated?"≈ ":"")+percent.toFixed(percent>99?2:1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
@@ -3125,16 +3125,17 @@ function initRankingDashboard(){
  async function refresh(){
   if(!shown())return;const id=selected,s=scope(),key=id+"|"+s,now=Date.now();if(key===loadedScope&&now-lastLoad<60000)return;loadedScope=key;lastLoad=now;const seq=++request;
   const get=async url=>{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("Unavailable");return r.json();};
-  const [d,h,model]=await Promise.allSettled([get("/rank-distribution?playlist="+id),get("/ranking-history?playlist="+id),s?get("/rank-distribution/model?playlist="+id+"&season="+encodeURIComponent(s.replace("Season ",""))):Promise.resolve(null)]);
-  if(seq!==request)return;
-  if(d.status==="fulfilled")distributions.set(id,d.value);if(h.status==="fulfilled"&&Array.isArray(h.value.history))positionHistory.set(id,h.value.history);
-  if(model.status==="fulfilled"&&model.value)distributionModels.set(key,model.value);
-  render();
+  const updateIfCurrent=fn=>value=>{if(seq!==request||selected!==id||scope()!==s)return;fn(value);render();};
+  await Promise.allSettled([
+   get("/rank-distribution?playlist="+id).then(updateIfCurrent(value=>distributions.set(id,value))),
+   get("/ranking-history?playlist="+id).then(updateIfCurrent(value=>{if(Array.isArray(value.history))positionHistory.set(id,value.history);})),
+   ...(s?[get("/rank-distribution/model?playlist="+id+"&season="+encodeURIComponent(s.replace("Season ",""))).then(updateIfCurrent(value=>distributionModels.set(key,value)))]:[])
+  ]);
  }
  document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);render();void refresh();});
  document.addEventListener("rl:dashboard-view",()=>{if(shown()){selected=Number($("overviewBoardMode").value)||11;render();void refresh();}});
  for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:ranking-week-updated","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
- $("dashboardSeasonPicker")?.addEventListener("change",()=>{render();void refresh();});
+ $("dashboardSeasonPicker")?.addEventListener("change",()=>{lastLoad=0;render();void refresh();});
  document.addEventListener("rl:distribution-debug-updated",()=>{lastLoad=0;if(shown())void refresh();});
  $("refresh")?.addEventListener("click",()=>{lastLoad=0;if(shown()){void refresh();$("boardRefresh")?.click();}});
 }
@@ -3143,7 +3144,7 @@ function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
  let data=[],mode=11,days=Number(preferenceGet("rlDefaultHistoryRange"))||7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceFrame=null,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,historicalPeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,smartFit=true,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
- const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
+ const number=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
  const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
@@ -3166,12 +3167,14 @@ function initRecordedHistory(){
  function knownSeasons(){
   return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(Boolean))].sort(seasonSort);
  }
+ // Official distribution history is available even if personal MMR was not recorded.
+ function selectableSeasons(){const known=knownSeasons();if($("personalDashboard")?.dataset.view!=="rankings")return known;return [...new Set([...known,"Season 21","Season 22","Season 23",...(Number(confirmedSeason.slice(7))>=24?["Season 24"]:[])])].sort(seasonSort);}
  function syncSeasonPicker(){
   if(!seasonPicker)return;
   const verified=seasonKey($("currentSeasonLabel")?.textContent),previous=confirmedSeason;
   seasonVerified=!!verified;
   if(verified&&(!confirmedSeason||Number(verified.slice(7))>=Number(confirmedSeason.slice(7))))confirmedSeason=verified;
-  const seasons=knownSeasons();
+  const seasons=selectableSeasons();
   if(selectedSeason&&selectedSeason!=="all"&&!seasons.includes(selectedSeason))selectedSeason="";
   const entries=seasons.map(s=>[s,s]);entries.push(["all","All seasons"]);
   const value=activeSeason()||"all",signature=JSON.stringify(entries);
@@ -3380,7 +3383,7 @@ function initRecordedHistory(){
  }
 
  function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return seasonRows(m).filter(p=>Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
- function deltaText(v){return Number.isFinite(v)?(v>0?"+":"")+number(v):"—";}
+ function deltaText(v){if(!Number.isFinite(v))return "—";const rounded=Math.round(v);return (rounded>0?"+":"")+number(rounded);}
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
   if(morphFrame!==null)cancelAnimationFrame(morphFrame);morphFrame=null;
@@ -3897,7 +3900,7 @@ function initRecordedHistory(){
   for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
- document.addEventListener("rl:dashboard-view",e=>{if(e.detail.view!=="rankings")requestAnimationFrame(render);});
+ document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings")requestAnimationFrame(render);});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
