@@ -38,6 +38,13 @@ type bcDiagnostic struct {
  DetailHTTP int `json:"detail_http,omitempty"`
  Requests int `json:"requests"`
  Returned int `json:"replays_returned"`
+ ControlHTTP int `json:"control_http,omitempty"`
+ ControlReturned int `json:"control_returned"`
+ ControlSeasons map[string]int `json:"control_seasons,omitempty"`
+ ControlLatestDate string `json:"control_latest_date,omitempty"`
+ ControlRankFields int `json:"control_rank_fields"`
+ ControlMMRFields int `json:"control_mmr_fields"`
+ ControlError string `json:"control_error,omitempty"`
  Matching int `json:"matching_public_replays"`
  UniquePlayers int `json:"unique_players"`
  PlayerObservations int `json:"player_observations"`
@@ -59,11 +66,12 @@ type bcReplay struct {
  Playlist string `json:"playlist_id"`
  Season int `json:"season"`
  SeasonType string `json:"season_type"`
+ Date string `json:"date"`
  Visibility string `json:"visibility"`
  Blue struct{Players []map[string]json.RawMessage `json:"players"`} `json:"blue"`
  Orange struct{Players []map[string]json.RawMessage `json:"players"`} `json:"orange"`
 }
-type bcList struct{ List []bcReplay `json:"list"` }
+type bcList struct{ Count int `json:"count"`; List []bcReplay `json:"list"` }
 func bcRequest(ctx context.Context, token, path string, out interface{})(int,int64,error){
  req,e:=http.NewRequestWithContext(ctx,http.MethodGet,"https://ballchasing.com/api/"+path,nil)
  if e!=nil{return 0,0,fmt.Errorf("Unable to construct API request")}
@@ -141,9 +149,37 @@ func bcRun(ctx context.Context,id int,token string)bcDiagnostic{
  if e!=nil||season<1||season>999{d.Result="Current game season unavailable";return d};d.Season=season
  q:=url.Values{"playlist":{bcPlaylists[id]},"season":{"f"+strconv.Itoa(season)},"count":{"200"},"sort-by":{"replay-date"},"sort-dir":{"desc"}}
  var list bcList
+ select{case <-ctx.Done():d.Result="Diagnostic timed out";return d;case <-time.After(time.Second):}
  d.Requests++;d.ListHTTP,d.RetryAfter,e=bcRequest(ctx,token,"replays?"+q.Encode(),&list)
  if e!=nil{d.Result=e.Error();return d}
  d.Returned=len(list.List)
+ // If the new season has no results, test the latest replay dates without
+ // a season filter. Historical observations are never current-season samples.
+ if d.Returned==0{
+  select{case <-ctx.Done():d.Result="Diagnostic timed out";return d;case <-time.After(time.Second):}
+  q.Del("season");q.Set("count","50")
+  var control bcList
+  d.Requests++;d.ControlHTTP,d.RetryAfter,e=bcRequest(ctx,token,"replays?"+q.Encode(),&control)
+  if e!=nil{d.ControlError=e.Error();d.Result="Current-season list empty; control request failed";return d}
+  d.ControlReturned=len(control.List);d.ControlSeasons=map[string]int{}
+  cp,cr,ck,cs:=map[string]bool{},map[string]bool{},map[string]bool{},map[string]bool{}
+  latest:=time.Time{}
+  for _,r:=range control.List{
+   if r.Visibility!="public"||r.Playlist!=bcPlaylists[id]{continue}
+   label:="unknown";if r.Season>0&&r.SeasonType=="free2play"{label="f"+strconv.Itoa(r.Season)}
+   d.ControlSeasons[label]++
+   if ts,err:=time.Parse(time.RFC3339,r.Date);err==nil&&ts.After(latest){latest=ts}
+   _,ranks,mmrs:=bcInspect(r,cp,cr,ck,cs);d.ControlRankFields+=ranks;d.ControlMMRFields+=mmrs
+  }
+  if !latest.IsZero(){d.ControlLatestDate=latest.UTC().Format(time.RFC3339)}
+  d.Fields=bcSorted(ck);d.RankShape=bcSorted(cs)
+  switch{
+  case d.ControlSeasons["f"+strconv.Itoa(season)]>0:d.Result="Season-filtered list empty, but unfiltered results include current season"
+  case d.ControlReturned==0:d.Result="Both current-season and unfiltered replay lists are empty"
+  default:d.Result="Current season empty; latest replay sample is historical or season unrecognized"
+  }
+  return d
+ }
  players,ranked,keys,shapes,seen:=map[string]bool{},map[string]bool{},map[string]bool{},map[string]bool{},map[string]bool{}
  details:=[]string{}
  for _,r:=range list.List{
