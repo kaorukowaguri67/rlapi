@@ -3739,8 +3739,8 @@ function initRecordedHistory(){
    totals.title="Percentages use classified single-match intervals; net excludes resets.";
    if(total>wins+losses)totals.append(hx("small","history-subnote",(total-wins-losses)+" unclassified"));
   }else{markers.append(hx("p","history-subnote",loaded?(rows.length?"Snapshots available · no classified match intervals":"No retained match snapshots"):"Loading history…"));}
-  const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,options=[["follow","Page season"],...knownSeasons().map(s=>[s,s]),["all","All seasons"]];if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:"follow";}
-  const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode,tableSeason.value).filter(m=>result==="all"||m.outcome===result).reverse(),body=$("historyMatchBody");body.replaceChildren();
+  const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,options=[["follow","Selected season"],...knownSeasons().map(s=>[s,s]),["all","All seasons"]];if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:"follow";}
+  const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode,tableSeason.value).filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)&&(result==="all"||m.outcome===result)).reverse(),body=$("historyMatchBody");body.replaceChildren();
   const maxPage=Math.max(0,Math.ceil(table.length/8)-1);historyPage=Math.min(maxPage,Math.max(0,historyPage));
   const pageRows=table.slice(historyPage*8,historyPage*8+8);
   $("historyMatchTable").dataset.fullPage=String(pageRows.length===8);
@@ -3751,7 +3751,7 @@ function initRecordedHistory(){
    const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5 L20 12 L8 19 Z"/></svg>';button.title="Match details or replay";button.setAttribute("aria-label","Open match options");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
   }
   if(!table.length){const tr=hx("tr"),td=hx("td","history-subnote","No recorded matches for this filter");td.colSpan=6;tr.append(td);body.append(tr);}
-  set("historyPageLabel",table.length?(historyPage*8+1)+"–"+Math.min(table.length,historyPage*8+8)+" of "+table.length+" intervals":"0 intervals");
+  set("historyPageLabel",table.length?(historyPage*8+1)+"–"+Math.min(table.length,historyPage*8+8)+" of "+table.length+" matches":"0 matches");
   $("historyPagePrev").disabled=historyPage===0;$("historyPageNext").disabled=historyPage>=maxPage;
   const end=historical?(data.filter(p=>seasonKey(p.season)===scope).at(-1)?.t||Date.now()):Date.now(),activityDays=Number($("historyActivityRange").value),begin=new Date(end);begin.setHours(0,0,0,0);begin.setDate(begin.getDate()-activityDays+1);
   const activity=historyIntervals("all").filter(m=>m.p.t>=begin.getTime()&&m.p.t<=end),hours=Array(24).fill(0),heat=Array(42).fill(0);let uncertain=0,heatUncertain=0;
@@ -4161,6 +4161,19 @@ function initThemedDropdowns(){
  #personalDashboard .dashboard-playlist,#dashboardSeasonPicker,.board-select{flex-shrink:0}
  #dashboardSeasonPicker{width:auto;max-width:100%!important}
  .dashboard-settings-panel select{width:100%}
+ select[data-rl-proxy]{pointer-events:none!important}
+ .rl-select-wrap{display:inline-grid;position:relative;max-width:100%;min-width:0;vertical-align:middle;align-items:stretch}
+ .rl-select-wrap>select[data-rl-proxy]{grid-area:1/1;opacity:0!important;pointer-events:none!important;position:static!important;margin:0!important}
+ .rl-select-wrap>.rl-select-trigger{grid-area:1/1;position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;max-width:100%;width:100%;min-height:34px;padding:7px 10px!important;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 30%,var(--border))!important;border-radius:8px!important;background:color-mix(in srgb,var(--control-accent,var(--accent)) 8%,var(--panel2))!important;color:var(--text)!important;font-family:inherit!important;font-size:12px!important;font-weight:600!important;line-height:1.3!important;letter-spacing:0!important;box-shadow:none!important;cursor:pointer;text-align:left!important}
+ .rl-select-trigger>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .rl-select-trigger>svg{width:14px;height:14px;flex:0 0 14px;transition:transform .15s}
+ .rl-select-trigger[aria-expanded="true"]>svg{transform:rotate(180deg)}
+ .rl-select-trigger[aria-expanded="true"],.rl-select-trigger:hover{border-color:var(--control-accent,var(--accent))!important}
+ .rl-select-trigger:disabled{opacity:.48;cursor:not-allowed}
+ .rl-select-trigger:focus-visible{outline:2px solid var(--control-accent,var(--accent));outline-offset:2px}
+ .rl-select-wrap[hidden],.rl-select-wrap:has(>select[hidden]){display:none!important}
+ .dashboard-settings-panel .rl-select-wrap{width:100%}
+ @media(pointer:coarse){.rl-select-wrap>.rl-select-trigger{min-height:38px}}
  #rlSelectMenu[hidden]{display:none!important}
  #rlSelectMenu{position:fixed!important;inset:auto;margin:0!important;z-index:2147483100;box-sizing:border-box;display:flex;flex-direction:column;gap:0;padding:5px;overflow:hidden;max-width:none;max-height:none;min-width:0;
   border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 42%,var(--border));border-radius:11px;background:color-mix(in srgb,var(--bg) 90%,var(--control-accent,var(--accent)) 10%);color:var(--text);box-shadow:0 14px 40px #0008,0 2px 8px #0005;outline:none;font:inherit;text-align:left;isolation:isolate}
@@ -4188,13 +4201,35 @@ function initThemedDropdowns(){
  const menu=document.createElement("div");menu.id="rlSelectMenu";menu.hidden=true;menu.tabIndex=-1;menu.setAttribute("role","listbox");
  const heading=document.createElement("div");heading.className="rl-select-heading";heading.id="rlSelectLabel";
  const list=document.createElement("div");list.className="rl-select-list";list.setAttribute("role","presentation");menu.append(heading,list);document.body.append(menu);
- let source=null,items=[],active=-1,lastPointer=null,buffer="",typedAt=0,observer=null,topLayer=false;
- const eligible=el=>el instanceof HTMLSelectElement&&!el.multiple&&el.size<=1&&!el.hidden&&!el.disabled&&el.getClientRects().length>0;
- const getSelect=e=>e.target instanceof Element?e.target.closest("select"):null;
+ let source=null,items=[],active=-1,buffer="",typedAt=0,observer=null,topLayer=false;
+ const proxies=new Map(),triggerSources=new WeakMap();
+ const eligible=el=>el instanceof HTMLSelectElement&&!el.multiple&&el.size<=1&&!el.hidden&&!el.disabled&&!!proxies.get(el)?.button.getClientRects().length;
+ const getSelect=e=>e.target instanceof Element?triggerSources.get(e.target.closest(".rl-select-trigger"))||null:null;
+ function syncProxy(el){
+  const p=proxies.get(el);if(!p)return;
+  const selected=el.options[el.selectedIndex];p.text.textContent=selected?.label||selected?.textContent||"Choose option";
+  p.button.disabled=el.disabled;p.button.setAttribute("aria-label",labelOf(el)+": "+p.text.textContent);
+  p.button.title=p.text.textContent;
+  p.wrap.hidden=el.hidden||getComputedStyle(el).display==="none";
+ }
+ function enhance(el){
+  if(!(el instanceof HTMLSelectElement)||el.multiple||el.size>1||el.id==="historySpeed"||proxies.has(el))return;
+  const wrap=document.createElement("span"),button=document.createElement("button"),text=document.createElement("span");
+  wrap.className="rl-select-wrap";button.className="rl-select-trigger";button.type="button";button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
+  button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';button.prepend(text);
+  el.before(wrap);wrap.append(el,button);el.dataset.rlProxy="true";el.tabIndex=-1;el.setAttribute("aria-hidden","true");
+  proxies.set(el,{wrap,button,text});triggerSources.set(button,el);syncProxy(el);
+  // Native values can be assigned by existing application code without a change event.
+  el.addEventListener("input",()=>syncProxy(el));el.addEventListener("change",()=>syncProxy(el));
+ }
+ function syncAll(){
+  for(const [el,p] of proxies){if(!el.isConnected){if(source===el)close(false);proxies.delete(el);p.wrap.remove();}else syncProxy(el);}
+  document.querySelectorAll("select").forEach(enhance);
+ }
  function labelOf(el){const aria=el.getAttribute("aria-label");if(aria)return aria;const labelled=el.getAttribute("aria-labelledby");if(labelled){const text=labelled.split(/\s+/).map(id=>document.getElementById(id)?.textContent||"").join(" ").trim();if(text)return text;}const lab=el.labels?.[0];if(lab){const clone=lab.cloneNode(true);clone.querySelectorAll("select,input,button").forEach(n=>n.remove());const txt=clone.textContent.trim();if(txt)return txt;}return "Choose option";}
  function position(){
   if(!source||!source.isConnected||!eligible(source)){close(false);return;}
-  const rect=source.getBoundingClientRect(),vv=window.visualViewport,viewport={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:vv?.height||window.innerHeight};
+  const rect=proxies.get(source).button.getBoundingClientRect(),vv=window.visualViewport,viewport={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:vv?.height||window.innerHeight};
   if(rect.bottom<viewport.top||rect.top>viewport.top+viewport.height){close(false);return;}
   const textWidth=Math.max(0,...items.map(o=>o.label.length))*7.2+44;
   const desiredWidth=Math.min(360,Math.max(148,textWidth,heading.textContent.length*6+26));
@@ -4228,16 +4263,16 @@ function initThemedDropdowns(){
  }
  function close(focus=false){
   const el=source;source=null;if(observer){observer.disconnect();observer=null;}
-  if(el){el.removeAttribute("data-rl-dropdown-open");el.removeAttribute("aria-expanded");el.removeAttribute("aria-controls");}
+  if(el){const b=proxies.get(el)?.button;b?.setAttribute("aria-expanded","false");b?.removeAttribute("aria-controls");}
   if(topLayer){try{menu.hidePopover();}catch{}topLayer=false;}
   menu.removeAttribute("popover");menu.hidden=true;menu.classList.remove("rl-select-enter","rl-select-up");menu.removeAttribute("aria-activedescendant");list.replaceChildren();items=[];active=-1;buffer="";
-  if(focus&&el?.isConnected&&!el.disabled)el.focus({preventScroll:true});
+  if(focus&&el?.isConnected&&!el.disabled)proxies.get(el)?.button.focus({preventScroll:true});
  }
  function open(el){
   if(!eligible(el))return;
   if(source===el){close(true);return;}
   close();source=el;buffer="";
-  heading.textContent=labelOf(el);menu.setAttribute("aria-labelledby",heading.id);el.setAttribute("data-rl-dropdown-open","true");el.setAttribute("aria-expanded","true");el.setAttribute("aria-controls",menu.id);
+  heading.textContent=labelOf(el);menu.setAttribute("aria-labelledby",heading.id);const b=proxies.get(el).button;b.setAttribute("aria-expanded","true");b.setAttribute("aria-controls",menu.id);
   const parent=el.closest("dialog[open]")||document.body;if(menu.parentNode!==parent)parent.append(menu);
   menu.hidden=false;menu.style.left="-9999px";menu.style.top="0px";menu.style.width="220px";menu.style.height="auto";menu.classList.remove("rl-select-enter");
   if(typeof menu.showPopover==="function"){try{menu.setAttribute("popover","manual");menu.showPopover();topLayer=true;}catch{menu.removeAttribute("popover");}}
@@ -4246,7 +4281,7 @@ function initThemedDropdowns(){
  }
  function choose(item){
   if(!source||!item||item.disabled)return;
-  const el=source,changed=el.selectedIndex!==item.index;el.selectedIndex=item.index;close(true);
+  const el=source,changed=el.selectedIndex!==item.index;el.selectedIndex=item.index;syncProxy(el);close(true);
   if(changed){el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));}
  }
  function move(dir){
@@ -4265,15 +4300,28 @@ function initThemedDropdowns(){
  list.addEventListener("click",e=>{const row=e.target.closest("[data-option-index]");if(row)choose(items.find(o=>o.row===row));});
  document.addEventListener("pointerdown",e=>{
   const el=getSelect(e);
-  if(eligible(el)){if(e.button!==0&&e.pointerType==="mouse")return;e.preventDefault();lastPointer={el,t:Date.now()};open(el);}
-  else if(source&&!menu.contains(e.target))close(false);
+  if(source&&!el&&!menu.contains(e.target))close(false);
  },true);
- // Suppress the platform picker; click fallback also supports assistive
- // technology, label activation and browsers with no Pointer Events.
- document.addEventListener("mousedown",e=>{if(eligible(getSelect(e)))e.preventDefault();},true);
- document.addEventListener("click",e=>{const el=getSelect(e);if(!eligible(el))return;e.preventDefault();if(lastPointer?.el===el&&Date.now()-lastPointer.t<900){lastPointer=null;return;}open(el);},true);
- document.addEventListener("keydown",e=>{const el=getSelect(e);if(!eligible(el))return;if(["Enter"," ","ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();e.stopPropagation();open(el);if(e.key==="Home")setActive(items.findIndex(o=>!o.disabled));if(e.key==="End")setActive(items.map(o=>!o.disabled).lastIndexOf(true));}},true);
- document.addEventListener("focusin",e=>{if(source&&e.target!==source&&!menu.contains(e.target))close(false);},true);
+ document.addEventListener("click",e=>{
+  const el=getSelect(e);if(!eligible(el))return;e.preventDefault();e.stopPropagation();open(el);
+ },true);
+ document.addEventListener("keydown",e=>{
+  const el=getSelect(e);if(!eligible(el))return;
+  if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();e.stopPropagation();open(el);if(e.key==="Home")setActive(items.findIndex(o=>!o.disabled));if(e.key==="End")setActive(items.map(o=>!o.disabled).lastIndexOf(true));}
+ },true);
+ document.addEventListener("focusin",e=>{if(source&&e.target!==proxies.get(source)?.button&&!menu.contains(e.target))close(false);},true);
+ syncAll();
+ // Watch newly rendered filters and changes to existing options. Avoid
+ // observing proxy markup changes, which would cause an observer loop.
+ if(typeof MutationObserver==="function"){
+  let scheduled=false;new MutationObserver(records=>{
+   if(!records.some(r=>r.type==="attributes"?(r.target instanceof HTMLSelectElement||r.target.tagName==="OPTION"||r.target.tagName==="OPTGROUP"||r.target.id==="personalDashboard"):r.target instanceof HTMLSelectElement||r.target.tagName==="OPTGROUP"||Array.from(r.addedNodes).some(n=>n instanceof Element&&(n.matches("select")||n.querySelector("select")))||Array.from(r.removedNodes).some(n=>n instanceof Element&&(n.matches("select")||n.querySelector("select")))))return;
+   if(!scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;syncAll();});}
+  }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled","hidden","selected","label","data-view"]});
+ }
+ // Also synchronize programmatic .value updates from existing graph/ranking code.
+ for(const key of ["value","selectedIndex"]){const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,key);if(d?.set&&d.configurable){try{Object.defineProperty(HTMLSelectElement.prototype,key,{...d,set(v){d.set.call(this,v);if(proxies.has(this))syncProxy(this);}});}catch{}}}
+ document.addEventListener("rl:dashboard-view",()=>syncAll());
  document.addEventListener("scroll",e=>{if(source&&!menu.contains(e.target))close(false);},true);
  window.addEventListener("resize",()=>{if(source)position();});
  window.visualViewport?.addEventListener("resize",()=>{if(source)position();});
