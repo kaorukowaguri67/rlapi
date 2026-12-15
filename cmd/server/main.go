@@ -852,10 +852,11 @@ func clientIP(r *http.Request) string {
 var themeKeys = []struct{ Theme, Env string }{
 	{"kaoruko", "THEME_SECRET_CODE"},
 	{"naruto", "THEME_SECRET_CODE_NARUTO"},
+	{"purple", "THEME_SECRET_CODE_PURPLE"},
 }
 
 // themeUnlockHandler checks the submitted key against the keys in the
-// environment (THEME_SECRET_CODE and THEME_SECRET_CODE_NARUTO).
+// environment (THEME_SECRET_CODE, THEME_SECRET_CODE_NARUTO and THEME_SECRET_CODE_PURPLE).
 // The secret never appears in the page or in any response.
 func themeUnlockHandler(limiter *unlockLimiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1310,7 +1311,7 @@ func main() {
 	// Theme artwork (katana, backgrounds, peak-card decorations).
 	mux.Handle("GET /assets/", assetsHandler())
 
-	// Secret-key check for the hidden themes (keys live in THEME_SECRET_CODE and THEME_SECRET_CODE_NARUTO).
+	// Secret-key check for the hidden themes (keys live in THEME_SECRET_CODE, THEME_SECRET_CODE_NARUTO and THEME_SECRET_CODE_PURPLE).
 	mux.HandleFunc("POST /unlock-theme", themeUnlockHandler(limiter))
 
 	// Opt-in debug endpoint. Only aggregate, non-secret process measurements.
