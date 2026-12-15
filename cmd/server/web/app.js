@@ -3521,6 +3521,26 @@ function initRecordedHistory(){
  @media(max-width:899px){#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:250px}}
  @media(max-width:560px){#personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head{flex-wrap:wrap}#personalDashboard[data-view="analytics"] .dashboard-chart .dash-heading-actions{justify-content:flex-start}#personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill{margin-left:0}}
  `;
+ projectionStyle.textContent+=`
+ #analyticsDetail[hidden]{display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"])>.dashboard-chart,#personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"])>#analyticsBottom{display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]):not([data-analytics-tab="historyProjection"]):not([data-analytics-tab="analyticsForecast"])>#historyProjection{display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{grid-column:1/-1;grid-row:2;margin:0;min-width:0;padding:15px;border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:14px}
+ #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"])>#analyticsDetail{grid-row:4}
+ @media(min-width:900px){#personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"])>#analyticsDetail{grid-column:1;grid-row:2}}
+ .analytics-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+ .analytics-detail-head h3{font-size:17px;margin:0 0 4px}.analytics-detail-head small,.analytics-detail-note,.analytics-detail-metric small{font-size:12px;color:var(--muted);line-height:1.4}
+ .analytics-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+ .analytics-detail-metric{display:flex;flex-direction:column;gap:5px;border:1px solid var(--border);padding:10px;border-radius:9px;min-width:0}
+ .analytics-detail-metric strong{font-size:clamp(17px,2vw,24px);overflow-wrap:anywhere}
+ .analytics-detail-table-wrap{overflow:auto;max-width:100%;margin:12px 0}
+ .analytics-detail-table{border-collapse:collapse;width:100%;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
+ .analytics-detail-table :is(th,td){padding:10px 7px;border-bottom:1px solid var(--border);white-space:nowrap}
+ .analytics-detail-table th{color:var(--muted);font-weight:600}
+ .analytics-scenario-control{display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:9px}
+ .analytics-scenario-control label{display:flex;justify-content:space-between;gap:8px}.analytics-scenario-control input{width:100%;accent-color:var(--control-accent)}
+ @media(max-width:550px){.analytics-detail-grid{grid-template-columns:1fr}.analytics-detail-table :is(th,td){padding:8px 5px}}
+ `;
  document.head.append(projectionStyle);
  root.querySelector(".dashboard-chart").after(projectionPanel);
  const playback=root.querySelector(".history-playback-pill"),navigator=root.querySelector(".history-navigator-controls");
@@ -3536,9 +3556,64 @@ function initRecordedHistory(){
  const analyticsNav=document.createElement("nav");
  analyticsNav.id="analyticsNav";analyticsNav.hidden=true;analyticsNav.setAttribute("aria-label","Analytics sections");
  for(const [label,id] of [["MMR Graph","mmrPreview"],["Rank Target","historyProjection"],["Projection","analyticsForecast"],["Volatility","analyticsVolatility"],["Peak Hours","analyticsHours"],["Recent Form","analyticsForm"]]){
-  const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.section=id;b.addEventListener("click",()=>{analyticsNav.querySelectorAll("button").forEach(el=>el.removeAttribute("aria-current"));b.setAttribute("aria-current","true");$(id)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});});analyticsNav.append(b);
+  const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.section=id;b.addEventListener("click",()=>setAnalyticsTab(id));analyticsNav.append(b);
  }
  analyticsNav.firstElementChild.setAttribute("aria-current","true");root.prepend(analyticsNav);
+ const analyticsDetail=document.createElement("section");analyticsDetail.id="analyticsDetail";analyticsDetail.className="card";analyticsDetail.hidden=true;root.append(analyticsDetail);
+ let analyticsTab="mmrPreview",analyticsModel=null,scenarioRate=65;
+ function setAnalyticsTab(id){
+  analyticsTab=id;root.dataset.analyticsTab=id;
+  for(const b of analyticsNav.querySelectorAll("button")){if(b.dataset.section===id)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}
+  analyticsDetail.hidden=id==="mmrPreview"||$("personalDashboard")?.dataset.view!=="analytics";
+  if(!analyticsDetail.hidden)renderAnalyticsDetail();
+  if(id==="mmrPreview")requestAnimationFrame(render);
+  const top=analyticsNav.getBoundingClientRect().top;if(top<0||top>window.innerHeight*.5)analyticsNav.scrollIntoView({behavior:"auto",block:"start"});
+ }
+ function renderAnalyticsDetail(){
+  if(analyticsDetail.hidden||!analyticsModel)return;
+  const {rows,current,targetMMR,result,recent,scope}=analyticsModel;
+  analyticsDetail.replaceChildren();
+  const title=({historyProjection:"Rank Target",analyticsForecast:"Rank Projection",analyticsVolatility:"MMR Volatility",analyticsHours:"Peak Time Windows",analyticsForm:"Recent Form"})[analyticsTab];
+  const header=hx("div","analytics-detail-head"),copy=hx("div","");copy.append(hx("h3","",title),hx("small","",scope||"All recorded seasons"));
+  const playlist=document.createElement("select");playlist.className="dashboard-playlist";playlist.setAttribute("aria-label","Analytics playlist");
+  for(const [id,label] of [[10,"1v1"],[11,"2v2"],[13,"3v3"]]){const o=hx("option","",label);o.value=String(id);playlist.append(o);}
+  playlist.value=String(mode);playlist.addEventListener("change",()=>{root.querySelector('[data-history-mode="'+playlist.value+'"]')?.click();});
+  header.append(copy,playlist);analyticsDetail.append(header);
+  const metric=(label,value,note)=>{const e=hx("div","analytics-detail-metric");e.append(hx("small","",label),hx("strong","",value),hx("small","",note));return e;};
+  const metrics=(...items)=>{const e=hx("div","analytics-detail-grid");e.append(...items);analyticsDetail.append(e);};
+  const pct=x=>Number.isFinite(x)?(100*x).toFixed(1)+"%":"—";
+  const table=(headers,records)=>{const wrap=hx("div","analytics-detail-table-wrap"),t=hx("table","analytics-detail-table"),head=hx("thead",""),hr=hx("tr","");for(const h of headers)hr.append(hx("th","",h));head.append(hr);t.append(head);const body=hx("tbody","");for(const row of records){const tr=hx("tr","");for(const v of row)tr.append(hx("td","",String(v)));body.append(tr);}t.append(body);wrap.append(t);analyticsDetail.append(wrap);};
+  const currentScope=!!scope&&scope===confirmedSeason&&seasonVerified;
+  if(["historyProjection","analyticsForecast"].includes(analyticsTab)){
+   const gap=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.ceil(targetMMR-current)):NaN;
+   metrics(metric("MMR remaining",number(gap),"Approximate rank threshold"),metric("Current win rate",pct(result.rate),result.n+" eligible matches"),metric("Break-even win rate",pct(result.breakEven),"Required to maintain MMR"));
+   analyticsDetail.append(hx("h4","","What-if projection"));
+   const note=hx("p","analytics-detail-note",!currentScope?"Select the current season to forecast.":!result.ready?"At least 10 eligible single matches, including 3 wins and 3 losses, are needed.":"Assumes your observed average win and loss MMR remain unchanged. These are scenarios, not predictions.");
+   analyticsDetail.append(note);
+   if(!currentScope||!result.ready||!Number.isFinite(gap))return;
+   const controls=hx("div","analytics-scenario-control"),lab=hx("label","","Assumed win rate"),slider=document.createElement("input"),val=hx("strong","",scenarioRate+"%");slider.type="range";slider.min="50";slider.max="100";slider.step="1";slider.value=String(scenarioRate);slider.setAttribute("aria-label","Assumed win rate");lab.append(val);controls.append(lab,slider);analyticsDetail.append(controls);
+   const answer=hx("div","analytics-detail-grid");analyticsDetail.append(answer);
+   const scenario=p=>{const drift=p*result.gain-(1-p)*result.loss,n=gap===0?0:drift>0?Math.ceil(gap/drift):null;return {drift,n};};
+   function updateScenario(){const q=scenario(scenarioRate/100);val.textContent=scenarioRate+"%";answer.replaceChildren(metric("Estimated matches",q.n===null?"—":number(q.n),q.n===null?"No positive expected gain":"Expected-value estimate"),metric("Estimated playtime",q.n===null?"—":estimatedPlaytime(q.n),"5 min/match; excludes queue"),metric("Expected MMR / match",deltaText(q.drift), "At chosen win rate"));}
+   slider.addEventListener("input",()=>{scenarioRate=Number(slider.value);updateScenario();});updateScenario();
+   table(["Win rate","MMR / match","Matches to target","Playtime"],[.55,.60,.65,.70,.75,.80,1].map(p=>{const q=scenario(p);return [pct(p),q.drift.toFixed(2),q.n===null?"No positive pace":number(q.n),q.n===null?"—":estimatedPlaytime(q.n)];}));
+  }else if(analyticsTab==="analyticsVolatility"){
+   const d=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)).map(m=>m.delta),mean=d.length?d.reduce((a,b)=>a+b,0)/d.length:NaN,sd=d.length>=2?Math.sqrt(d.reduce((a,b)=>a+(b-mean)**2,0)/d.length):NaN;
+   metrics(metric("MMR volatility",Number.isFinite(sd)?sd.toFixed(1):"—","Standard deviation"),metric("Average change",Number.isFinite(mean)?mean.toFixed(1):"—","Per single match"),metric("Sample",String(d.length),"Grouped intervals excluded"));
+   const groups=[[-Infinity,-15,"−15 or less"],[-15,-5,"−15 to −5"],[-5,0,"−5 to 0"],[0,5,"0 to +5"],[5,15,"+5 to +15"],[15,Infinity,"+15 or more"]];
+   table(["MMR change","Matches","Share"],groups.map(([lo,hi,label])=>{const n=d.filter(v=>v>=lo&&v<hi).length;return [label,n,d.length?pct(n/d.length):"—"];}));
+  }else if(analyticsTab==="analyticsHours"){
+   const [from,to]=baseWindow(),stats=timeOfDayStats(rows,from,to),names=["Late night (12–6 AM)","Morning (6 AM–12 PM)","Afternoon (12–6 PM)","Evening (6 PM–12 AM)"];
+   analyticsDetail.append(hx("p","analytics-detail-note","Selected graph period · "+fmtDate(from)+" – "+fmtDate(to)+". Only reliably assigned intervals are included."));
+   table(["Time window","Matches","Net MMR","MMR / match"],stats.buckets.map((g,i)=>[names[i],g.count,g.count?deltaText(g.net):"—",g.count?(g.net/g.count).toFixed(2):"—"]));
+   analyticsDetail.append(hx("small","analytics-detail-note",stats.excluded+" matches could not be reliably assigned to a time window. Local time."));
+  }else if(analyticsTab==="analyticsForm"){
+   const tail=recent.slice(-20),single=tail.filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)),w=single.filter(m=>m.outcome==="Win").length,n=tail.reduce((a,m)=>a+m.count,0),net=tail.reduce((a,m)=>a+m.delta,0);
+   metrics(metric("Classified win rate",single.length?pct(w/single.length):"—",w+" wins / "+(single.length-w)+" losses"),metric("Net MMR",n?deltaText(net):"—",n+" recorded matches"),metric("Average MMR",n?(net/n).toFixed(2):"—","Per observed match"));
+   table(["Result","MMR change","Rating","Observed"],tail.slice().reverse().map(m=>[m.count>1?m.count+" grouped":m.outcome+(m.confirmed?"":" (inferred)"),deltaText(m.delta),number(m.p.mmr),fmtDate(m.p.t)]));
+  }
+ }
+
  function renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope){
   const rank=$("analyticsRank"),tier=useLive?live.tier:latest?.tier,modeName=({10:"1v1",11:"2v2",13:"3v3"})[mode];
   rank.replaceChildren();
@@ -3583,7 +3658,7 @@ function initRecordedHistory(){
  $("projectionTarget").addEventListener("change",()=>{projectionTargets.set(mode,Number($("projectionTarget").value));renderRankProjection();});
  $("projectionBudget").addEventListener("change",()=>{projectionBudget=Number($("projectionBudget").value)||20;renderRankProjection();});
  function renderRankProjection(){
-  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;analyticsBottom.hidden=!active;analyticsNav.hidden=!active;if(!active)return;
+  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;analyticsBottom.hidden=!active;analyticsNav.hidden=!active;analyticsDetail.hidden=!active||analyticsTab==="mmrPreview";if(!active)return;
   const rows=seasonRows(mode),scope=activeSeason(),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
   const useLive=live&&!live.stale&&Number.isFinite(live.mmr),current=useLive?live.mmr:latest?.mmr;
   const targets=rankGuides[mode]||[],picker=$("projectionTarget"),sig=JSON.stringify(targets);
@@ -3602,6 +3677,7 @@ function initRecordedHistory(){
   const wins=sample.filter(m=>m.outcome==="Win").map(m=>m.delta),losses=sample.filter(m=>m.outcome==="Loss").map(m=>-m.delta);
   const result=calculateRankProjection(current,targetMMR,wins,losses,projectionBudget);
   renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope);
+  analyticsModel={rows,current,targetMMR,result,recent,scope};renderAnalyticsDetail();
   const pct=p=>Number.isFinite(p)?(p*100).toFixed(1)+"%":"—",duration=n=>n===null||!Number.isFinite(n)?"—":estimatedPlaytime(n);
   const form=$("projectionForm");form.replaceChildren();for(const m of recent.slice(-20)){const bar=document.createElement("i");bar.dataset.result=m.outcome;bar.dataset.inferred=String(!m.confirmed);bar.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+(m.confirmed?"Streak-supported":"Inferred or grouped");form.append(bar);}
   set("projectionFormLabel",sample.length?sample.length+" eligible intervals":"No eligible matches");
