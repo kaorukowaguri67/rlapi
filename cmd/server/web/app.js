@@ -2809,6 +2809,10 @@ function initLiveLeaderboard(){
  }
  function populate(groups){
   const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
+  if(![...unique.values()].some(g=>platformName(g)==="Steam")){
+   const source=unique.get("all"),steam=(source?.players||[]).filter(p=>String(p.platform||"").toLowerCase()==="steam"||p.steam_profile_url);
+   if(steam.length)unique.set("steam-returned",{platform:"Steam (returned list)",players:steam,returned_count:steam.length,global:false,filteredGlobal:true});
+  }
   const priority=g=>groupKey(g)==="all"?0:platformName(g)==="Steam"?1:platformName(g)==="Epic Games"?2:3;
   const ordered=[...unique].sort((a,b)=>priority(a[1])-priority(b[1])||platformName(a[1]).localeCompare(platformName(b[1])));
   select.replaceChildren();for(const [key,g] of ordered){const option=add("option",select,platformName(g));option.value=key;}
@@ -2840,7 +2844,7 @@ function initLiveLeaderboard(){
   add("p",panel,isAll?(g.global?"Cross-platform list from Rocket League.":"Combined platform lists from Rocket League."):"Only records supplied by Rocket League for this platform are available.");
   if(count!==null)add("p",panel,fmt(count)+" API entries received"+(g.duplicate_count?" · "+fmt(g.duplicate_count)+" duplicates removed":"")+".");
   if(!mine)add("p",panel,"Not listed means your account was absent from the returned list or could not be matched.");
-  if(!isAll||g.conflict_count>0){const warning=add("p",rows,(!isAll?"Platform results limited by the game API.":"")+(g.conflict_count>0?(!isAll?" ":"")+"Conflicting ratings received.":""));warning.className="board-compact-warning";}
+  if(!isAll||g.conflict_count>0){const warning=add("p",rows,(!isAll?(g.filteredGlobal?"Steam players filtered from the returned all-platform list; positions are original listed ranks.":"Platform results limited by the game API."):"")+(g.conflict_count>0?(!isAll?" ":"")+"Conflicting ratings received.":""));warning.className="board-compact-warning";}
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
   const head=add("tr",add("thead",table));for(const t of ["Listed #","Player","MMR"])add("th",head,t);
