@@ -386,49 +386,24 @@ const rlPerf=(()=>{
     if(!enabled||distributionBusy)return;
     const update=$("perfDistributionUpdate"),status=$("perfDistributionStatus"),result=$("perfDistributionResult"),mode=$("perfDistributionMode");
     if(!update||!status||!result||!mode)return;
-    if(method==="POST"&&mode.value==="all"){result.textContent="Choose one playlist for state inspection. All playlists is status-only.";return;}
     distributionBusy=true;update.disabled=status.disabled=mode.disabled=true;
-    result.textContent=method==="POST"?"Inspecting public Tracker page state…":"Checking cached collection status…";
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),method==="POST"?70000:12000);
-    const stamp=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}):"Never";
+    result.textContent=method==="POST"?"Testing Ballchasing API and replay rank metadata…":"Reading last diagnostic…";
     try{
-      const r=await fetch("/debug/rank-distribution?playlist="+encodeURIComponent(mode.value),{method,credentials:"same-origin",cache:"no-store",signal:ctrl.signal});
+      const r=await fetch("/debug/ballchasing?playlist="+encodeURIComponent(mode.value),{method,credentials:"same-origin",cache:"no-store",signal:AbortSignal.timeout(method==="POST"?60000:12000)});
       if(r.status===401){result.textContent="Owner session expired. Sign in again.";close();location.reload();return;}
-      const d=await r.json();
-      if(!r.ok||!Array.isArray(d.playlists))throw Error(d.error||"Invalid debug response");
-      const names={10:"1v1",11:"2v2",13:"3v3"},lines=[d.enabled?"Collector enabled":"Collector disabled in Worker configuration"];
-      for(const p of d.playlists){
-        const verified=p.season_verified&&p.playlist_verified&&p.rank_count===22;
-        const action=method==="POST"?(p.attempted?"Attempted":p.eligible?"Not attempted":"Skipped · short retry cooldown"):"Cache status";
-        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+(p.latest_season_claim?" (Tracker says latest season)":"")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Tracker returned: "+(p.reported_playlist||"Unknown"),"Collection method: "+(p.collection_method||"Previous cached result"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt)+(p.attempt_source?" ("+p.attempt_source+")":""),"Last saved: "+stamp(p.fetched_at),"Next manual retry: "+(p.eligible?"Now":stamp(p.next_eligible_at)),"Next automatic collection: "+(p.next_automatic_at?stamp(p.next_automatic_at):"Next scheduled tick"));
-        if(p.picker_diagnostics){const x=p.picker_diagnostics;lines.push("Picker metadata: "+JSON.stringify(x.options||[]),"Public script paths: "+JSON.stringify(x.scripts||[]),"Page state keys: "+JSON.stringify(x.state_keys||[]));}
-        if(p.embedded_state)lines.push("Embedded distribution state: "+JSON.stringify(p.embedded_state));
-      }
+      const v=await r.json();if(!r.ok)throw Error(v.error||"Diagnostic unavailable");
+      const d=v.diagnostic,names={10:"1v1",11:"2v2",13:"3v3"},stamp=t=>Number.isFinite(t)&&t>0?new Date(t*1000).toLocaleString():"Never";
+      const lines=["Provider: Ballchasing API","Token: "+(v.configured?"Configured (hidden)":"Missing"),"Test: "+(v.attempted?"Attempted":v.running?"Already running":method==="POST"?"Cooldown · no new request":"Cached status")];
+      if(d)lines.push("Playlist: "+(names[d.playlist_id]||"Unknown")+" · Season "+(d.season||"Unknown"),"Result: "+d.result,"Account type: "+(d.account_type||"Unknown"),"HTTP: ping "+(d.ping_http||"—")+" · list "+(d.list_http||"—")+" · detail "+(d.detail_http||"—"),"API requests: "+d.requests,"Replays: "+d.matching_public_replays+" matching public / "+d.replays_returned+" returned","Unique identified players: "+d.unique_players,"Player observations: "+d.player_observations,"Rank field observations: "+d.rank_field_observations,"MMR field observations: "+d.mmr_field_observations,"Rank field coverage: "+Number(d.rank_coverage_percent||0).toFixed(1)+"% ("+d.unique_ranked_players+" unique players)","Detail tests: "+d.detail_replays_sampled+" replays · rank "+d.detail_rank_fields+" · MMR "+d.detail_mmr_fields,"Observed keys: "+(d.observed_rank_keys||[]).join(", "),"Rank value shapes: "+(d.rank_value_shapes||[]).join(", "),"Last test: "+stamp(d.tested_at),d.note);
+      else lines.push("No results for this playlist.");
+      lines.push("Next manual test: "+(v.next_retry_at>Date.now()/1000?stamp(v.next_retry_at):"Now"));
       result.textContent=lines.join("\n");
-      if(method==="POST")document.dispatchEvent(new Event("rl:distribution-debug-updated"));
-    }catch(e){result.textContent=e.name==="AbortError"?"Request timed out. Check status before another update.":String(e.message||"Request failed");}
-    finally{clearTimeout(timer);distributionBusy=false;update.disabled=status.disabled=mode.disabled=false;}
+    }catch(e){result.textContent=String(e.message||"Diagnostic failed");}
+    finally{distributionBusy=false;update.disabled=status.disabled=mode.disabled=false;}
   }
   $("perfDistributionUpdate")?.addEventListener("click",()=>void debugDistribution("POST"));
   $("perfDistributionStatus")?.addEventListener("click",()=>void debugDistribution("GET"));
-
-  $("perfDistributionImport")?.addEventListener("click",async()=>{
-    if(!enabled||distributionBusy)return;
-    const mode=$("perfDistributionMode"),result=$("perfDistributionImportResult"),button=$("perfDistributionImport");
-    if(mode.value==="all"){result.textContent="Select the copied playlist first.";return;}
-    const pasted=$("perfDistributionImportText").value,rawSeason=$("perfDistributionImportSeason").value;
-    const season=rawSeason===""?null:Number(rawSeason),confirmSeason=$("perfDistributionImportConfirm").checked;
-    if(!pasted.trim()){result.textContent="Paste the visible Tracker table first.";return;}
-    distributionBusy=true;button.disabled=true;result.textContent="Validating 22 ranks and selected playlist…";
-    try{
-      const r=await fetch("/debug/rank-distribution/import?playlist="+encodeURIComponent(mode.value),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:pasted,season,confirmSeason}),signal:AbortSignal.timeout(15000)});
-      const data=await r.json();if(!r.ok||data.status!=="saved")throw Error(data.error||"Import failed");
-      const d=data.data;result.textContent="Saved "+d.reported_playlist+" · Season "+d.season+" ("+(d.season_verified?"source verified":"owner confirmed")+") · "+d.total_players.toLocaleString()+" tracked players · "+d.ranks.length+" ranks. No Tracker request made.";
-      document.dispatchEvent(new Event("rl:distribution-debug-updated"));
-    }catch(e){result.textContent=String(e.message||"Import failed");}
-    finally{distributionBusy=false;button.disabled=false;}
-  });
-
+  $("perfDistributionMode")?.addEventListener("change",()=>void debugDistribution("GET"));
 
   $("perfWorkspace")?.addEventListener("click",workspace);
   $("perfCompact")?.addEventListener("click",()=>$("perfDashboard").classList.toggle("perf-compact"));
