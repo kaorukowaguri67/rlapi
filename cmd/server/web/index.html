@@ -320,22 +320,22 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <canvas id="embers" aria-hidden="true"></canvas>
 
 <main>
-<header>
-  <div class="header-top">
-  <div class="header-left">
-    <button class="theme-toggle" id="themeToggle" type="button" aria-haspopup="dialog">Change Theme</button>
-    <button class="social-toggle" id="socialToggle" type="button" aria-haspopup="dialog">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8.3 10.8l7.4-3.6M8.3 13.2l7.4 3.6"/></svg>
-      Socials
-    </button>
+<header class="personal-header">
+  <div class="dashboard-topbar">
+    <h1 class="reveal-item" style="--i:0">ROCKET LEAGUE <span>PROFILE</span></h1>
+    <nav class="dashboard-nav" aria-label="Profile views">
+      <button type="button" data-dashboard-view="overview" aria-current="page">Overview</button>
+      <button type="button" data-dashboard-view="history">History</button>
+      <button type="button" data-dashboard-view="rankings">Rankings</button>
+      <button type="button" data-dashboard-view="analytics">Analytics</button>
+    </nav>
+    <div class="dashboard-tools"><small id="currentSeasonLabel" aria-live="polite">Checking season…</small><button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button>
+      <details id="dashboardSettings" class="dashboard-settings"><summary aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2.5l2.2 2.8 3.5-.1 1.6 2.9-.9 3.4 2 2.9-1.6 2.9-3.5.3L12 21l-3.3-3.4-3.5-.3-1.6-2.9 2-2.9-.9-3.4 1.6-2.9 3.5.1z"/><circle cx="12" cy="12" r="3"/></svg></summary>
+        <div class="dashboard-settings-panel"><h2>Settings</h2><button class="theme-toggle" id="themeToggle" type="button" aria-haspopup="dialog">Change theme</button><button class="secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button><label>Default graph range<select id="dashboardDefaultRange"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label><label class="dashboard-setting-check"><input type="checkbox" id="dashboardEntrance" checked> Graph entrance animation</label><button type="button" id="dashboardRankExamples">Preview rank animations</button><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button></div>
+      </details>
+    </div>
   </div>
-  <a class="tracker-link" href="{{TRACKER_URL}}" target="_blank" rel="noopener noreferrer">
-    Tracker.gg Stats <span aria-hidden="true">&#8599;</span>
-  </a>
-  </div>
-  <h1 class="reveal-item" style="--i:0">ROCKET LEAGUE STATS</h1>
-  <div class="profile-wrap">
-    <a class="card profile-card reveal-item" style="--i:1" href="https://steamcommunity.com/profiles/76561198841328944" target="_blank" rel="noopener noreferrer" title="Open Steam profile">
+  <div class="dashboard-profilebar"><a class="card profile-card reveal-item" style="--i:1" href="https://steamcommunity.com/profiles/76561198841328944" target="_blank" rel="noopener noreferrer" title="Open Steam profile">
       <div class="avatar" id="avatar">
         <img id="avatarImg" data-src="https://avatars.fastly.steamstatic.com/0ff7d5dfc5c1241a2ba30e49a36cfcc87426a366_full.jpg" alt="Player avatar" referrerpolicy="no-referrer" onerror="this.style.display='none'">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -347,27 +347,17 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
         <div class="player-name" id="playerName">SQQP JR.</div>
         <div class="subtitle">Competitive profile</div>
       </div>
-    </a>
-  </div>
-
-  <div class="header-actions">
-    <button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button><button class="secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button>
-    <a class="twitch-live" id="twitchLive" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="il3mrr is live on Twitch — watch stream" hidden><span class="twitch-live-dot" aria-hidden="true"></span> LIVE <span aria-hidden="true">&#8599;</span></a>
-  </div>
+    </a><div class="dashboard-socials"><button class="social-toggle" id="socialToggle" type="button" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8.3 10.8l7.4-3.6M8.3 13.2l7.4 3.6"/></svg>
+      Socials
+    </button><a class="tracker-link" href="{{TRACKER_URL}}" target="_blank" rel="noopener noreferrer">
+    Tracker.gg Stats <span aria-hidden="true">&#8599;</span>
+  </a><a class="twitch-live" id="twitchLive" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="il3mrr is live on Twitch — watch stream" hidden><span class="twitch-live-dot" aria-hidden="true"></span> LIVE <span aria-hidden="true">&#8599;</span></a></div></div>
 </header>
-
-<div class="section-heading"><h2>Season rewards</h2><span></span></div>
-<section class="reward-grid" id="rewards">
-  <div class="reward-box reveal-item" style="--i:2"><div class="stat-label">Season reward level</div><div class="stat-value" id="rewardLevel">&#8212;</div></div>
-  <div class="reward-box reveal-item" style="--i:3"><div class="stat-label">Reward-level wins</div><div class="stat-value" id="rewardWins">&#8212;</div></div>
-  
-</section>
-
 <div class="status" id="status">Loading player statistics...</div><p id="autoStatsNote" aria-live="polite" class="auto-stats-note"></p>
 <div id="error"></div>
-
-<div class="section-heading"><h2>Historical highest rank</h2><span></span></div>
-<section class="card featured reveal-item" id="featured" style="--i:4">
+<div class="personal-dashboard" id="personalDashboard" data-view="overview">
+ <div class="dashboard-panel dashboard-peak" data-dash-panel="peak"><section class="card featured reveal-item" id="featured" style="--i:4">
   <img class="peak-art peak-art-bw" data-src="/assets/peak-blackwhite.png" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
   <img class="peak-art peak-art-kaoruko" data-src="/assets/peak-kaoruko.png" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
   <img class="peak-art peak-art-naruto" data-src="/assets/sharingan.svg" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
@@ -383,20 +373,15 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     </div>
   </div>
 
-</section>
-
-<div class="section-heading"><h2>Main competitive modes</h2><span></span></div>
-<section class="mode-grid" id="mainModes"></section><details class="rank-animation-preview" id="rankAnimationPreview"><summary>Preview rank animations</summary><div id="rankAnimationSample"></div><div id="rankAnimationExamples" class="rank-animation-examples"><button type="button" data-rank-example="league">League promotion<small>C III → GC I</small></button><button type="button" data-rank-example="tier">Tier promotion<small>GC I → GC II</small></button><button type="button" data-rank-example="down">Tier demotion<small>GC II → GC I · Spatial fracture</small></button><button type="button" data-rank-example="leagueDown">League demotion<small>SSL → GC III · Spatial erasure</small></button><div class="ssl-prestige-choices"><div class="ssl-prestige-choice-label">SSL promotion concepts · GC III → SSL</div><button type="button" class="ssl-ultimate-button" data-rank-example="sslUltimate">Ultimate SSL promotion<small>All five combined · 3.5s</small></button><button type="button" data-rank-example="ssl">The Coronation</button><button type="button" data-rank-example="sslAchievement">Legendary Achievement</button><button type="button" data-rank-example="sslBeyond">Beyond the Limit</button><button type="button" data-rank-example="sslDiamond">Diamond Brilliance</button><button type="button" data-rank-example="sslFinal">The Final Rank</button></div></div><div class="rank-demotion-picker"><label for="rankDemotionChoice">Try another demotion</label><div><select id="rankDemotionChoice" aria-label="Rank demotion example"></select><button type="button" id="rankDemotionPlay">Play</button></div><small>Choose a rank drop</small></div></details>
-
-<div class="section-heading"><h2>Competitive leaderboard</h2><span></span><small id="currentSeasonLabel" aria-live="polite">Checking season…</small></div>
-<section class="card history-card" id="liveLeaderboard">
- <div class="history-controls"><div class="history-switch" role="group" aria-label="Leaderboard playlist">
- <button type="button" data-board-mode="10" aria-pressed="false">1v1</button><button type="button" data-board-mode="11" aria-pressed="true">2v2</button><button type="button" data-board-mode="13" aria-pressed="false">3v3</button></div><button type="button" id="boardRefresh">Refresh</button></div>
- 
- <p id="boardPosition" aria-live="polite">Loading your leaderboard position…</p><div id="boardRows"></div><p id="boardStatus" class="history-caption" role="status">Connecting to live leaderboard…</p>
-</section>
-<div class="section-heading"><h2>MMR history</h2><span></span><small class="history-demo-tag">RECORDED DATA</small></div>
-<section class="card history-card" id="mmrPreview" aria-label="Recorded MMR history">
+</section></div>
+ <div class="card dashboard-panel dashboard-ranks" data-dash-panel="ranks"><div class="dashboard-panel-head"><h2>Competitive ranks</h2></div><section class="mode-grid" id="mainModes"></section><details class="rank-animation-preview" id="rankAnimationPreview"><summary>Preview rank animations</summary><div id="rankAnimationSample"></div><div id="rankAnimationExamples" class="rank-animation-examples"><button type="button" data-rank-example="league">League promotion<small>C III → GC I</small></button><button type="button" data-rank-example="tier">Tier promotion<small>GC I → GC II</small></button><button type="button" data-rank-example="down">Tier demotion<small>GC II → GC I · Spatial fracture</small></button><button type="button" data-rank-example="leagueDown">League demotion<small>SSL → GC III · Spatial erasure</small></button><div class="ssl-prestige-choices"><div class="ssl-prestige-choice-label">SSL promotion concepts · GC III → SSL</div><button type="button" class="ssl-ultimate-button" data-rank-example="sslUltimate">Ultimate SSL promotion<small>All five combined · 3.5s</small></button><button type="button" data-rank-example="ssl">The Coronation</button><button type="button" data-rank-example="sslAchievement">Legendary Achievement</button><button type="button" data-rank-example="sslBeyond">Beyond the Limit</button><button type="button" data-rank-example="sslDiamond">Diamond Brilliance</button><button type="button" data-rank-example="sslFinal">The Final Rank</button></div></div><div class="rank-demotion-picker"><label for="rankDemotionChoice">Try another demotion</label><div><select id="rankDemotionChoice" aria-label="Rank demotion example"></select><button type="button" id="rankDemotionPlay">Play</button></div><small>Choose a rank drop</small></div></details></div>
+ <div class="card dashboard-panel dashboard-rewards" data-dash-panel="rewards"><div class="dashboard-panel-head"><h2>Season rewards</h2></div><section class="reward-grid" id="rewards">
+  <div class="reward-box reveal-item" style="--i:2"><div class="stat-label">Season reward level</div><div class="stat-value" id="rewardLevel">&#8212;</div></div>
+  <div class="reward-box reveal-item" style="--i:3"><div class="stat-label">Reward-level wins</div><div class="stat-value" id="rewardWins">&#8212;</div></div>
+  
+</section></div>
+ <div class="dashboard-panel dashboard-history" data-dash-panel="history"><section class="card history-card" id="mmrPreview" aria-label="Recorded MMR history">
+  <div class="card dashboard-chart"><div class="dashboard-panel-head"><h2>MMR progression</h2><button type="button" class="dashboard-more" data-dashboard-view="history" aria-expanded="false">Expand ↗</button></div>
   <div class="history-controls">
     <div class="history-switch" role="group" aria-label="Playlist">
       <button type="button" data-history-mode="10" aria-pressed="false">1v1</button>
@@ -446,7 +431,9 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <input id="historyScrubber" class="history-scrubber" type="range" min="0" max="1" value="0" aria-label="Explore recorded history points">
   <div class="history-caption"><span id="historyDetail">Explore the graph</span></div>
   <div id="historyLegend" class="history-legend" hidden></div>
-  <section class="history-metrics" aria-label="Recorded performance statistics">
+  <div class="history-caption history-sync"><span>Loading recorded history</span></div>
+  </div>
+  <section class="card history-metrics" aria-label="Recorded performance statistics">
    <div class="history-metrics-heading"><h3>Performance overview</h3><small>Recorded match intervals</small></div>
    <div class="history-extra history-metric-grid">
     <article class="history-metric" data-metric="historyToday"><div class="history-metric-head"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Today</span></div><div class="history-metric-value"><strong id="historyToday">—</strong><small>MMR</small></div><small class="history-metric-note" id="historyTodayNote">Local midnight</small></article>
@@ -457,15 +444,19 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <article class="history-metric" data-metric="historyLow"><div class="history-metric-head"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>Period low</span></div><div class="history-metric-value"><strong id="historyLow">—</strong><small>MMR</small></div><small class="history-metric-note" id="historyLowNote">Visible graph · lowest MMR</small></article>
    </div>
   </section>
-  <details class="history-time-analysis" id="historyTimeAnalysis"><summary>Time-of-day performance <small>· recorded</small></summary><p id="historyTimeBest"></p><div id="historyTimeRows"></div></details>
-  <div class="history-caption history-sync"><span>● Loading recorded history</span></div>
-</section>
+  <details class="card history-time-analysis" id="historyTimeAnalysis" open><summary>Time-of-day performance <small>· recorded</small></summary><p id="historyTimeBest"></p><div id="historyTimeRows"></div></details>
 
-
-<footer>
-  Rocket League statistics · 
-  Peaks recorded since tracking began.
-</footer>
+</section></div>
+ <div class="card dashboard-panel dashboard-recent" data-dash-panel="recent"><div class="dashboard-panel-head"><h2>Recent match changes</h2><button type="button" class="dashboard-more" data-dashboard-view="history">More ↗</button></div><div id="dashboardRecentRows" class="dashboard-recent-rows">Loading recorded changes…</div></div>
+ <div class="card dashboard-panel dashboard-seasons" data-dash-panel="seasons"><div class="dashboard-panel-head"><h2>Recorded season peaks</h2><button type="button" class="dashboard-more" data-dashboard-view="history">More ↗</button></div><div id="dashboardSeasonRows" class="dashboard-season-rows">Loading season history…</div></div>
+ <div class="dashboard-panel dashboard-board" data-dash-panel="rankings"><section class="card history-card" id="liveLeaderboard">
+ <div class="dashboard-panel-head"><h2>Leaderboard</h2><button type="button" class="dashboard-more" data-dashboard-view="rankings" aria-expanded="false">More ↗</button></div><div class="history-controls"><div class="history-switch" role="group" aria-label="Leaderboard playlist">
+ <button type="button" data-board-mode="10" aria-pressed="false">1v1</button><button type="button" data-board-mode="11" aria-pressed="true">2v2</button><button type="button" data-board-mode="13" aria-pressed="false">3v3</button></div><button type="button" id="boardRefresh">Refresh</button></div>
+ 
+ <p id="boardPosition" aria-live="polite">Loading your leaderboard position…</p><div id="dashboardBoardMini" class="dashboard-board-mini"></div><div id="boardRows"></div><p id="boardStatus" class="history-caption" role="status">Connecting to live leaderboard…</p>
+</section></div>
+</div>
+<footer>Rocket League statistics · Peaks recorded since tracking began.</footer>
 </main>
 
 <div class="modal-backdrop" id="socialModal" aria-hidden="true">
