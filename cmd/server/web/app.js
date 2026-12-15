@@ -399,7 +399,7 @@ const rlPerf=(()=>{
       for(const p of d.playlists){
         const verified=p.season_verified&&p.playlist_verified&&p.rank_count===22;
         const action=method==="POST"?(p.attempted?"Attempted":p.eligible?"Not attempted":"Skipped · 24-hour limit"):"Cache status";
-        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt),"Last saved: "+stamp(p.fetched_at),"Next allowed: "+(p.eligible?"Now":stamp(p.next_eligible_at)));
+        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+(p.latest_season_claim?" (Tracker says latest season)":"")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Tracker returned: "+(p.reported_playlist||"Unknown"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt),"Last saved: "+stamp(p.fetched_at),"Next allowed: "+(p.eligible?"Now":stamp(p.next_eligible_at)));
       }
       result.textContent=lines.join("\n");
       if(method==="POST")document.dispatchEvent(new Event("rl:distribution-debug-updated"));
