@@ -347,7 +347,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
         <div class="player-name" id="playerName">SQQP JR.</div>
         <div class="subtitle">Competitive profile</div>
       </div>
-    </a><div class="dashboard-socials"><button class="social-toggle" id="socialToggle" type="button" aria-haspopup="dialog">
+    </a><div class="dashboard-socials"><a class="dashboard-social-icon" data-brand="twitch" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="Twitch" title="Twitch"><span class="brand-icon" style="--icon:url(https://cdn.jsdelivr.net/npm/simple-icons@13/icons/twitch.svg)" aria-hidden="true"></span></a><a class="dashboard-social-icon" data-brand="steam" href="https://steamcommunity.com/profiles/76561198841328944" target="_blank" rel="noopener noreferrer" aria-label="Steam" title="Steam"><span class="brand-icon" style="--icon:url(https://cdn.jsdelivr.net/npm/simple-icons@13/icons/steam.svg)" aria-hidden="true"></span></a><button class="dashboard-social-icon" data-brand="discord" id="dashboardDiscordCopy" type="button" aria-label="Copy Discord username" title="Copy Discord username"><span class="brand-icon" style="--icon:url(https://cdn.jsdelivr.net/npm/simple-icons@13/icons/discord.svg)" aria-hidden="true"></span></button><button class="social-toggle" id="socialToggle" type="button" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8.3 10.8l7.4-3.6M8.3 13.2l7.4 3.6"/></svg>
       Socials
     </button><a class="tracker-link" href="{{TRACKER_URL}}" target="_blank" rel="noopener noreferrer">
@@ -361,7 +361,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <img class="peak-art peak-art-bw" data-src="/assets/peak-blackwhite.png" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
   <img class="peak-art peak-art-kaoruko" data-src="/assets/peak-kaoruko.png" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
   <img class="peak-art peak-art-naruto" data-src="/assets/sharingan.svg" alt="" aria-hidden="true" decoding="async" onerror="this.style.display='none'">
-  <div class="featured-label">Highest recorded competitive peak</div>
+  <div class="featured-label" title="Highest recorded competitive peak">Historical peak</div>
   <div class="featured-content">
     <div class="rank-emblem" id="peakEmblem"></div>
     <div>
@@ -448,7 +448,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 
 </section></div>
  <div class="card dashboard-panel dashboard-recent" data-dash-panel="recent"><div class="dashboard-panel-head"><h2>Recent match changes</h2><button type="button" class="dashboard-more" data-dashboard-view="history">More ↗</button></div><div id="dashboardRecentRows" class="dashboard-recent-rows">Loading recorded changes…</div></div>
- <div class="card dashboard-panel dashboard-seasons" data-dash-panel="seasons"><div class="dashboard-panel-head"><h2>Recorded season peaks</h2><button type="button" class="dashboard-more" data-dashboard-view="history">More ↗</button></div><div id="dashboardSeasonRows" class="dashboard-season-rows">Loading season history…</div></div>
+ <div class="card dashboard-panel dashboard-seasons" data-dash-panel="seasons"><div class="dashboard-panel-head"><h2>Season comparison</h2><button type="button" class="dashboard-more" data-dashboard-view="history">More ↗</button></div><div id="dashboardSeasonRows" class="dashboard-season-rows">Loading season history…</div></div>
  <div class="dashboard-panel dashboard-board" data-dash-panel="rankings"><section class="card history-card" id="liveLeaderboard">
  <div class="dashboard-panel-head"><h2>Leaderboard</h2><button type="button" class="dashboard-more" data-dashboard-view="rankings" aria-expanded="false">More ↗</button></div><div class="history-controls"><div class="history-switch" role="group" aria-label="Leaderboard playlist">
  <button type="button" data-board-mode="10" aria-pressed="false">1v1</button><button type="button" data-board-mode="11" aria-pressed="true">2v2</button><button type="button" data-board-mode="13" aria-pressed="false">3v3</button></div><button type="button" id="boardRefresh">Refresh</button></div>
