@@ -1389,6 +1389,13 @@ function initSocials() {
     if(e.shiftKey && document.activeElement===first) { e.preventDefault(); last.focus(); }
     else if(!e.shiftKey && document.activeElement===last) { e.preventDefault(); first.focus(); }
   });
+  document.getElementById("dashboardDiscordCopy")?.addEventListener("click",async(e)=>{
+    const button=e.currentTarget,ok=await copyText(DISCORD_USER);
+    button.title=ok?"Discord username copied":DISCORD_USER;
+    button.setAttribute("aria-label",button.title);
+    if(!ok)document.getElementById("socialToggle")?.click();
+    else {button.dataset.copied="true";setTimeout(()=>{delete button.dataset.copied;button.title="Copy Discord username";button.setAttribute("aria-label",button.title);},1800);}
+  });
   document.getElementById("discordCopy").addEventListener("click",async()=>{
     const ok=await copyText(DISCORD_USER);
     discordSub.textContent=ok?"Copied "+DISCORD_USER+" \u2713":DISCORD_USER+" (copy it manually)";
