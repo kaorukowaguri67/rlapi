@@ -2873,7 +2873,7 @@ else if(!document.documentElement.classList.contains("login-required"))window.rl
 function initLiveLeaderboard(){
  const root=document.getElementById("liveLeaderboard");if(!root)return;
  const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
- let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const rankingView=()=>document.getElementById("personalDashboard")?.dataset.view==="rankings";
+ let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const rankingView=()=>document.getElementById("personalDashboard")?.dataset.view==="rankings";let beforeRankingPlatform=null;const historicRanking=()=>{const s=document.getElementById("dashboardSeasonPicker")?.value||"",live=season?.textContent||"";return rankingView()&&/^Season \d+$/.test(s)&&/^Season \d+$/.test(live)&&s!==live;};
  const fmt=n=>Number(n).toLocaleString();
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
  const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
@@ -2939,11 +2939,12 @@ function initLiveLeaderboard(){
   rows.replaceChildren();mini?.replaceChildren();
   if(!g){position.textContent="No leaderboard available for this mode";if(mini)mini.textContent="No players available";return;}
   const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
-   const heading=root.querySelector(".dashboard-panel-head h2 span");if(heading)heading.textContent=rankingView()?(g.global?"Leaderboard – Global":"Leaderboard – All platforms"):"Leaderboard";
+   const heading=root.querySelector(".dashboard-panel-head h2 span");if(heading)heading.textContent=rankingView()?(g.global?"Leaderboard – Global":"Leaderboard – "+name):"Leaderboard";
   if(mine&&mine.position>0)position.textContent="Your listed position: #"+fmt(mine.position);
   else position.textContent="Your position: Not listed";
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
-  const limit=Number(d.display_limit)||1000;
+  if(historicRanking()){const empty=add("p",rows,"Historical leaderboard not recorded for this season");empty.className="dashboard-empty";return;}
+   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
   if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);const place=add("span",row,fmt(p.position));place.className="mini-board-rank";if(p.position<=3){const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 24");crown.setAttribute("aria-hidden","true");const path=document.createElementNS(crown.namespaceURI,"path");path.setAttribute("d","M3 7l5 4 4-8 4 8 5-4-3 13H6Z");path.setAttribute("fill","currentColor");crown.append(path);place.prepend(crown);}const cell=add("span",row);cell.className="mini-board-name";renderBoardIdentity(cell,p,true);add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
   const pageSize=rankingView()?10:25;const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
@@ -2993,10 +2994,11 @@ function initLiveLeaderboard(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
+   latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=historicRanking()?"No historical leaderboard available":(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- document.addEventListener("rl:dashboard-view",()=>{page=0;if(latest)render();});
+ document.addEventListener("rl:dashboard-view",()=>{if(rankingView()){if(beforeRankingPlatform===null)beforeRankingPlatform=selectedPlatform;selectedPlatform="all";}else if(beforeRankingPlatform!==null){selectedPlatform=beforeRankingPlatform;beforeRankingPlatform=null;}page=0;if(latest)render();});
+  document.getElementById("dashboardSeasonPicker")?.addEventListener("change",()=>{if(rankingView()&&latest)render();});
   root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
