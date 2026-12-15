@@ -100,7 +100,7 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
 
 // Owner-only distribution debug bridge; manual and scheduled requests share D1 claims.
 var distributionDebugClient=&http.Client{Timeout:65*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
-var distributionVersionHost=regexp.MustCompile("^[a-f0-9]{7,8}-rocketleagueapi\\.kaorukowaguri6767\\.workers\\.dev$")
+var distributionVersionHost=regexp.MustCompile("^(?:[a-f0-9]{7,8}|master)-rocketleagueapi\\.kaorukowaguri6767\\.workers\\.dev$")
 func distributionDebugBase(production,override string)(string,error){
  if override==""{return production,nil}
  u,e:=url.Parse(override)
