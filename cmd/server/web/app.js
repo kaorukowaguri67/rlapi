@@ -3739,7 +3739,12 @@ function initRecordedHistory(){
    totals.title="Percentages use classified single-match intervals; net excludes resets.";
    if(total>wins+losses)totals.append(hx("small","history-subnote",(total-wins-losses)+" unclassified"));
   }else{markers.append(hx("p","history-subnote",loaded?(rows.length?"Snapshots available · no classified match intervals":"No retained match snapshots"):"Loading history…"));}
-  const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,options=[["follow","Selected season"],...knownSeasons().map(s=>[s,s]),["all","All seasons"]];if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:"follow";}
+  const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,mainSeason=activeSeason()||"all",options=[...new Set([...knownSeasons(),...(mainSeason==="all"?[]:[mainSeason])])].map(s=>[s,s]).concat([["all","All seasons"]]);
+  const scopeChanged=tableSeason.dataset.mainSeason!==mainSeason;
+  if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);}
+  tableSeason.dataset.mainSeason=mainSeason;
+  if(scopeChanged){tableSeason.value=mainSeason;historyPage=0;}
+  else tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:mainSeason;
   const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode,tableSeason.value).filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)&&(result==="all"||m.outcome===result)).reverse(),body=$("historyMatchBody");body.replaceChildren();
   const maxPage=Math.max(0,Math.ceil(table.length/8)-1);historyPage=Math.min(maxPage,Math.max(0,historyPage));
   const pageRows=table.slice(historyPage*8,historyPage*8+8);
@@ -4217,7 +4222,7 @@ function initThemedDropdowns(){
   const wrap=document.createElement("span"),button=document.createElement("button"),text=document.createElement("span");
   wrap.className="rl-select-wrap";button.className="rl-select-trigger";button.type="button";button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
   button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';button.prepend(text);
-  el.before(wrap);wrap.append(el,button);el.dataset.rlProxy="true";el.tabIndex=-1;el.setAttribute("aria-hidden","true");
+  el.before(wrap);wrap.append(el,button);el.dataset.rlProxy="true";el.tabIndex=-1;el.setAttribute("aria-hidden","true");el.setAttribute("inert","");
   proxies.set(el,{wrap,button,text});triggerSources.set(button,el);syncProxy(el);
   // Native values can be assigned by existing application code without a change event.
   el.addEventListener("input",()=>syncProxy(el));el.addEventListener("change",()=>syncProxy(el));
@@ -4296,6 +4301,8 @@ function initThemedDropdowns(){
   if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const now=Date.now();buffer=now-typedAt>650?e.key.toLowerCase():buffer+e.key.toLowerCase();typedAt=now;const i=items.findIndex(o=>!o.disabled&&o.label.toLowerCase().startsWith(buffer));if(i>=0)setActive(i);}
  }
  menu.addEventListener("keydown",menuKey);
+ // The menu is portalled outside settings. Tapping it must not dismiss the parent settings panel.
+ menu.addEventListener("pointerdown",e=>e.stopPropagation());
  list.addEventListener("pointerover",e=>{if(e.pointerType==="touch")return;const row=e.target.closest("[data-option-index]");if(row)setActive(items.findIndex(o=>o.row===row),false);});
  list.addEventListener("click",e=>{const row=e.target.closest("[data-option-index]");if(row)choose(items.find(o=>o.row===row));});
  document.addEventListener("pointerdown",e=>{
@@ -4303,7 +4310,9 @@ function initThemedDropdowns(){
   if(source&&!el&&!menu.contains(e.target))close(false);
  },true);
  document.addEventListener("click",e=>{
-  const el=getSelect(e);if(!eligible(el))return;e.preventDefault();e.stopPropagation();open(el);
+  let el=getSelect(e);
+  if(!el&&e.target instanceof Element&&!e.target.closest("button,a,input,textarea")){const lab=e.target.closest("label");const candidate=lab?.control||lab?.querySelector("select");if(proxies.has(candidate))el=candidate;}
+  if(!eligible(el))return;e.preventDefault();e.stopPropagation();open(el);
  },true);
  document.addEventListener("keydown",e=>{
   const el=getSelect(e);if(!eligible(el))return;
