@@ -1929,7 +1929,7 @@ function playRecordedRankAnimations(){
   }
 }
 function updateRecordedRankEvents(rows,season){
-  rankEventRows=rows;rankEventSeason=season;
+  rankEventRows=rows;rankEventSeason=season;document.dispatchEvent(new Event("rl:ranking-history-source"));
   // If history sees the change first, fetch the real current rank once for this event.
   // Do not fabricate a rank or bypass stale-data protections.
   if(!document.hidden&&!rlPerf.simulationMode()){
@@ -2806,7 +2806,7 @@ function initAutoStats(){
  window.addEventListener("pageshow",()=>{sync();if(available()&&!running)schedule(0);});
  sync();
 }
-function dashboardVisible(panel,view){return view==="overview"&&panel!=="history-only"||view==="rankings"&&panel==="rankings"||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&["history","recent","seasons"].includes(panel);}
+function dashboardVisible(panel,view){return view==="overview"&&!["history-only","rankings-only"].includes(panel)||view==="rankings"&&["rankings","rankings-only"].includes(panel)||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&["history","recent","seasons"].includes(panel);}
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
@@ -2861,7 +2861,7 @@ function startDashboardExtras(){
   if(extrasStarted||document.documentElement.classList.contains("debug-entry"))return;
   extrasStarted=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
+    try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
     void loadProfile();
     void updateTwitchLive();
   }));
@@ -2873,7 +2873,7 @@ else if(!document.documentElement.classList.contains("login-required"))window.rl
 function initLiveLeaderboard(){
  const root=document.getElementById("liveLeaderboard");if(!root)return;
  const status=document.getElementById("boardStatus"),rows=document.getElementById("boardRows"),position=document.getElementById("boardPosition"),season=document.getElementById("currentSeasonLabel");
- let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const pageSize=25;
+ let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const rankingView=()=>document.getElementById("personalDashboard")?.dataset.view==="rankings";
  const fmt=n=>Number(n).toLocaleString();
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
  const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
@@ -2945,7 +2945,7 @@ function initLiveLeaderboard(){
   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
   if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);const place=add("span",row,fmt(p.position));place.className="mini-board-rank";if(p.position<=3){const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 24");crown.setAttribute("aria-hidden","true");const path=document.createElementNS(crown.namespaceURI,"path");path.setAttribute("d","M3 7l5 4 4-8 4 8 5-4-3 13H6Z");path.setAttribute("fill","currentColor");crown.append(path);place.prepend(crown);}const cell=add("span",row);cell.className="mini-board-name";renderBoardIdentity(cell,p,true);add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
-  const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
+  const pageSize=rankingView()?10:25;const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
   const meta=add("div",rows);meta.className="board-compact-meta";
@@ -2960,14 +2960,14 @@ function initLiveLeaderboard(){
   if(!isAll||g.conflict_count>0){const warning=add("p",rows,(!isAll?(g.filteredGlobal?"Steam players filtered from the returned all-platform list; positions are original listed ranks.":"Platform results limited by the game API."):"")+(g.conflict_count>0?(!isAll?" ":"")+"Conflicting ratings received.":""));warning.className="board-compact-warning";}
   const table=add("table",rows);table.style.cssText="width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums";
   table.setAttribute("aria-label",name+" leaderboard");
-  const head=add("tr",add("thead",table));for(const t of ["Listed #","Player","MMR"])add("th",head,t);
+  const head=add("tr",add("thead",table));for(const t of (rankingView()?["#","Player","MMR","Change (7D)"]:["Listed #","Player","MMR"]))add("th",head,t);
   const body=add("tbody",table);
   for(const p of players.slice(first,last)){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
    const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
    for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
    renderBoardIdentity(nameCell,p,false);
-   if(p.tracked)add("span",nameCell," · YOU");
+   if(p.tracked)add("span",nameCell," · YOU");if(rankingView()){if(p.position<=3)tr.dataset.podium=String(p.position);const delta=Number.isFinite(p.change_7d)?p.change_7d:null,cell=add("td",tr,delta===null?"—":(delta>0?"▲ +":delta<0?"▼ −":"")+Math.abs(delta));cell.className="ranking-delta";cell.dataset.sign=delta>0?"gain":delta<0?"loss":"neutral";}
   }
   if(pages>1){
    const nav=add("div",rows);nav.className="board-pagination";nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
@@ -2992,14 +2992,98 @@ function initLiveLeaderboard(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
+   latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";void load();}));
+ document.addEventListener("rl:dashboard-view",()=>{page=0;if(latest)render();});
+  root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
  void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
 }
+
+function initRankingDashboard(){
+ const $=id=>document.getElementById(id),root=$("personalDashboard");if(!$("rankingGlobal"))return;
+ const modes=[10,11,13],labels={10:"1v1",11:"2v2",13:"3v3"},boards=new Map(),distributions=new Map(),positionHistory=new Map();
+ let selected=Number($("overviewBoardMode")?.value)||11,request=0,loadedScope="",lastLoad=0;
+ const current=()=>seasonKey($("currentSeasonLabel")?.textContent),scope=()=>seasonKey($("dashboardSeasonPicker")?.value)||($("dashboardSeasonPicker")?.value==="all"?"":current());
+ function seasonKey(s){const m=String(s||"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):""}
+ const shown=()=>root.dataset.view==="rankings",fmt=n=>Number.isFinite(n)?n.toLocaleString():"—",text=(id,v)=>{$(id).textContent=v},delta=(n)=>n===null||!Number.isFinite(n)?"—":(n>0?"▲ +":n<0?"▼ −":"")+fmt(Math.abs(n));
+ function setDelta(el,n,label){el.textContent=delta(n)+(label||"");el.classList.add("ranking-delta");el.dataset.sign=n>0?"gain":n<0?"loss":"neutral";}
+ function badge(el,tier){el.replaceChildren();if(Number.isInteger(tier)&&tier>=0&&tier<=22)el.append(rankBadgeImage(tier));}
+ function records(id,s){return rankEventRows.filter(p=>p.playlist_id===id&&(!s||seasonKey(p.season)===s)&&Number.isFinite(p.mmr)&&Number.isFinite(p.t));}
+ function currentRank(id,s){if(s&&s===current()&&historyLiveRanks.has(id))return historyLiveRanks.get(id);const p=records(id,s).at(-1);return p?{tier:Number(p.tier),mmr:p.mmr}:null;}
+ function buildModes(){
+  const box=$("rankingCompetitiveModes");box.replaceChildren();
+  for(const id of modes){
+   const data=currentRank(id,scope()),b=createElement("button","ranking-mode-tile");b.type="button";b.dataset.rankingMode=id;b.setAttribute("aria-pressed",String(id===selected));
+   b.append(createElement("b","",labels[id]));if(data&&Number.isInteger(data.tier))b.append(rankBadgeImage(data.tier));else b.append(createElement("span","","—"));
+   const rank=data?rankName(data.tier).replace(/^Grand Champion /,"GC ").replace(/^Champion /,"C ").replace("Supersonic Legend","SSL").replace(/^Diamond /,"D ").replace(/^Platinum /,"P ").replace(/^Gold /,"G ").replace(/^Silver /,"S ").replace(/^Bronze /,"B "):"—";
+   b.append(createElement("strong","",rank),createElement("b","",fmt(data?.mmr)));
+   const week=createElement("small","ranking-delta"),obs=scope()===current()?overviewWeekStats.get(id):null;setDelta(week,obs?.matches?obs.net:null," (7D)");b.append(week);
+   b.addEventListener("click",()=>{if(selected===id)return;selected=id;$("overviewBoardMode").value=String(id);$("overviewBoardMode").dispatchEvent(new Event("change"));render();void refresh();});box.append(b);
+  }
+ }
+ function renderPeak(){
+  const s=scope(),candidates=[];
+  for(const id of modes){for(const p of records(id,s)){if(Number.isInteger(Number(p.tier))&&Number(p.tier)>0&&p.tier!=null)candidates.push({tier:Number(p.tier),mmr:p.mmr});}
+   const saved=verifiedPeaks.get(id);if(validHistoricalPeak(saved)&&(!s||seasonKey(saved.season)===s))candidates.push({tier:Number(saved.tier),mmr:Number(saved.peak_mmr)});
+  }
+  const peak=candidates.sort((a,b)=>b.tier-a.tier||b.mmr-a.mmr)[0];badge($("rankingPeakBadge"),peak?.tier);text("rankingPeakRank",peak?rankName(peak.tier):"Not recorded");text("rankingPeakMMR",fmt(peak?.mmr)+" MMR");
+ }
+ function renderDistribution(){
+  const source=distributions.get(selected),s=scope(),d=source?.data;
+  // Both playlist and season must be verified; never silently display another table.
+  const valid=d?.playlist_verified===true&&d.season_verified===true&&seasonKey(d.season)===s&&Number(d.playlist_id)===selected&&Array.isArray(d.ranks)&&d.ranks.length===22&&d.total_players>0;
+  const rows=valid?d.ranks:[],groups=[["Bronze",1,3],["Silver",4,6],["Gold",7,9],["Plat",10,12],["Diamond",13,15],["Champ",16,18],["GC I",19,19],["GC II",20,20],["GC III",21,21],["SSL",22,22]];
+  const grid=$("rankingDistributionBars");grid.replaceChildren();grid.dataset.full="true";
+  const sums=groups.map(([,a,b])=>valid?rows.filter(r=>r.tier>=a&&r.tier<=b).reduce((n,r)=>n+Number(r.percent),0):null),max=Math.max(1,...sums.filter(Number.isFinite)),rank=currentRank(selected,s);
+  for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":pct.toFixed(1)+"%"));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · awaiting verified data":label+" · "+pct.toFixed(2)+"% of tracked players";grid.append(col);}
+  text("rankingDistributionNote",valid?"Tracker Network · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Awaiting verified season and playlist data");
+  const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
+  text("rankingPercentileValue",percent===null?"—":percent.toFixed(1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
+  text("rankingPercentileCaption",top===null?"No verified distribution":"Top "+top.toFixed(top<1?2:1)+"% of tracked players");
+  $("rankingPercentile").title=top===null?"": "Rank-tier estimate, not exact individual worldwide percentile. Source: Tracker Network.";
+ }
+ function renderPosition(){
+  const s=scope(),d=boards.get(selected),group=d?.groups?.find(g=>g.global===true),own=group?.players?.find(p=>p.tracked),live=s&&s===current(),position=live&&Number.isInteger(d?.verified_global_position)&&d.verified_global_position>0?d.verified_global_position:null;
+  // Listed position is not an independently verified world rank. Do not substitute it.
+  const rank=currentRank(selected,s);badge($("rankingGlobalBadge"),rank?.tier);text("rankingGlobalTier",rank?rankName(rank.tier):"—");text("rankingPosition",position===null?"—":"#"+fmt(position));
+  text("rankingPositionNote",position!==null?(d.stale?"Cached worldwide position":"Verified worldwide position"):live&&own?.position?"Listed #"+fmt(own.position)+" · worldwide position unverified":"Worldwide position unavailable");
+  const observations=(positionHistory.get(selected)||[]).filter(p=>seasonKey(p.season)===s&&Number.isInteger(p.position)&&p.position>0&&Number.isFinite(p.observed_at)).sort((a,b)=>a.observed_at-b.observed_at);
+  const last=observations.at(-1),end=live?Date.now()/1000:last?.observed_at,base=Number.isFinite(end)?observations.filter(p=>p.observed_at<=end-7*86400&&p.observed_at>=end-8*86400).at(-1):null,now=position??(live&&last&&end-last.observed_at<86400?last.position:(!live?last?.position:null)),change=base&&now?base.position-now:null;
+  setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",now?"#"+fmt(now):"—");setDelta($("rankingCompareDelta"),change," positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,"%");
+  const svg=$("rankingProgressionGraph"),NS="http://www.w3.org/2000/svg";svg.replaceChildren();
+  const el=(tag,attrs,value)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(value!==undefined)n.textContent=value;svg.append(n);return n;};
+  const obs=observations.slice(-90);
+  if(obs.length<2){el("text",{x:260,y:69,"text-anchor":"middle",fill:"var(--muted)","font-size":12},obs.length?"Waiting for more verified positions":"No verified worldwide positions recorded");text("rankingProgressionNote","Position history · not MMR");return;}
+  const l=46,r=506,t=12,b=112,max=Math.max(...obs.map(p=>p.position)),min=Math.min(...obs.map(p=>p.position)),lo=Math.max(1,min-Math.max(1,(max-min)*.1)),hi=max+Math.max(1,(max-min)*.1),first=obs[0].observed_at,span=Math.max(1,obs.at(-1).observed_at-first),x=p=>l+(p.observed_at-first)/span*(r-l),y=p=>t+(p.position-lo)/(hi-lo)*(b-t);
+  for(let i=0;i<4;i++){const yy=t+i*(b-t)/3;el("line",{x1:l,y1:yy,x2:r,y2:yy,stroke:"var(--border)"});el("text",{x:l-5,y:yy+3,"text-anchor":"end",fill:"var(--muted)","font-size":10},"#"+fmt(Math.round(lo+i*(hi-lo)/3)));}
+  const path=obs.map((p,i)=>(i?"L":"M")+x(p)+" "+y(p)).join(" ");el("path",{d:path+" L"+x(obs.at(-1))+" "+b+" L"+x(obs[0])+" "+b+" Z",fill:"var(--control-accent)",opacity:.13});el("path",{d:path,stroke:"var(--control-accent)","stroke-width":2.5,fill:"none","stroke-linejoin":"round"});
+  for(const [i,p] of obs.entries()){const c=el("circle",{cx:x(p),cy:y(p),r:i===obs.length-1?4:2.5,fill:i===obs.length-1?"#e9c96c":"var(--text)"});const tip=document.createElementNS(NS,"title");tip.textContent="#"+fmt(p.position)+" · "+new Date(p.observed_at*1000).toLocaleString();c.append(tip);}
+  for(const p of [obs[0],obs.at(-1)])el("text",{x:x(p),y:135,"text-anchor":p===obs[0]?"start":"end",fill:"var(--muted)","font-size":10},new Date(p.observed_at*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}));
+  text("rankingProgressionNote","Verified worldwide positions · "+obs.length+" observations");
+ }
+ function render(){
+  if(!shown())return;
+  root.querySelectorAll(".ranking-mode").forEach(n=>n.textContent=labels[selected]);root.querySelectorAll(".ranking-season").forEach(n=>n.textContent=scope()||"All seasons");root.querySelectorAll(".ranking-short-season").forEach(n=>n.textContent=scope()?"("+scope().replace("Season ","S")+")":"");
+  buildModes();renderPeak();renderDistribution();renderPosition();
+ }
+ async function refresh(){
+  if(!shown())return;const id=selected,s=scope(),key=id+"|"+s,now=Date.now();if(key===loadedScope&&now-lastLoad<60000)return;loadedScope=key;lastLoad=now;const seq=++request;
+  const get=async url=>{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("Unavailable");return r.json();};
+  const [d,h]=await Promise.allSettled([get("/rank-distribution?playlist="+id),get("/ranking-history?playlist="+id)]);
+  if(seq!==request)return;
+  if(d.status==="fulfilled")distributions.set(id,d.value);if(h.status==="fulfilled"&&Array.isArray(h.value.history))positionHistory.set(id,h.value.history);
+  render();
+ }
+ document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);render();void refresh();});
+ document.addEventListener("rl:dashboard-view",()=>{if(shown()){selected=Number($("overviewBoardMode").value)||11;render();void refresh();}});
+ for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
+ $("dashboardSeasonPicker")?.addEventListener("change",()=>{render();void refresh();});
+ $("refresh")?.addEventListener("click",()=>{lastLoad=0;if(shown()){void refresh();$("boardRefresh")?.click();}});
+}
+
 function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
