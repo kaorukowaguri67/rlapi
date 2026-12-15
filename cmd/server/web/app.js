@@ -2943,10 +2943,9 @@ function initLiveLeaderboard(){
  let mode=11,request=0,latest=null,selectedPlatform="all",page=0,infoOpen=false;const rankingView=()=>document.getElementById("personalDashboard")?.dataset.view==="rankings";let beforeRankingPlatform=null;const historicRanking=()=>{const s=document.getElementById("dashboardSeasonPicker")?.value||"",live=season?.textContent||"";return rankingView()&&/^Season \d+$/.test(s)&&/^Season \d+$/.test(live)&&s!==live;};
  const fmt=n=>Number(n).toLocaleString();
  function podiumBadge(position){
-  const medal=document.createElement("span");medal.className="board-podium-badge";medal.dataset.place=String(position);medal.setAttribute("role","img");medal.setAttribute("aria-label","Rank "+position);medal.title=["","First place","Second place","Third place"][position];
-  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 28 30");svg.setAttribute("aria-hidden","true");
-  svg.innerHTML='<path class="board-medal-shell" d="M5 2h18l3 4v12c0 5-6 9-12 11C8 27 2 23 2 18V6Z"/><path class="board-medal-inset" d="M6 4h16l2 3v11c0 4-5 7-10 9C9 25 4 22 4 18V7Z"/><path class="board-medal-crown" d="m7 8 4 2 3-4 3 4 4-2-1.5 5h-11z"/><path class="board-medal-highlight" d="M8 15h12"/>';
-  const n=document.createElementNS(svg.namespaceURI,"text");n.setAttribute("x","14");n.setAttribute("y","24");n.setAttribute("text-anchor","middle");n.setAttribute("class","board-medal-number");n.textContent=String(position);svg.append(n);medal.append(svg);return medal;
+  const mark=document.createElement("span");mark.className="board-podium-badge";mark.dataset.place=String(position);mark.setAttribute("role","img");mark.setAttribute("aria-label","Rank "+position);mark.title=["","First place","Second place","Third place"][position];
+  const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 14");crown.setAttribute("aria-hidden","true");crown.innerHTML='<path class="board-podium-crown" d="M2 3.5 7.2 6.8 12 1.5 16.8 6.8 22 3.5 19.5 11H4.5Z"/><path class="board-podium-rule" d="M6 13h12"/>';
+  const n=document.createElement("b");n.className="board-podium-number";n.textContent=String(position);mark.append(crown,n);return mark;
  }
  function add(tag,parent,value){const el=document.createElement(tag);if(value!=null)el.textContent=value;parent.appendChild(el);return el;}
  const controls=root.querySelector(".history-controls"),picker=document.createElement("label"),select=add("select",picker);
