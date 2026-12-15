@@ -184,10 +184,11 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists){
       if(identity.season_verified&&dataset.season_verified&&identity.season!==dataset.season)throw Error("Conflicting source season");
       if(identity.season_verified){dataset.season=identity.season;dataset.season_verified=true;}
       const fetched_at=Math.floor(Date.now()/1000);
-      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified};
+      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim};
+      const outcome=!identity.playlist_verified?"Playlist mismatch or unknown":!dataset.season_verified?"Season number unverified":"ok";
       await env.DB.batch([
         env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
-        env.DB.prepare("UPDATE rank_distribution_attempt SET status='ok' WHERE playlist_id=? AND attempted_at=?").bind(id,claim.attempted_at)
+        env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,id,claim.attempted_at)
       ]);
       console.log("Distribution collected",id,dataset.total_players);
     }catch(e){
@@ -204,7 +205,7 @@ async function cachedTrackerDistribution(env,id){
   const attempt=await env.DB.prepare("SELECT attempted_at,status FROM rank_distribution_attempt WHERE playlist_id=?").bind(id).first();
   if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
   const data=JSON.parse(row.payload);
-  return {status:Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
+  return {status:!data.playlist_verified||!data.season_verified?"unverified":Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
 }
 
 async function distributionDebugRoute(request,env,url,json){
@@ -218,7 +219,7 @@ async function distributionDebugRoute(request,env,url,json){
     const playlists=[];
     for(const id of ids){
       const s=await cachedTrackerDistribution(env,id),data=s.data,now=Math.floor(Date.now()/1000),next=s.last_attempt===null?null:s.last_attempt+86400;
-      playlists.push({playlist_id:id,attempted:attempted.includes(id),status:s.status,last_attempt:s.last_attempt,last_attempt_status:s.last_attempt_status,next_eligible_at:next,eligible:next===null||now>=next,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
+      playlists.push({playlist_id:id,attempted:attempted.includes(id),status:s.status,last_attempt:s.last_attempt,last_attempt_status:s.last_attempt_status,next_eligible_at:next,eligible:next===null||now>=next,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
     return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
   }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
@@ -277,9 +278,18 @@ function verifyTrackerIdentity(html,id){
  const active=[...html.matchAll(/<(?:button|a|li|span)\b[^>]*(?:aria-selected\s*=\s*["']true["']|aria-current\s*=\s*["'](?:true|page)["'])[^>]*>([\s\S]*?)<\/(?:button|a|li|span)\s*>/gi)].map(m=>distributionText(m[1]));
  const headings=[...html.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/gi)].map(m=>distributionText(m[1]));
  const selected=[...options,...active,...headings];
- const matching=Object.keys(labels).map(Number).filter(k=>selected.some(v=>labels[k].test(v)));
+ // Tracker's visible picker can be rendered as plain text followed by the list
+ // of available playlists. Read only the first label immediately after Playlist
+ // in the distribution header, never the menu's other choices.
+ const plain=distributionText(html);
+ const picker=plain.match(/(?:skill rating distribution|rocket league ranks)[\s\S]{0,1200}?\bPlaylist\s+(Ranked Duel 1v1|Ranked Doubles 2v2|Ranked Standard 3v3|Hoops|Rumble|Dropshot|Snowday|Tournament Matches|Ranked 4v4 Quads|Heatseeker)\b/i);
+ const visible=picker?.[1]||null;
+ const matching=Object.keys(labels).map(Number).filter(k=>selected.some(v=>labels[k].test(v))||(visible&&labels[k].test(visible)));
+ const visibleID=visible?Object.keys(labels).map(Number).find(k=>labels[k].test(visible))??null:null;
+ const latestSeason=/\b(?:tracked players|players) by tier in the latest season\b/i.test(plain);
+
  const seasons=[...new Set(selected.map(v=>v.match(/^Season\s+([1-9]\d{0,2})$/i)?.[1]).filter(Boolean).map(Number))];
- return {playlist_verified:matching.length===1&&matching[0]===id,season:seasons.length===1?seasons[0]:null,season_verified:seasons.length===1};
+ return {playlist_verified:matching.length===1&&matching[0]===id&&(!visible||visibleID===id),reported_playlist:visible,reported_playlist_id:visibleID,latest_season_claim:latestSeason,season:seasons.length===1?seasons[0]:null,season_verified:seasons.length===1};
 }
 
 export default {
