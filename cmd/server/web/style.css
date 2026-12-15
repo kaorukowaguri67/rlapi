@@ -1231,3 +1231,12 @@ main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
  .dashboard-settings-panel{right:0}
 }
 @media(prefers-reduced-motion:reduce){.personal-dashboard *, .personal-header *{scroll-behavior:auto}}
+
+/* Compact leaderboard retains playlist selection; other controls appear on expansion. */
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #liveLeaderboard .history-controls{display:flex!important;flex-wrap:wrap;gap:6px}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #liveLeaderboard .history-controls>label,.personal-dashboard.dashboard-enhanced[data-view="overview"] #boardRefresh,.personal-dashboard.dashboard-enhanced[data-view="overview"] #boardPosition .board-jump{display:none!important}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #liveLeaderboard .history-switch button{font-size:11px;padding:5px 8px}
+.personal-dashboard[data-view="history"] :is(.dashboard-recent,.dashboard-seasons) .dashboard-more,.personal-dashboard[data-view="analytics"] :is(.dashboard-recent,.dashboard-seasons) .dashboard-more{display:none}
+.dashboard-settings-panel #autoStatsRefresh{white-space:normal}
+.dashboard-panel-head h2{overflow-wrap:anywhere}
+@media(min-width:1150px) and (max-width:1350px){.dashboard-history #historyTimeRows{grid-template-columns:1fr}.dashboard-history .time-bucket-track{margin:8px 0}}
