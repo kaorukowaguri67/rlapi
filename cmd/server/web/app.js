@@ -3185,6 +3185,28 @@ function initRecordedHistory(){
  }
  const historyIntervals=playlist=>(playlist==="all"?[10,11,13]:[Number(playlist)]).flatMap(id=>recordedIntervals(seasonRows(id))).sort((a,b)=>a.p.t-b.p.t);
  function historySign(el,n){el.dataset.mmrSign=n>0?"gain":n<0?"loss":"neutral";}
+ let replayWarningMatch=null;
+ const replayWarning=$("historyReplayWarning");
+ function openReplayWarning(m){
+  replayWarningMatch=m;
+  set("replayWarningMatch",playlistName(m.p.playlist_id)+" · "+fmtDate(m.p.t)+" · "+deltaText(m.delta)+" MMR");
+  if(!replayWarning.open)replayWarning.showModal();
+ }
+ $("replayWarningDetails")?.addEventListener("click",()=>{const m=replayWarningMatch;replayWarning.close();if(m){inspectHistoryMatch(m);$("historyMatchDetail").scrollIntoView({block:"nearest",behavior:"smooth"});}});
+ function timelineEvents(matches,resets,allSeasons){
+  if(!matches.length)return [];
+  const out=[],start=matches[0].prev.t,end=matches.at(-1).p.t;
+  const boundaries=allSeasons?resets.filter(r=>r.t>start&&r.t<=end).sort((a,b)=>a.t-b.t):[];
+  const seen=new Set();let ri=0;
+  for(const match of matches){
+   while(ri<boundaries.length&&boundaries[ri].t<=match.p.t){
+    const reset=boundaries[ri++],key=reset.name||String(reset.t);
+    if(!seen.has(key)){seen.add(key);out.push({reset});}
+   }
+   out.push({match});
+  }
+  return out;
+ }
  function inspectHistoryMatch(m){
   const detail=$("historyMatchDetail");detail.hidden=false;detail.replaceChildren(hx("strong","",playlistName(m.p.playlist_id)+" · "+(m.outcome==="Group"?m.count+" observed matches":m.outcome)),hx("p","",number(m.prev.mmr)+" → "+number(m.p.mmr)+" MMR ("+deltaText(m.delta)+")"),hx("p","",fmtDate(m.start)+" – "+fmtDate(m.p.t)+" · observation interval"),hx("small","history-subnote",(m.count>1?"Individual results unavailable. ":m.confirmed?"Result supported by recorded streak. ":"Result inferred from MMR change. ")+"Score and replay ID not recorded."));
  }
@@ -3202,7 +3224,9 @@ function initRecordedHistory(){
   if(last.length){
    const peak=last.reduce((a,b)=>a.p.mmr>=b.p.mmr?a:b),net=last.reduce((n,m)=>n+m.delta,0),total=last.reduce((n,m)=>n+m.count,0),wins=last.filter(m=>m.outcome==="Win").length,losses=last.filter(m=>m.outcome==="Loss").length;
    ratings.append(hx("span","","Start "+number(last[0].prev.mmr)),hx("strong","timeline-peak","Peak "+number(Math.max(last[0].prev.mmr,peak.p.mmr))),hx("span","","Latest "+number(last.at(-1).p.mmr)));
-   for(const m of last){const button=hx("button","history-marker");button.type="button";button.dataset.result=m.outcome;button.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+fmtDate(m.p.t);button.setAttribute("aria-label",button.title);button.addEventListener("click",()=>{inspectHistoryMatch(m);$("historyMatchTable").scrollIntoView({block:"nearest",behavior:"smooth"});});markers.append(button);}
+   for(const item of timelineEvents(last,resetMarkers(),selectedSeason==="all")){
+    if(item.reset){const reset=item.reset,divider=hx("span","history-season-cut"),label=hx("span","history-season-cut-label",reset.name.replace(/^Season /,"S")+" reset");divider.title=reset.name+" reset · "+fmtDate(reset.t)+(reset.official?" · Official season start":" · Observed season change");divider.setAttribute("aria-label",divider.title);divider.append(label);markers.append(divider);continue;}
+    const m=item.match;const button=hx("button","history-marker");button.type="button";button.dataset.result=m.outcome;button.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+fmtDate(m.p.t);button.setAttribute("aria-label",button.title);button.addEventListener("click",()=>{inspectHistoryMatch(m);$("historyMatchTable").scrollIntoView({block:"nearest",behavior:"smooth"});});markers.append(button);}
    for(const [label,kind] of [[total+" matches",""],[wins+" W","gain"],[losses+" L","loss"],[deltaText(net)+" MMR",net>=0?"gain":"loss"]]){const el=hx("span","",label);el.dataset.kind=kind;totals.append(el);}
    if(total>wins+losses)totals.append(hx("small","history-subnote",(total-wins-losses)+" unclassified"));
   }else{markers.append(hx("p","history-subnote",loaded?(rows.length?"Snapshots available · no classified match intervals":"No retained match snapshots"):"Loading history…"));}
@@ -3212,7 +3236,7 @@ function initRecordedHistory(){
    const tr=hx("tr"),resultCell=hx("td"),badge=hx("span","history-result",m.outcome==="Group"?m.count+" matches":m.outcome);badge.dataset.result=m.outcome;badge.title=m.count>1?"Grouped interval":m.confirmed?"Streak-supported result":"Inferred from MMR change";resultCell.append(badge);
    const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]));modeCell.append(modeWrap);
    const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));
-   const action=hx("td"),button=hx("button","history-row-action","›");button.type="button";button.setAttribute("aria-label","Show recorded match interval");button.addEventListener("click",()=>inspectHistoryMatch(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
+   const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>';button.title="Replay unavailable";button.setAttribute("aria-label","Replay unavailable — show reason");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
   }
   if(!table.length){const tr=hx("tr"),td=hx("td","history-subnote","No recorded matches for this filter");td.colSpan=6;tr.append(td);body.append(tr);}
   set("historyPageLabel",table.length?(historyPage*8+1)+"–"+Math.min(table.length,historyPage*8+8)+" of "+table.length+" intervals":"0 intervals");
@@ -3237,7 +3261,7 @@ function initRecordedHistory(){
  for(const id of ["historyTimelineCount","historyRankMode","historyTableMode","historyResultFilter","historyActivityRange"])$(id)?.addEventListener("change",()=>{historyPage=0;$("historyMatchDetail").hidden=true;renderHistoryDashboard();});
  $("historyPagePrev")?.addEventListener("click",()=>{historyPage--;renderHistoryDashboard();});
  $("historyPageNext")?.addEventListener("click",()=>{historyPage++;renderHistoryDashboard();});
- $("historyAdvancedToggle")?.addEventListener("click",()=>{const host=$("personalDashboard"),open=host.dataset.historyAdvanced!=="true";host.dataset.historyAdvanced=String(open);$("historyAdvancedToggle").setAttribute("aria-expanded",String(open));requestAnimationFrame(render);});
+
  document.addEventListener("rl:history-target",e=>{if(e.detail.target==="historyMatchTable"){$("historyTableMode").value=$("overviewRecentMode").value;historyPage=0;renderHistoryDashboard();}});
 
  function renderDashboardSummaries(all,stored){
@@ -3284,7 +3308,10 @@ function initRecordedHistory(){
    coverage.hidden=!loaded||!scope||scope===confirmedSeason;
    coverage.textContent=all.length?"Partial "+scope+" records · "+fmtDate(all[0].t)+" – "+fmtDate(all.at(-1).t):savedForScope?"Saved "+scope+" peak: "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR · Match snapshots unavailable":"No snapshots retained for this playlist in "+scope;
   }
-  set("historyCompactChange",deltaText(visible.length>1?visible.at(-1).mmr-visible[0].mmr:NaN));
+  const compactNet=visible.length>1?periodMatchStats(all,visible[0].t,visible.at(-1).t):null;
+  const compactChange=compactNet?.matches?compactNet.net:NaN;
+  set("historyCompactChange",deltaText(compactChange));historySign($("historyCompactChange"),compactChange);
+  $("historyCompactChange").title="Recorded match MMR change in the visible range; season resets and uncertain intervals excluded";
   set("historyCompactPeak",number(rangePeak?.mmr));
   set("historyCompactLow",number(visible.length?visible.reduce((n,p)=>Math.min(n,p.mmr),Infinity):NaN));
   const peakButton=$("historyPeakScale");peakButton.disabled=!hasReference;peakButton.title=hasReference?(peakScale?"Full scale includes historical peak of "+number(reference)+" MMR; click to fit visible MMR":"Fit visible MMR; click to include historical peak of "+number(reference)+" MMR"):"No historical peak available yet";
@@ -3343,7 +3370,7 @@ function initRecordedHistory(){
   for(let i=0;i<visible.length;i++){const p=visible[i];if(p.event==="season_change"||p.event==="counter_reset"||(i>0&&crossedReset(visible[i-1],p))){highWater=-Infinity;drop=0;priorPeak=null;trough=null;}highWater=Math.max(highWater,p.mmr);if(highWater-p.mmr>drop){drop=highWater-p.mmr;priorPeak=highWater;trough=p.mmr;}}
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
-  const dashboard=document.getElementById("personalDashboard"),compact=dashboard?.dataset.view==="overview"||dashboard?.dataset.view==="history"&&dashboard?.dataset.historyAdvanced!=="true";
+  const dashboard=document.getElementById("personalDashboard"),compact=dashboard?.dataset.view!=="analytics";
   const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?10:25,b=h-(compact?24:35);
   svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
@@ -3351,7 +3378,9 @@ function initRecordedHistory(){
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
-  const ticks=w>360?4:2,tickLabels=[];for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=axisTime(at);tickLabels.push({i,value});}for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===tickLabels[i-1].value||value===tickLabels.at(-1).value))continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");}
+  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/104))):w>360?4:2,tickLabels=[];
+  for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=compact?new Date(at).toLocaleString("en-US",end-start<DAY?{hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"}):axisTime(at);tickLabels.push({i,value});}
+  let previousLabel="";for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;if(compact&&i===ticks&&value===previousLabel)continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");previousLabel=value;}
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
    for(const [threshold,name] of [...rankGuides[mode]].reverse()){
@@ -3508,7 +3537,16 @@ function initRecordedHistory(){
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else{if(!custom&&playTimer===null&&!replayActive&&entranceFrame===null&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
  document.addEventListener("rl:scroll-unlocked",maybeEntrance);
- document.addEventListener("rl:dashboard-before-view",()=>{stopEntrance();stop();clearReplay();});
+ let analyticsGraphOptions={compare:false,dynamic:true,ranks:true,peakScale:false,smartFit:true};
+ document.addEventListener("rl:dashboard-before-view",e=>{
+  stopEntrance();stop();clearReplay();
+  const previous=$("personalDashboard")?.dataset.view;
+  if(previous==="analytics")analyticsGraphOptions={compare,dynamic,ranks,peakScale,smartFit};
+  if(e.detail.view==="analytics"){({compare,dynamic,ranks,peakScale}=analyticsGraphOptions);setSmart(analyticsGraphOptions.smartFit);}
+  else{compare=false;dynamic=false;ranks=false;peakScale=false;selecting=false;setSmart(true);$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;}
+  for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
+  $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
+ });
  document.addEventListener("rl:dashboard-view",e=>{if(e.detail.view!=="rankings")requestAnimationFrame(render);});
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
