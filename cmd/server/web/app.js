@@ -2711,7 +2711,7 @@ function initAutoStats(){
  window.addEventListener("pageshow",()=>{sync();if(available()&&!running)schedule(0);});
  sync();
 }
-function dashboardVisible(panel,view){return view==="overview"&&panel!=="history-only"||view==="rankings"&&panel==="rankings"||view==="history"&&["history-only","history","seasons"].includes(panel)||view==="analytics"&&["history","recent","seasons"].includes(panel);}
+function dashboardVisible(panel,view){return view==="overview"&&panel!=="history-only"||view==="rankings"&&panel==="rankings"||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&["history","recent","seasons"].includes(panel);}
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
@@ -2720,7 +2720,7 @@ function initPersonalDashboard(){
  function animate(el,keyframes,options){if(!motion)return Promise.resolve();return el.animate(keyframes,options).finished.catch(()=>{});}
  async function change(view,source){
   if(busy||!["overview","history","rankings","analytics"].includes(view))return;
-  if(view===current){if(source?.dataset.historyTarget)document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});if(view==="analytics")document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});return;}
+  if(view===current){if(source?.dataset.historyTarget)document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});if(view==="analytics"&&!source?.dataset.historyTarget)document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});return;}
   busy=true;const old=current,from=new Map(panels.filter(p=>!p.hidden).map(p=>[p,p.getBoundingClientRect()]));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
@@ -2742,8 +2742,8 @@ function initPersonalDashboard(){
    if(a&&b.width&&b.height&&view!=="overview")return animate(p,[{transformOrigin:"top left",transform:"translate("+(a.left-b.left)+"px,"+(a.top-b.top)+"px) scale("+a.width/b.width+","+a.height/b.height+")",opacity:.8},{transformOrigin:"top left",transform:"none",opacity:1}],{duration:330,easing:"cubic-bezier(.2,.75,.2,1)"});
    return animate(p,[{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"none"}],{duration:260,easing:"ease-out"});
   }));
-  if(view==="history"&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}
-  if(view==="analytics")document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});
+  if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}
+  if(view==="analytics"&&!source?.dataset.historyTarget)document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected)returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
   busy=false;
@@ -3183,7 +3183,9 @@ function initRecordedHistory(){
   }
   return out;
  }
- const historyIntervals=playlist=>(playlist==="all"?[10,11,13]:[Number(playlist)]).flatMap(id=>recordedIntervals(seasonRows(id))).sort((a,b)=>a.p.t-b.p.t);
+ const historyIcons={"crown":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 6 5 5 4-8 4 8 5-5-2 13H5L3 6Zm2 16h14\"/></svg>","zap":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m13 2-9 12h7l-1 8 10-13h-7l1-7Z\"/></svg>","game":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10c3 0 5 5 5 9 0 3-3 4-5 1l-2-2H9l-2 2c-2 3-5 2-5-1 0-4 2-9 5-9ZM7 10v4m-2-2h4m7-1h.01m3 2h.01\"/></svg>","clock":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6v6l4 2\"/></svg>","trophy":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3h8v5a4 4 0 0 1-8 0V3ZM8 5H4v2a5 5 0 0 0 5 5m7-7h4v2a5 5 0 0 1-5 5M12 12v6m-5 3h10\"/></svg>"};
+ function historyIcon(name){const el=hx("span","history-feature-icon");el.innerHTML=historyIcons[name]||"";return el;}
+ const historyIntervals=(playlist,scopeOverride="follow")=>(playlist==="all"?[10,11,13]:[Number(playlist)]).flatMap(id=>recordedIntervals(scopeOverride==="follow"?seasonRows(id):filtered(id).filter(p=>scopeOverride==="all"||seasonKey(p.season)===scopeOverride))).sort((a,b)=>a.p.t-b.p.t);
  function historySign(el,n){el.dataset.mmrSign=n>0?"gain":n<0?"loss":"neutral";}
  let replayWarningMatch=null;
  const replayWarning=$("historyReplayWarning");
@@ -3213,28 +3215,36 @@ function initRecordedHistory(){
  function renderHistoryDashboard(){
   const host=$("personalDashboard");if(host?.dataset.view!=="history")return;
   const playlist=Number($("historyRankMode").value)||11,scope=activeSeason(),rows=seasonRows(playlist),intervals=recordedIntervals(rows),latest=rows.at(-1),historical=!!scope&&scope!==confirmedSeason,live=scope&&scope===confirmedSeason?historyLiveRanks.get(playlist):null;
-  const rank=$("historyRankContent"),tier=live?.tier??latest?.tier,mmr=live?.mmr??latest?.mmr;rank.replaceChildren();
-  if(Number.isInteger(tier)&&tier>=0&&tier<=22)rank.append(rankBadgeImage(tier,"history-rank-emblem"));
-  const rankText=hx("div","history-rank-text");rankText.append(hx("strong","history-rank-mmr",number(mmr)),hx("span","",Number.isInteger(tier)?rankName(tier):"Rank unavailable"));rank.append(rankText);
-  set("historyRankScope",(scope||"All recorded seasons")+" · "+(live?(live.stale?"Cached live rank":"Live rank"):"Latest recorded rank"));
+  const rank=$("historyRankContent"),tier=live?.tier??latest?.tier,mmr=live?.mmr??latest?.mmr;const rankPicker=$("historyRankMode");rankPicker.remove();rank.replaceChildren();
+  const rankArt=hx("div","history-rank-art");
+  if(Number.isInteger(tier)&&tier>=0&&tier<=22){rankArt.append(rankBadgeImage(tier,"history-rank-emblem"));for(const item of document.querySelectorAll("#featured .overview-laurel")){const leaf=item.cloneNode(true);leaf.classList.add("history-rank-laurel");rankArt.append(leaf);}}
+  rank.append(rankArt);
+  const rankText=hx("div","history-rank-text"),rating=hx("strong","history-rank-mmr",number(mmr));rating.append(hx("small",""," MMR"));rankText.append(rating,hx("span","",Number.isInteger(tier)?rankName(tier):"Rank unavailable"),rankPicker);rank.append(rankText);
+  set("historyRankHeading",live?"Current Competitive Rank":"Recorded Competitive Rank");set("historyRankScope",scope||"All seasons");$("historyRankScope").title=live?(live.stale?"Cached live rank":"Live rank"):"Latest recorded rank";
   const streakRows=$("historyStreakRows");streakRows.replaceChildren();
   const signed=live?.streak??(latest?.win_streak==null?NaN:Number(latest.win_streak)),recorded=rows.map(p=>p.win_streak==null?NaN:Number(p.win_streak)).filter(Number.isFinite),best=recorded.length?Math.max(0,...recorded):NaN;
-  for(const [label,val,kind] of [["Win streak",Number.isFinite(signed)?Math.max(0,signed):NaN,"gain"],["Loss streak",Number.isFinite(signed)?Math.max(0,-signed):NaN,"loss"],["Best recorded",best,"gold"]]){const el=hx("div","history-streak-row");el.dataset.kind=kind;el.append(hx("span","",label),hx("strong","",number(val)));streakRows.append(el);}
+  for(const [label,val,kind] of [["Win Streak",Number.isFinite(signed)?Math.max(0,signed):NaN,"gain"],["Loss Streak",Number.isFinite(signed)?Math.max(0,-signed):NaN,"loss"],["Best Streak",best,"gold"]]){const el=hx("div","history-streak-row");el.dataset.kind=kind;el.append(historyIcon(kind==="gold"?"crown":"zap"),hx("span","history-streak-name",label),hx("strong","",number(val)+(kind==="gold"&&Number.isFinite(val)?"W":"")));if(kind==="gold")el.title="Best recorded winning streak";streakRows.append(el);}
   const last=intervals.slice(-Number($("historyTimelineCount").value)),markers=$("historyTimelineMarkers"),ratings=$("historyTimelineRatings"),totals=$("historyTimelineTotals");markers.replaceChildren();ratings.replaceChildren();totals.replaceChildren();
   if(last.length){
    const peak=last.reduce((a,b)=>a.p.mmr>=b.p.mmr?a:b),net=last.reduce((n,m)=>n+m.delta,0),total=last.reduce((n,m)=>n+m.count,0),wins=last.filter(m=>m.outcome==="Win").length,losses=last.filter(m=>m.outcome==="Loss").length;
-   ratings.append(hx("span","","Start "+number(last[0].prev.mmr)),hx("strong","timeline-peak","Peak "+number(Math.max(last[0].prev.mmr,peak.p.mmr))),hx("span","","Latest "+number(last.at(-1).p.mmr)));
+   const firstMatch=last[0],lastMatch=last.at(-1),initialPeak=firstMatch.prev.mmr>=peak.p.mmr;
+   for(const [label,p] of [["Start",firstMatch.prev],["Latest",lastMatch.p]]){const badge=hx("span","history-timeline-rating");if(Number.isInteger(p.tier)&&p.tier>=0&&p.tier<=22)badge.append(rankBadgeImage(p.tier,"history-timeline-rank"));badge.append(hx("span","",label+" "+number(p.mmr)));ratings.append(badge);}
+   const peakBadge=hx("strong","timeline-peak");peakBadge.append(historyIcon("crown"),hx("span","","Peak "+number(Math.max(firstMatch.prev.mmr,peak.p.mmr))));let peakMarker=null;
    for(const item of timelineEvents(last,resetMarkers(),selectedSeason==="all")){
     if(item.reset){const reset=item.reset,divider=hx("span","history-season-cut"),label=hx("span","history-season-cut-label",reset.name.replace(/^Season /,"S")+" reset");divider.title=reset.name+" reset · "+fmtDate(reset.t)+(reset.official?" · Official season start":" · Observed season change");divider.setAttribute("aria-label",divider.title);divider.append(label);markers.append(divider);continue;}
-    const m=item.match;const button=hx("button","history-marker");button.type="button";button.dataset.result=m.outcome;button.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+fmtDate(m.p.t);button.setAttribute("aria-label",button.title);button.addEventListener("click",()=>{inspectHistoryMatch(m);$("historyMatchTable").scrollIntoView({block:"nearest",behavior:"smooth"});});markers.append(button);}
-   for(const [label,kind] of [[total+" matches",""],[wins+" W","gain"],[losses+" L","loss"],[deltaText(net)+" MMR",net>=0?"gain":"loss"]]){const el=hx("span","",label);el.dataset.kind=kind;totals.append(el);}
+    const m=item.match;const button=hx("button","history-marker");button.type="button";button.dataset.result=m.outcome;button.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+fmtDate(m.p.t);button.setAttribute("aria-label",button.title);button.addEventListener("click",()=>{inspectHistoryMatch(m);$("historyMatchTable").scrollIntoView({block:"nearest",behavior:"smooth"});});markers.append(button);if((initialPeak&&m===firstMatch)||(!initialPeak&&m===peak))peakMarker=button;}
+   if(peakMarker){peakMarker.dataset.peak="true";peakMarker.append(peakBadge);peakBadge.dataset.edge=peakMarker===markers.firstElementChild?"start":peakMarker===markers.lastElementChild?"end":"middle";if(initialPeak)peakBadge.title="Peak at starting MMR, before this match";}
+   const classified=wins+losses;
+   for(const [label,kind] of [[total+" Matches","count"],[wins+" Wins"+(classified?" ("+Math.round(wins/classified*100)+"%)":""),"gain"],[losses+" Losses"+(classified?" ("+Math.round(losses/classified*100)+"%)":""),"loss"],[deltaText(net)+" MMR","net"]]){const el=hx("span","history-timeline-total",label);el.dataset.kind=kind;if(kind==="count")el.prepend(historyIcon("game"));if(kind==="net")historySign(el,net);totals.append(el);}
+   totals.title="Percentages use classified single-match intervals; net excludes resets.";
    if(total>wins+losses)totals.append(hx("small","history-subnote",(total-wins-losses)+" unclassified"));
   }else{markers.append(hx("p","history-subnote",loaded?(rows.length?"Snapshots available · no classified match intervals":"No retained match snapshots"):"Loading history…"));}
-  const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode).filter(m=>result==="all"||m.outcome===result).reverse(),body=$("historyMatchBody");body.replaceChildren();
+  const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,options=[["follow","Page season"],...knownSeasons().map(s=>[s,s]),["all","All seasons"]];if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:"follow";}
+  const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode,tableSeason.value).filter(m=>result==="all"||m.outcome===result).reverse(),body=$("historyMatchBody");body.replaceChildren();
   const maxPage=Math.max(0,Math.ceil(table.length/8)-1);historyPage=Math.min(maxPage,Math.max(0,historyPage));
   for(const m of table.slice(historyPage*8,historyPage*8+8)){
    const tr=hx("tr"),resultCell=hx("td"),badge=hx("span","history-result",m.outcome==="Group"?m.count+" matches":m.outcome);badge.dataset.result=m.outcome;badge.title=m.count>1?"Grouped interval":m.confirmed?"Streak-supported result":"Inferred from MMR change";resultCell.append(badge);
-   const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]));modeCell.append(modeWrap);
+   const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]+" Competitive"));modeCell.append(modeWrap);
    const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));
    const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>';button.title="Replay unavailable";button.setAttribute("aria-label","Replay unavailable — show reason");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
   }
@@ -3248,17 +3258,22 @@ function initRecordedHistory(){
   const key=d=>[d.getFullYear(),d.getMonth(),d.getDate()].join("-");
   for(const m of activity){const a=new Date(m.start),b=new Date(m.p.t);if(m.start<begin.getTime()||key(a)!==key(b)||a.getHours()!==b.getHours()){uncertain+=m.count;continue;}hours[b.getHours()]+=m.count;}
   for(const m of weekly){const a=new Date(m.start),b=new Date(m.p.t);if(m.start<heatStart.getTime()||key(a)!==key(b)||Math.floor(a.getHours()/4)!==Math.floor(b.getHours()/4)){heatUncertain+=m.count;continue;}heat[Math.floor(b.getHours()/4)*7+(b.getDay()+6)%7]+=m.count;}
-  const bars=$("historyActivityBars");bars.replaceChildren();const maxHour=Math.max(1,...hours);
-  for(let i=0;i<24;i++){const col=hx("div","history-hour-col"),bar=hx("div","history-hour-bar");bar.style.height=(hours[i]/maxHour*100)+"%";bar.title=((i%12)||12)+(i<12?" AM":" PM")+" · "+(hours[i]?hours[i]+" observed matches":"No assigned matches");col.append(bar);bars.append(col);}
-  const axis=hx("div","history-hour-axis");for(const t of ["12 AM","6 AM","12 PM","6 PM"])axis.append(hx("span","",t));bars.append(axis);
+  const bars=$("historyActivityBars");bars.replaceChildren();
+  const maxHour=Math.max(1,...hours),step=Math.max(1,Math.ceil(maxHour/4)),top=step*4;
+  const chart=node("svg",{viewBox:"0 0 272 130",role:"img","aria-label":"Recorded matches by hour"},bars),defs=node("defs",{},chart),grad=node("linearGradient",{id:"activityHistoryGradient",x1:"0%",y1:"0%",x2:"0%",y2:"100%"},defs);
+  node("stop",{offset:"0%","stop-color":"var(--control-accent)"},grad);node("stop",{offset:"100%","stop-color":"var(--control-accent)","stop-opacity":.22},grad);
+  const lx=23,rx=268,ty=7,by=109,bw=(rx-lx)/24;
+  for(let n=0;n<=4;n++){const yy=by-(by-ty)*n/4;node("line",{x1:lx,x2:rx,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":.45},chart);node("text",{x:lx-5,y:yy+3,"text-anchor":"end",fill:"var(--muted)","font-size":9},chart).textContent=String(n*step);}
+  for(let i=0;i<24;i++){const value=hours[i],height=(by-ty)*value/top;if(!value)continue;const bar=node("rect",{x:lx+i*bw+1,y:by-height,width:Math.max(2,bw-2),height,rx:2,fill:"url(#activityHistoryGradient)",stroke:"var(--control-accent)","stroke-width":.4},chart);node("title",{},bar).textContent=((i%12)||12)+(i<12?" AM":" PM")+" · "+value+" observed matches";}
+  for(const i of [0,6,12,18,24])node("text",{x:lx+(rx-lx)*i/24,y:124,fill:"var(--muted)","font-size":9,"text-anchor":i===0?"start":i===24?"end":"middle"},chart).textContent=i===24?"12 AM":((i%12)||12)+(i<12?" AM":" PM");
   const summary=$("historyActivitySummary");summary.replaceChildren();const n=activity.reduce((sum,m)=>sum+m.count,0),w=activity.filter(m=>m.outcome==="Win").length,l=activity.filter(m=>m.outcome==="Loss").length;
-  for(const [label,val] of [["Matches",String(n)],["Playtime","—"],["Win rate",w+l?Math.round(w/(w+l)*100)+"%":"—"]]){const item=hx("div","history-activity-stat");item.append(hx("strong","",val),hx("small","",label));summary.append(item);}
-  set("historyActivityNote",(uncertain?uncertain+" matches with uncertain hour · ":"")+"Win rate uses classified single-match intervals; playtime unavailable.");
+  for(const [label,val] of [["Matches",String(n)],["Playtime","—"],["Win rate",w+l?Math.round(w/(w+l)*100)+"%":"—"]]){const item=hx("div","history-activity-stat"),copy=hx("div","history-activity-copy");item.append(historyIcon(label==="Matches"?"game":label==="Playtime"?"clock":"trophy"));copy.append(hx("strong","",val),hx("small","",label));item.append(copy);if(label==="Win rate")item.dataset.winrate="true";summary.append(item);}
+  set("historyActivityNote",uncertain?uncertain+" matches with uncertain hour":"Recorded activity");$("historyActivityNote").title="Win rate uses classified single-match intervals; playtime unavailable."+(uncertain?" "+uncertain+" matches could not be assigned to an hour.":"");
   const heatmap=$("historyWeekHeatmap");heatmap.replaceChildren(hx("span","",""));for(const d of ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"])heatmap.append(hx("span","heat-day",d));const maxHeat=Math.max(1,...heat);
   for(let r=0;r<6;r++){const hour=r*4;heatmap.append(hx("span","heat-hour",((hour%12)||12)+(hour<12?" AM":" PM")));for(let col=0;col<7;col++){const v=heat[r*7+col],cell=hx("span","history-heat-cell");cell.style.setProperty("--heat",v?String(.22+.78*v/maxHeat):"0");cell.title=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][col]+" · "+hour+":00 · "+(v?v+" observed matches":"No assigned matches");cell.setAttribute("aria-label",cell.title);heatmap.append(cell);}}
   set("historyHeatNote","Last 7 days · "+(Intl.DateTimeFormat().resolvedOptions().timeZone||"local time")+(heatUncertain?" · "+heatUncertain+" uncertain":""));
  }
- for(const id of ["historyTimelineCount","historyRankMode","historyTableMode","historyResultFilter","historyActivityRange"])$(id)?.addEventListener("change",()=>{historyPage=0;$("historyMatchDetail").hidden=true;renderHistoryDashboard();});
+ for(const id of ["historyTimelineCount","historyRankMode","historyTableMode","historyTableSeason","historyResultFilter","historyActivityRange"])$(id)?.addEventListener("change",()=>{historyPage=0;$("historyMatchDetail").hidden=true;renderHistoryDashboard();});
  $("historyPagePrev")?.addEventListener("click",()=>{historyPage--;renderHistoryDashboard();});
  $("historyPageNext")?.addEventListener("click",()=>{historyPage++;renderHistoryDashboard();});
 
@@ -3300,7 +3315,7 @@ function initRecordedHistory(){
   return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
  }
  function render(){
-  viewNow=Date.now();stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
+  viewNow=Date.now();const historyView=$("personalDashboard")?.dataset.view==="history";set("historyGraphHeading",historyView?"Rank / MMR Change Over Time":"MMR Progression");$("historyRangePicker").value=custom?"custom":String(days);stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
   const all=seasonRows(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);rangePeakPoint=rangePeak;
   const storedPeak=verifiedPeaks.get(mode),historical=historicalPeakRecord(filtered(mode),storedPeak),reference=historical.mmr,hasReference=Number.isFinite(reference);historicalPeakPoint=historical.point;
   const coverage=$("historyCoverage"),scope=activeSeason(),savedForScope=scope&&validHistoricalPeak(storedPeak)&&seasonKey(storedPeak.season)===scope;
@@ -3371,15 +3386,15 @@ function initRecordedHistory(){
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
   const dashboard=document.getElementById("personalDashboard"),compact=dashboard?.dataset.view!=="analytics";
-  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?10:25,b=h-(compact?24:35);
+  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?(historyView?24:10):25,b=h-(compact?24:35);
   svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":savedForScope&&!all.length?"Saved peak only · "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR":all.length?"No snapshots in selected date range":"No recorded snapshots in this season / playlist","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
-  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/104))):w>360?4:2,tickLabels=[];
-  for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=compact?new Date(at).toLocaleString("en-US",end-start<DAY?{hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"}):axisTime(at);tickLabels.push({i,value});}
+  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/125))):w>360?4:2,tickLabels=[];
+  for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=compact?new Date(at).toLocaleString("en-US",end-start<DAY?(new Date(start).toDateString()===new Date(end).toDateString()?{hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}):{month:"short",day:"numeric"}):axisTime(at);tickLabels.push({i,value});}
   let previousLabel="";for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;if(compact&&i===ticks&&value===previousLabel)continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");previousLabel=value;}
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
@@ -3408,7 +3423,7 @@ function initRecordedHistory(){
   if(rangePeak&&rangePeak!==historicalPeakPoint){
    const px=x(rangePeak.t),py=y(rangePeak.mmr);
    const marker=node("g",{role:"img","aria-label":"Range peak · "+number(rangePeak.mmr)+" MMR · "+fmtDate(rangePeak.t)},replaySeries);
-   node("circle",{cx:px,cy:py,r:4.5,fill:"var(--history-line)",stroke:"var(--text)","stroke-width":1.4},marker);
+   node("circle",{cx:px,cy:py,r:4.5,fill:historyView?"#e8b94f":"var(--history-line)",stroke:historyView?"#fff2c9":"var(--text)","stroke-width":1.4},marker);
    const anchor=px>r-85?"end":"start",tx=anchor==="end"?px-11:px+11;
    const tag=node("text",{x:tx,y:py<t+19?py+16:py-10,"text-anchor":anchor,fill:"var(--muted)","font-size":10,"font-weight":650,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},marker);tag.textContent=compact?"":"Range peak";
   }
@@ -3417,6 +3432,11 @@ function initRecordedHistory(){
    const marker=node("g",{class:"history-gold-peak",role:"img","aria-label":description},replaySeries);node("title",{},marker).textContent=description;
    node("circle",{cx:px,cy:py,r:8,fill:"#e8b94f","fill-opacity":.16,stroke:"#e8b94f","stroke-opacity":.6,"stroke-width":1},marker);
    node("circle",{cx:px,cy:py,r:4.6,fill:"#e8b94f",stroke:"#fff2c9","stroke-width":1.2},marker);
+  }
+  if(historyView&&visible.length){
+   const callout=(p,caption,gold)=>{const px=x(p.t),py=y(p.mmr),ww=Math.max(45,caption.length*6.4+12),xx=Math.max(l,Math.min(r-ww,px-ww/2)),yy=py-t<17?py+8:py-23,g=node("g",{"pointer-events":"none"},replaySeries);node("rect",{x:xx,y:yy,width:ww,height:17,rx:5,fill:"var(--panel2)",stroke:gold?"#e8b94f":"var(--control-accent)","stroke-width":.8},g);node("text",{x:xx+ww/2,y:yy+12,"text-anchor":"middle","font-size":10,"font-weight":650,fill:gold?"#e8b94f":"var(--text)"},g).textContent=caption;};
+   if(rangePeak)callout(rangePeak,"Peak "+number(rangePeak.mmr),true);
+   if(latest&&latest!==rangePeak&&Math.abs(x(latest.t)-x(rangePeak?.t??latest.t))>72)callout(latest,number(latest.mmr),false);
   }
   const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" recorded points");$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+(smartFit&&!compare?" · Idle gaps compressed":"");
   replayDistances=playbackDistances(coords);updateSelection();maybeEntrance();
@@ -3430,6 +3450,7 @@ function initRecordedHistory(){
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
  $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
  for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
+ $("historyRangePicker").addEventListener("change",e=>{const val=e.target.value;if(val==="custom")$("historyCustomButton").click();else root.querySelector(`[data-history-range="${val==="90"?"all":val}"]`)?.click();});
  root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
