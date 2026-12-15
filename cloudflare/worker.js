@@ -151,6 +151,8 @@ async function ensureDistributionSchema(db){
   if(!distributionSchemaReady)distributionSchemaReady=(async()=>{
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_attempt (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_daily (playlist_id INTEGER NOT NULL, fetched_at INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(playlist_id,fetched_at))").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_debug_attempt (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_request_gate (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL)").run();
   })().catch(e=>{distributionSchemaReady=undefined;throw e;});
   return distributionSchemaReady;
 }
@@ -167,12 +169,20 @@ async function readDistributionPage(response){
     return html+decoder.decode();
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-async function collectTrackerDistribution(env,playlists=distributionPlaylists){
+const distributionDebugCooldown=120;
+async function collectTrackerDistribution(env,playlists=distributionPlaylists,manual=false){
   await ensureDistributionSchema(env.DB);
   const attempted=[];
   for(const id of playlists){
-    // Atomic claim is recorded before the network request, including failed attempts.
-    const claim=await env.DB.prepare("INSERT INTO rank_distribution_attempt(playlist_id,attempted_at,status) VALUES (?,unixepoch(),'running') ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='running' WHERE rank_distribution_attempt.attempted_at <= unixepoch()-86400 RETURNING attempted_at").bind(id).first();
+    // Automatic eligibility stays on its original daily clock. Manual runs never
+    // reset that clock. Both paths share a short durable gate against overlap.
+    if(!manual){
+      const daily=await env.DB.prepare("SELECT attempted_at FROM rank_distribution_attempt WHERE playlist_id=?").bind(id).first();
+      if(daily&&daily.attempted_at>Math.floor(Date.now()/1000)-86400)continue;
+    }
+    const gate=await env.DB.prepare("INSERT INTO rank_distribution_request_gate(playlist_id,attempted_at) VALUES (?,unixepoch()) ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE rank_distribution_request_gate.attempted_at <= unixepoch()-120 RETURNING attempted_at").bind(id).first();
+    if(!gate)continue;
+    const claim=manual?await env.DB.prepare("INSERT INTO rank_distribution_debug_attempt(playlist_id,attempted_at,status,payload) VALUES (?,?,'running',NULL) ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='running',payload=NULL RETURNING attempted_at").bind(id,gate.attempted_at).first():await env.DB.prepare("INSERT INTO rank_distribution_attempt(playlist_id,attempted_at,status) VALUES (?,unixepoch(),'running') ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='running' WHERE rank_distribution_attempt.attempted_at <= unixepoch()-86400 RETURNING attempted_at").bind(id).first();
     if(!claim)continue;
     attempted.push(id);
     try{
@@ -186,14 +196,21 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists){
       const fetched_at=Math.floor(Date.now()/1000);
       const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim};
       const outcome=!identity.playlist_verified?"Playlist mismatch or unknown":!dataset.season_verified?"Season number unverified":"ok";
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
-        env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,id,claim.attempted_at)
-      ]);
+      if(manual){
+        await env.DB.prepare("UPDATE rank_distribution_debug_attempt SET status=?,payload=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,JSON.stringify(payload),id,claim.attempted_at).run();
+        // Publish the first verified result, or a verified refresh after 24h.
+        // Debugging never overwrites a recent verified public dataset.
+        if(outcome==="ok")await env.DB.prepare("INSERT OR IGNORE INTO rank_distribution_daily(playlist_id,fetched_at,payload) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM rank_distribution_daily WHERE playlist_id=? AND fetched_at>unixepoch()-86400 AND json_extract(payload,'$.playlist_verified')=1 AND json_extract(payload,'$.season_verified')=1)").bind(id,fetched_at,JSON.stringify(payload),id).run();
+      }else{
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
+          env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,id,claim.attempted_at)
+        ]);
+      }
       console.log("Distribution collected",id,dataset.total_players);
     }catch(e){
       const status=String(e?.message||"Collection failed").slice(0,160);
-      await env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(status,id,claim.attempted_at).run();
+      await env.DB.prepare(manual?"UPDATE rank_distribution_debug_attempt SET status=? WHERE playlist_id=? AND attempted_at=?":"UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(status,id,claim.attempted_at).run();
       console.warn("Distribution collection failed",id,status);
     }
   }
@@ -215,11 +232,17 @@ async function distributionDebugRoute(request,env,url,json){
   if(ids.some(id=>!distributionPlaylists.includes(id)))return json({error:"Invalid playlist"},400);
   try{
     const enabled=env.TRACKER_DISTRIBUTION_ENABLED==="1";
-    const attempted=request.method==="POST"&&enabled?await collectTrackerDistribution(env,ids):[];
+    const attempted=request.method==="POST"&&enabled?await collectTrackerDistribution(env,ids,true):[];
     const playlists=[];
     for(const id of ids){
-      const s=await cachedTrackerDistribution(env,id),data=s.data,now=Math.floor(Date.now()/1000),next=s.last_attempt===null?null:s.last_attempt+86400;
-      playlists.push({playlist_id:id,attempted:attempted.includes(id),status:s.status,last_attempt:s.last_attempt,last_attempt_status:s.last_attempt_status,next_eligible_at:next,eligible:next===null||now>=next,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
+      const s=await cachedTrackerDistribution(env,id),now=Math.floor(Date.now()/1000);
+      const manual=await env.DB.prepare("SELECT attempted_at,status,payload FROM rank_distribution_debug_attempt WHERE playlist_id=?").bind(id).first();
+      const gate=await env.DB.prepare("SELECT attempted_at FROM rank_distribution_request_gate WHERE playlist_id=?").bind(id).first();
+      const useManual=!!manual&&manual.attempted_at>=(s.last_attempt??0);
+      const data=useManual&&manual.payload?JSON.parse(manual.payload):s.data;
+      const next=gate?gate.attempted_at+distributionDebugCooldown:null;
+      const status=useManual?(manual.payload?(data.playlist_verified&&data.season_verified?"ready":"unverified"):"unavailable"):s.status;
+      playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
     return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
   }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
