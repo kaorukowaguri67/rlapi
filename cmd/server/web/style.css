@@ -1774,8 +1774,8 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 #personalDashboard[data-view="overview"] .dashboard-chart .history-plot svg{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--history-line) 16%,transparent))}
 
 /* Profile banner and controls: measured from the approved reference, theme-neutral. */
-.personal-header .dashboard-topbar h1 .rl-original-mark{display:grid;place-items:center;position:relative;width:clamp(28px,2.5vw,44px);height:clamp(28px,2.5vw,44px);flex:0 0 auto;min-width:0;overflow:visible;box-sizing:border-box}
-.personal-header .dashboard-topbar h1 .rl-original-mark img{display:block;height:100%;width:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+.personal-header .dashboard-topbar h1 .rl-original-mark{--rl-logo-size:clamp(42px,3.3vw,54px);display:block;position:relative;inline-size:var(--rl-logo-size);block-size:var(--rl-logo-size);min-inline-size:var(--rl-logo-size);min-block-size:var(--rl-logo-size);flex:0 0 var(--rl-logo-size);aspect-ratio:1;overflow:visible;box-sizing:border-box;padding:0;margin:0;line-height:0}
+.personal-header .dashboard-topbar h1 .rl-original-mark img{display:block;position:absolute;inset:0;inline-size:var(--rl-logo-size);block-size:var(--rl-logo-size);max-inline-size:none;max-block-size:none;object-fit:contain;object-position:center;box-sizing:border-box;padding:0;margin:0;transform:none;clip-path:none;mask:none;overflow:visible}
 .personal-header .dashboard-topbar h1 .rl-original-mark[hidden]{display:none}
 .personal-header .dashboard-topbar h1 b{font-size:25px;letter-spacing:-.025em}
 .personal-header .dashboard-profilebar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;padding:6px clamp(12px,1.45vw,20px);gap:clamp(14px,2vw,28px);min-height:0}
@@ -2179,3 +2179,6 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 .personal-header .dashboard-topbar h1{flex-shrink:0;overflow:visible;min-width:max-content;line-height:1.1}
 .personal-header .dashboard-topbar{overflow:visible}
 .personal-header .dashboard-topbar h1 b{white-space:nowrap;flex-shrink:0}
+
+.personal-header .dashboard-topbar h1{gap:5px;align-self:center;justify-self:start;min-block-size:var(--rl-logo-size,42px)}
+@media(max-width:700px){.personal-header .dashboard-topbar h1 .rl-original-mark{--rl-logo-size:36px}.personal-header .dashboard-topbar h1{gap:4px;min-block-size:36px}}
