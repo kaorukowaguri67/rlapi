@@ -3170,6 +3170,13 @@ function initRecordedHistory(){
  let historyPage=0;
  const hx=(tag,cls,value)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(value!=null)el.textContent=String(value);return el;};
  const humanAgo=t=>{const m=Math.max(0,Math.floor((Date.now()-t)/60000));return m<1?"Just now":m<60?m+"m ago":m<1440?Math.floor(m/60)+"h ago":m<43200?Math.floor(m/1440)+"d ago":m<525600?Math.floor(m/43200)+"mo ago":Math.floor(m/525600)+"y ago";};
+ // Ordinary match dots disappear as the plot becomes crowded; peak/latest markers stay.
+ function showMatchDots(points,plotWidth){
+  if(!points.length||points.length>24||plotWidth/points.length<15)return false;
+  let crowded=0;
+  for(let i=1;i<points.length;i++)if(points[i].x-points[i-1].x<8)crowded++;
+  return crowded<=Math.max(1,Math.floor(points.length*.15));
+ }
  function recordedIntervals(rows){
   const out=[];
   for(let i=1;i<rows.length;i++){
@@ -3237,7 +3244,7 @@ function initRecordedHistory(){
   const playlist=Number($("historyRankMode").value)||11,scope=activeSeason(),rows=seasonRows(playlist),intervals=recordedIntervals(rows),latest=rows.at(-1),historical=!!scope&&scope!==confirmedSeason,live=scope&&scope===confirmedSeason?historyLiveRanks.get(playlist):null;
   const rank=$("historyRankContent"),tier=live?.tier??latest?.tier,mmr=live?.mmr??latest?.mmr;const rankPicker=$("historyRankMode");rankPicker.remove();rank.replaceChildren();
   const rankArt=hx("div","history-rank-art");
-  if(Number.isInteger(tier)&&tier>=0&&tier<=22){rankArt.append(rankBadgeImage(tier,"history-rank-emblem"));for(const item of document.querySelectorAll("#featured .overview-laurel")){const leaf=item.cloneNode(true);leaf.classList.add("history-rank-laurel");rankArt.append(leaf);}}
+  if(Number.isInteger(tier)&&tier>=0&&tier<=22){const emblem=rankBadgeImage(tier,"history-rank-emblem");emblem.loading="eager";rankArt.append(emblem);for(const item of document.querySelectorAll("#featured .overview-laurel")){const leaf=item.cloneNode(true);leaf.classList.add("history-rank-laurel");rankArt.append(leaf);}}
   rank.append(rankArt);
   const rankText=hx("div","history-rank-text"),rating=hx("strong","history-rank-mmr",number(mmr));rating.append(hx("small",""," MMR"));rankText.append(rating,hx("span","",Number.isInteger(tier)?rankName(tier):"Rank unavailable"),rankPicker);rank.append(rankText);
   set("historyRankHeading",live?"Current Competitive Rank":"Recorded Competitive Rank");set("historyRankScope",scope||"All seasons");$("historyRankScope").title=live?(live.stale?"Cached live rank":"Live rank"):"Latest recorded rank";
@@ -3262,7 +3269,9 @@ function initRecordedHistory(){
   const tableSeason=$("historyTableSeason"),oldSeason=tableSeason.value,options=[["follow","Page season"],...knownSeasons().map(s=>[s,s]),["all","All seasons"]];if(tableSeason.dataset.options!==JSON.stringify(options)){tableSeason.replaceChildren(...options.map(([v,l])=>{const el=hx("option","",l);el.value=v;return el;}));tableSeason.dataset.options=JSON.stringify(options);tableSeason.value=options.some(([v])=>v===oldSeason)?oldSeason:"follow";}
   const tableMode=$("historyTableMode").value,result=$("historyResultFilter").value,table=historyIntervals(tableMode,tableSeason.value).filter(m=>result==="all"||m.outcome===result).reverse(),body=$("historyMatchBody");body.replaceChildren();
   const maxPage=Math.max(0,Math.ceil(table.length/8)-1);historyPage=Math.min(maxPage,Math.max(0,historyPage));
-  for(const m of table.slice(historyPage*8,historyPage*8+8)){
+  const pageRows=table.slice(historyPage*8,historyPage*8+8);
+  $("historyMatchTable").dataset.fullPage=String(pageRows.length===8);
+  for(const m of pageRows){
    const tr=hx("tr"),resultCell=hx("td"),badge=hx("span","history-result",m.outcome==="Group"?m.count+" matches":m.outcome);badge.dataset.result=m.outcome;badge.title=m.count>1?"Grouped interval":m.confirmed?"Streak-supported result":"Inferred from MMR change";resultCell.append(badge);
    const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]+" Competitive"));modeCell.append(modeWrap);
    const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));
@@ -3406,16 +3415,38 @@ function initRecordedHistory(){
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
   const dashboard=document.getElementById("personalDashboard"),compact=dashboard?.dataset.view!=="analytics";
-  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?(historyView?24:10):25,b=h-(compact?24:35);
+  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?(historyView?24:10):25,b=h-(compact?(historyView?31:24):35);
   svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":savedForScope&&!all.length?"Saved peak only · "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR":all.length?"No snapshots in selected date range":"No recorded snapshots in this season / playlist","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
-  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/125))):w>360?4:2,tickLabels=[];
-  for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=compact?new Date(at).toLocaleString("en-US",end-start<DAY?(new Date(start).toDateString()===new Date(end).toDateString()?{hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}):{month:"short",day:"numeric"}):axisTime(at);tickLabels.push({i,value});}
-  let previousLabel="";for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;if(compact&&i===ticks&&value===previousLabel)continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");previousLabel=value;}
+  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/105))):w>360?4:2,tickLabels=[];
+  const intraday=end-start<DAY,splitDate=historyView&&intraday&&new Date(start).toDateString()!==new Date(end).toDateString();
+  for(let i=0;i<=ticks;i++){
+   const at=axis.time(va+(vb-va)*i/ticks),date=new Date(at);
+   const dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true});
+   const value=compact?(intraday?(splitDate?dateLabel+" "+timeLabel:timeLabel):dateLabel):axisTime(at);
+   tickLabels.push({i,value,dateLabel,timeLabel});
+  }
+  if(historyView){
+   // Reserve the endpoint labels first, then place only interior labels with sufficient space.
+   const occupied=[];
+   const place=({i,value,dateLabel,timeLabel})=>{
+    const px=l+(r-l)*i/ticks,anchor=i===0?"start":i===ticks?"end":"middle",lines=splitDate?[dateLabel,timeLabel]:[value];
+    const group=node("text",{x:px,y:h-(splitDate?15:9),fill:"var(--muted)","font-size":10,"text-anchor":anchor,"pointer-events":"none"});
+    lines.forEach((line,n)=>{node("tspan",{x:px,dy:n?11:0},group).textContent=line;});
+    let left=px,right=px;
+    try{const bb=group.getBBox();left=bb.x;right=bb.x+bb.width;}catch{const size=Math.max(...lines.map(s=>s.length))*5.6;left=anchor==="start"?px:anchor==="end"?px-size:px-size/2;right=left+size;}
+    if(occupied.some(p=>left<p.right+9&&right>p.left-9)){group.remove();return;}
+    occupied.push({left,right});
+   };
+   place(tickLabels[0]);if(tickLabels.at(-1).value!==tickLabels[0].value)place(tickLabels.at(-1));
+   for(let i=1;i<ticks;i++)if(tickLabels[i].value!==tickLabels[i-1].value&&tickLabels[i].value!==tickLabels.at(-1).value)place(tickLabels[i]);
+  }else{
+   let previousLabel="";for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;if(compact&&i===ticks&&value===previousLabel)continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");previousLabel=value;}
+  }
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
    for(const [threshold,name] of [...rankGuides[mode]].reverse()){
@@ -3436,7 +3467,10 @@ function initRecordedHistory(){
    if(a.m===mode)coords=ps;
    if(compact&&a.m===mode&&ps.length>1){const grad=node("linearGradient",{id:"overviewGraphFill",gradientUnits:"userSpaceOnUse",x1:0,y1:t,x2:0,y2:b},defs);node("stop",{offset:"0%","stop-color":c,"stop-opacity":.27},grad);node("stop",{offset:"100%","stop-color":c,"stop-opacity":.015},grad);let run=[];const fillRun=()=>{if(run.length>1)node("path",{d:"M "+run[0].x+" "+b+" L "+run.map(p=>p.x+" "+p.y).join(" L ")+" L "+run.at(-1).x+" "+b+" Z",fill:"url(#overviewGraphFill)","pointer-events":"none"},replaySeries);run=[];};for(let i=0;i<ps.length;i++){if(i&&crossedReset(a.p[i-1],a.p[i]))fillRun();run.push(ps[i]);}fillRun();}
    for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,reset=crossedReset(a.p[i-1],a.p[i]),stroke=reset?"#ff626b":dynamic&&a.m===mode&&!compare&&!compact?(d>0?"var(--mmr-gain,#45c994)":d<0?"var(--mmr-loss,#f27180)":c):c;const segment=node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":compact?1.8:2.4,"stroke-linecap":"round",...((reset||(!compact&&a.p[i].t-a.p[i-1].t>45*60000))?{"stroke-dasharray":"5 5","stroke-opacity":reset?1:.55}:{})},replaySeries);if(reset){const title=node("title",{},segment);title.textContent="Reset interval · observed "+number(a.p[i-1].mmr)+" → "+number(a.p[i].mmr)+" MMR · not a single-match result";}}
-   if(ps.length<=45||compact){const stride=compact?Math.max(1,Math.ceil(ps.length/18)):1;let previousX=-Infinity;for(let i=0;i<ps.length;i+=stride){const p=ps[i];if(compact&&p.x-previousX<13)continue;previousX=p.x;node("circle",{cx:p.x,cy:p.y,r:compact?1.8:ps.length<16?3.2:2,fill:c,stroke:compact?"var(--text)":"var(--panel2)","stroke-width":compact?.4:1},replaySeries);}}
+   if(compact){
+    const matchPoints=ps.filter((_,i)=>a.p[i].event==="single_match"&&Number(a.p[i].matches_delta)===1);
+    if(showMatchDots(matchPoints,r-l)){for(const p of matchPoints)node("circle",{class:"history-match-dot",cx:p.x,cy:p.y,r:2.6,fill:"#ffffff",stroke:c,"stroke-width":.65,"pointer-events":"none"},replaySeries);}
+   }else if(ps.length<=45){for(const p of ps)node("circle",{cx:p.x,cy:p.y,r:ps.length<16?3.2:2,fill:c,stroke:"var(--panel2)","stroke-width":1},replaySeries);}
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5},replaySeries);}
   }
   drawResetMarkers(start,end,l,r,t,b,x);
