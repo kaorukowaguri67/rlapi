@@ -2691,7 +2691,7 @@ function initPersonalDashboard(){
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
   for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
   for(const b of host.querySelectorAll(".dashboard-more")){
-   const target=b.dataset.dashboardView,expanded=view!=="overview"&&(target===view||target==="history"&&view==="analytics");
+   const target=b.dataset.dashboardView,primary=!!(b.closest(".dashboard-chart")||b.closest(".dashboard-board")),expanded=primary&&view!=="overview"&&(target===view||target==="history"&&view==="analytics");
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")||b.closest(".dashboard-board"))b.textContent=expanded?"Back ↙":target==="history"?"Expand ↗":"More ↗";
   }
@@ -3060,13 +3060,14 @@ function initRecordedHistory(){
  }
  function renderDashboardSummaries(all,stored){
   const recent=$("dashboardRecentRows"),seasons=$("dashboardSeasonRows");if(!recent||!seasons)return;
+  for(const [id,title] of [["dashboardRecentRows","Recent match changes"],["dashboardSeasonRows","Recorded season peaks"]]){const heading=$(id).parentElement.querySelector("h2");if(heading)heading.textContent=title+" · "+({10:"1v1",11:"2v2",13:"3v3"}[mode]);}
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
   for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");title.textContent=count===1?(delta>0?"Gain":delta<0?"Loss":"No change"):count+" matches";time.textContent=fmtDate(p.t);info.append(title,time);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown/i.test(season)||!Number.isFinite(mmr))return;const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of all)addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
-  const entries=[...bySeason.values()].sort((a,b)=>{const an=Number(a.season.match(/\\d+/)?.[0]),bn=Number(b.season.match(/\\d+/)?.[0]);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:(a.t||0)-(b.t||0);}).slice(-5),max=Math.max(1,...entries.map(p=>p.mmr));
+  const entries=[...bySeason.values()].sort((a,b)=>{const an=Number(a.season.match(/\d+/)?.[0]),bn=Number(b.season.match(/\d+/)?.[0]);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:(a.t||0)-(b.t||0);}).slice(-5),max=Math.max(1,...entries.map(p=>p.mmr));
   for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season;value.textContent=number(p.mmr)+" MMR";track.className="dashboard-season-track";bar.style.width=100*p.mmr/max+"%";track.append(bar);row.append(name,value,track);seasons.append(row);}
   if(!entries.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded season peaks":"Loading season history…";seasons.append(empty);}
  }
