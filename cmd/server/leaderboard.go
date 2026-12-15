@@ -22,6 +22,8 @@ type boardPlayer struct {
  MMR int `json:"mmr"`
  Tracked bool `json:"tracked"`
  SteamProfileURL string `json:"steam_profile_url,omitempty"`
+ Change7D *int `json:"change_7d,omitempty"`
+ historyKey string
 }
 const boardDisplayLimit = 1000
 
@@ -40,6 +42,8 @@ type boardResult struct {
  Groups []boardGroup `json:"groups"`
  Tracked *boardPlayer `json:"tracked,omitempty"`
  CombinedPosition int `json:"combined_position,omitempty"`
+ ListedGlobalPosition int `json:"listed_global_position,omitempty"`
+ Season string `json:"season,omitempty"`
  FetchedAt time.Time `json:"fetched_at"`
  Stale bool `json:"stale"`
 }
@@ -113,6 +117,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  if err!=nil{return boardResult{},err}
  if b==nil{return boardResult{},fmt.Errorf("missing leaderboard response")}
  out:=boardResult{Playlist:playlist,DisplayLimit:boardDisplayLimit,Groups:[]boardGroup{},FetchedAt:time.Now().UTC()}
+ out.Season=currentSeason(out.FetchedAt)
  // The documented Value field is not an ordinal rank. Never use it as one.
  // Sort the actual returned scores, retaining full precision before rounding.
  combined:=[]rlapi.LeaderboardPlayer{}
@@ -126,8 +131,8 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   position:=0
   for _,p:=range players {
    position++
-   row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
-   if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy}
+   row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID),historyKey:rankingHistoryKey(boardAccountKey(p.PlayerID))}
+   if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy;if g.Global&&conflicts==0{out.ListedGlobalPosition=row.Position}}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
   g.ValidCount=position
@@ -138,7 +143,7 @@ func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
   players,duplicates,conflicts:=rankBoardPlayers(combined)
   g:=boardGroup{Platform:"Combined returned players",Players:[]boardPlayer{},ReturnedCount:len(combined),ValidCount:len(players),DuplicateCount:duplicates,ConflictCount:conflicts}
   for i,p:=range players{
-   row:=boardPlayer{Position:i+1,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID)}
+   row:=boardPlayer{Position:i+1,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID),historyKey:rankingHistoryKey(boardAccountKey(p.PlayerID))}
    if row.Tracked{out.CombinedPosition=i+1;copy:=row;out.Tracked=&copy}
    if i<boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
@@ -166,7 +171,7 @@ func (a *App) leaderboardHandler(w http.ResponseWriter,r *http.Request) {
  if ok && time.Since(previous.FetchedAt)<2*time.Minute {writeJSON(w,http.StatusOK,previous);return}
  if time.Now().After(leaderboardCache.retry[playlist]) {
   fresh,e:=a.fetchLeaderboard(playlist)
-  if e==nil {rememberBoardAvatars(fresh);leaderboardCache.values[playlist]=fresh;writeJSON(w,http.StatusOK,fresh);return}
+  if e==nil {enrichRankingChanges(&fresh);rememberBoardAvatars(fresh);leaderboardCache.values[playlist]=fresh;writeJSON(w,http.StatusOK,fresh);return}
   leaderboardCache.retry[playlist]=time.Now().Add(30*time.Second)
  }
  if ok {previous.Stale=true;writeJSON(w,http.StatusOK,previous);return}

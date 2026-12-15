@@ -2939,6 +2939,7 @@ function initLiveLeaderboard(){
   rows.replaceChildren();mini?.replaceChildren();
   if(!g){position.textContent="No leaderboard available for this mode";if(mini)mini.textContent="No players available";return;}
   const name=platformName(g),isAll=groupKey(g)==="all",mine=g.players?.find(p=>p.tracked);
+   const heading=root.querySelector(".dashboard-panel-head h2 span");if(heading)heading.textContent=rankingView()?(g.global?"Leaderboard – Global":"Leaderboard – All platforms"):"Leaderboard";
   if(mine&&mine.position>0)position.textContent="Your listed position: #"+fmt(mine.position);
   else position.textContent="Your position: Not listed";
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
@@ -3046,23 +3047,23 @@ function initRankingDashboard(){
   $("rankingPercentile").title=top===null?"": "Rank-tier estimate, not exact individual worldwide percentile. Source: Tracker Network.";
  }
  function renderPosition(){
-  const s=scope(),d=boards.get(selected),group=d?.groups?.find(g=>g.global===true),own=group?.players?.find(p=>p.tracked),live=s&&s===current(),position=live&&Number.isInteger(d?.verified_global_position)&&d.verified_global_position>0?d.verified_global_position:null;
+  const s=scope(),d=boards.get(selected),live=s&&s===current(),position=live&&seasonKey(d?.season)===s&&Number.isInteger(d?.listed_global_position)&&d.listed_global_position>0?d.listed_global_position:null;
   // Listed position is not an independently verified world rank. Do not substitute it.
   const rank=currentRank(selected,s);badge($("rankingGlobalBadge"),rank?.tier);text("rankingGlobalTier",rank?rankName(rank.tier):"—");text("rankingPosition",position===null?"—":"#"+fmt(position));
-  text("rankingPositionNote",position!==null?(d.stale?"Cached worldwide position":"Verified worldwide position"):live&&own?.position?"Listed #"+fmt(own.position)+" · worldwide position unverified":"Worldwide position unavailable");
-  const observations=(positionHistory.get(selected)||[]).filter(p=>seasonKey(p.season)===s&&Number.isInteger(p.position)&&p.position>0&&Number.isFinite(p.observed_at)).sort((a,b)=>a.observed_at-b.observed_at);
+  text("rankingPositionNote",position!==null?(d.stale?"Cached global listed position":"Global listed position · outside list unverified"):"Worldwide position unavailable");
+  const observations=(positionHistory.get(selected)||[]).filter(p=>p.scope==="global_list"&&(!s||seasonKey(p.season)===s)&&Number.isInteger(p.position)&&p.position>0&&Number.isFinite(p.observed_at)).sort((a,b)=>a.observed_at-b.observed_at);
   const last=observations.at(-1),end=live?Date.now()/1000:last?.observed_at,base=Number.isFinite(end)?observations.filter(p=>p.observed_at<=end-7*86400&&p.observed_at>=end-8*86400).at(-1):null,now=position??(live&&last&&end-last.observed_at<86400?last.position:(!live?last?.position:null)),change=base&&now?base.position-now:null;
   setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",now?"#"+fmt(now):"—");setDelta($("rankingCompareDelta"),change," positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,"%");
   const svg=$("rankingProgressionGraph"),NS="http://www.w3.org/2000/svg";svg.replaceChildren();
   const el=(tag,attrs,value)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(value!==undefined)n.textContent=value;svg.append(n);return n;};
   const obs=observations.slice(-90);
-  if(obs.length<2){el("text",{x:260,y:69,"text-anchor":"middle",fill:"var(--muted)","font-size":12},obs.length?"Waiting for more verified positions":"No verified worldwide positions recorded");text("rankingProgressionNote","Position history · not MMR");return;}
+  if(obs.length<2){el("text",{x:260,y:69,"text-anchor":"middle",fill:"var(--muted)","font-size":12},obs.length?"Waiting for more recorded positions":"No global listed positions recorded");text("rankingProgressionNote","Position history · not MMR");return;}
   const l=46,r=506,t=12,b=112,max=Math.max(...obs.map(p=>p.position)),min=Math.min(...obs.map(p=>p.position)),lo=Math.max(1,min-Math.max(1,(max-min)*.1)),hi=max+Math.max(1,(max-min)*.1),first=obs[0].observed_at,span=Math.max(1,obs.at(-1).observed_at-first),x=p=>l+(p.observed_at-first)/span*(r-l),y=p=>t+(p.position-lo)/(hi-lo)*(b-t);
   for(let i=0;i<4;i++){const yy=t+i*(b-t)/3;el("line",{x1:l,y1:yy,x2:r,y2:yy,stroke:"var(--border)"});el("text",{x:l-5,y:yy+3,"text-anchor":"end",fill:"var(--muted)","font-size":10},"#"+fmt(Math.round(lo+i*(hi-lo)/3)));}
   const path=obs.map((p,i)=>(i?"L":"M")+x(p)+" "+y(p)).join(" ");el("path",{d:path+" L"+x(obs.at(-1))+" "+b+" L"+x(obs[0])+" "+b+" Z",fill:"var(--control-accent)",opacity:.13});el("path",{d:path,stroke:"var(--control-accent)","stroke-width":2.5,fill:"none","stroke-linejoin":"round"});
   for(const [i,p] of obs.entries()){const c=el("circle",{cx:x(p),cy:y(p),r:i===obs.length-1?4:2.5,fill:i===obs.length-1?"#e9c96c":"var(--text)"});const tip=document.createElementNS(NS,"title");tip.textContent="#"+fmt(p.position)+" · "+new Date(p.observed_at*1000).toLocaleString();c.append(tip);}
   for(const p of [obs[0],obs.at(-1)])el("text",{x:x(p),y:135,"text-anchor":p===obs[0]?"start":"end",fill:"var(--muted)","font-size":10},new Date(p.observed_at*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}));
-  text("rankingProgressionNote","Verified worldwide positions · "+obs.length+" observations");
+  text("rankingProgressionNote","Global listed positions · "+obs.length+" observations");
  }
  function render(){
   if(!shown())return;
@@ -3079,7 +3080,7 @@ function initRankingDashboard(){
  }
  document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);render();void refresh();});
  document.addEventListener("rl:dashboard-view",()=>{if(shown()){selected=Number($("overviewBoardMode").value)||11;render();void refresh();}});
- for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
+ for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:ranking-week-updated","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
  $("dashboardSeasonPicker")?.addEventListener("change",()=>{render();void refresh();});
  $("refresh")?.addEventListener("click",()=>{lastLoad=0;if(shown()){void refresh();$("boardRefresh")?.click();}});
 }
@@ -3564,6 +3565,7 @@ function initRecordedHistory(){
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
   renderDashboardSummaries(all,storedPeak);renderHistoryDashboard();
   for(const playlist of [10,11,13])overviewWeekStats.set(playlist,periodMatchStats(filtered(playlist),viewNow-7*DAY,viewNow));
+  document.dispatchEvent(new Event("rl:ranking-week-updated"));
   document.querySelectorAll("#mainModes .mode-card[data-playlist]").forEach(card=>paintOverviewWeek(card,card.dataset.playlist));
   const session=latestSession(all);set("historySession",session?deltaText(session.net):"—");set("historySessionNote",session?session.count+" observed matches · "+fmtDate(session.last):"No confirmed session");
   $("historySession").title="Latest observed match session; new session after 45 minutes without a recorded match. Not exact match timestamps.";

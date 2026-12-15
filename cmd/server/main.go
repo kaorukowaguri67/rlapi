@@ -1507,6 +1507,9 @@ func main() {
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
+ mux.HandleFunc("GET /rank-distribution",rankingReadHandler("/rank-distribution"))
+ mux.HandleFunc("GET /ranking-history",rankingReadHandler("/internal/ranking-snapshot"))
+ mux.HandleFunc("POST /internal/collect-rankings",app.collectRankingSnapshots)
  mux.HandleFunc("GET /leaderboard/steam-avatar",boardAvatarHandler)
  mux.HandleFunc("GET /season",func(w http.ResponseWriter,r *http.Request){
   season:=currentSeason(time.Now().UTC())

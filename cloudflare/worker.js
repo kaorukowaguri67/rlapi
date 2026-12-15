@@ -178,9 +178,11 @@ async function collectTrackerDistribution(env){
       const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
       if(!response.ok)throw new Error("Upstream HTTP "+response.status);
       if(!/text\/html/i.test(response.headers.get("content-type")||""))throw new Error("Expected HTML");
-      const dataset=parseTrackerDistribution(await readDistributionPage(response));
+      const html=await readDistributionPage(response),dataset=parseTrackerDistribution(html),identity=verifyTrackerIdentity(html,id);
+      if(identity.season_verified&&dataset.season_verified&&identity.season!==dataset.season)throw Error("Conflicting source season");
+      if(identity.season_verified){dataset.season=identity.season;dataset.season_verified=true;}
       const fetched_at=Math.floor(Date.now()/1000);
-      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:false};
+      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified};
       await env.DB.batch([
         env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
         env.DB.prepare("UPDATE rank_distribution_attempt SET status='ok' WHERE playlist_id=? AND attempted_at=?").bind(id,claim.attempted_at)
@@ -200,6 +202,65 @@ async function cachedTrackerDistribution(env,id){
   if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
   const data=JSON.parse(row.payload);
   return {status:Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
+}
+
+
+let rankingSchemaReady;
+async function ensureRankingSchema(db){
+ if(!rankingSchemaReady)rankingSchemaReady=(async()=>{
+  await db.prepare("CREATE TABLE IF NOT EXISTS ranking_daily_snapshot(playlist_id INTEGER NOT NULL,day INTEGER NOT NULL,season TEXT NOT NULL,observed_at INTEGER NOT NULL,scope TEXT NOT NULL,position INTEGER,payload TEXT NOT NULL,PRIMARY KEY(playlist_id,day,season))").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS ranking_daily_job(id INTEGER PRIMARY KEY,attempted_at INTEGER NOT NULL)").run();
+ })().catch(e=>{rankingSchemaReady=undefined;throw e;});
+ return rankingSchemaReady;
+}
+function validateRankingSnapshot(d,now=Math.floor(Date.now()/1000)){
+ if(!d||![10,11,13].includes(d.playlist)||!/^Season [1-9]\d{0,2}$/.test(d.season||"")||!Number.isSafeInteger(d.observed_at)||Math.abs(now-d.observed_at)>600||!["global_list","combined_returned"].includes(d.scope))throw Error("Invalid ranking snapshot");
+ if(!d.ratings||typeof d.ratings!=="object"||Array.isArray(d.ratings))throw Error("Invalid ratings");
+ const ratings=Object.entries(d.ratings);
+ if(!ratings.length||ratings.length>101||ratings.some(([id,mmr])=>!/^[a-f0-9]{64}$/.test(id)||!Number.isSafeInteger(mmr)||mmr<0||mmr>10000))throw Error("Invalid ratings");
+ const position=d.position??null;if(position!==null&&(d.scope!=="global_list"||!Number.isSafeInteger(position)||position<1||position>100000000))throw Error("Invalid position");
+ return {playlist:d.playlist,day:Math.floor(d.observed_at/86400),season:d.season,observed_at:d.observed_at,scope:d.scope,position,ratings:Object.fromEntries(ratings)};
+}
+async function rankingSnapshotRoute(request,env,url,json){
+ if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+ try{
+  await ensureRankingSchema(env.DB);
+  if(request.method==="POST"){
+   let snapshot;try{snapshot=validateRankingSnapshot(await request.json());}catch(e){return json({error:"Invalid snapshot"},400);}
+   const {playlist,day,season,observed_at,scope,position,ratings}=snapshot;
+   await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
+   return json({status:"recorded"});
+  }
+  if(request.method!=="GET")return json({error:"Method not allowed"},405);
+  const playlist=Number(url.searchParams.get("playlist"));if(![10,11,13].includes(playlist))return json({error:"Invalid playlist"},400);
+  if(url.searchParams.get("baseline")==="1"){
+   const season=url.searchParams.get("season");if(!/^Season [1-9]\d{0,2}$/.test(season||""))return json({error:"Invalid season"},400);
+   const now=Math.floor(Date.now()/1000);
+   const r=await env.DB.prepare("SELECT playlist_id,season,observed_at,scope,position,payload FROM ranking_daily_snapshot WHERE playlist_id=? AND season=? AND observed_at BETWEEN ? AND ? ORDER BY observed_at DESC LIMIT 1").bind(playlist,season,now-8*86400,now-7*86400).first();
+   return json({baseline:r?{playlist:r.playlist_id,season:r.season,observed_at:r.observed_at,scope:r.scope,position:r.position,ratings:JSON.parse(r.payload)}:null});
+  }
+  const r=await env.DB.prepare("SELECT season,observed_at,position,scope FROM ranking_daily_snapshot WHERE playlist_id=? AND scope='global_list' AND position IS NOT NULL ORDER BY observed_at DESC LIMIT 3660").bind(playlist).all();
+  return json({history:r.results.reverse(),position_scope:"global_list",note:"Listed cross-platform positions only; ranks beyond the returned list are not verified"});
+ }catch(e){console.error("Ranking snapshot storage unavailable",String(e));return json({error:"Ranking storage unavailable"},503);}
+}
+async function collectDailyRankings(env){
+ if(!env.AUTH_BRIDGE_SECRET)return;
+ await ensureRankingSchema(env.DB);
+ const claim=await env.DB.prepare("INSERT INTO ranking_daily_job(id,attempted_at) VALUES(1,unixepoch()) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE ranking_daily_job.attempted_at<=unixepoch()-86400 RETURNING attempted_at").first();
+ if(!claim)return;
+ const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
+ if(!response.ok)throw Error("Ranking collector HTTP "+response.status);
+ console.log("Daily ranking collection:",await response.text());
+}
+function verifyTrackerIdentity(html,id){
+ const labels={10:/^(?:Ranked )?(?:Duel|Solo Duel)(?: 1v1)?$/i,11:/^(?:Ranked )?Doubles(?: 2v2)?$/i,13:/^(?:Ranked )?(?:Standard|Standard 3v3|3v3)$/i};
+ const options=[...html.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option\s*>/gi)].filter(m=>/(?:^|\s)selected(?:\s|=|$)/i.test(m[1])).map(m=>distributionText(m[2]));
+ const active=[...html.matchAll(/<(?:button|a|li|span)\b[^>]*(?:aria-selected\s*=\s*["']true["']|aria-current\s*=\s*["'](?:true|page)["'])[^>]*>([\s\S]*?)<\/(?:button|a|li|span)\s*>/gi)].map(m=>distributionText(m[1]));
+ const headings=[...html.matchAll(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]\s*>/gi)].map(m=>distributionText(m[1]));
+ const selected=[...options,...active,...headings];
+ const matching=Object.keys(labels).map(Number).filter(k=>selected.some(v=>labels[k].test(v)));
+ const seasons=[...new Set(selected.map(v=>v.match(/^Season\s+([1-9]\d{0,2})$/i)?.[1]).filter(Boolean).map(Number))];
+ return {playlist_verified:matching.length===1&&matching[0]===id,season:seasons.length===1?seasons[0]:null,season_verified:seasons.length===1};
 }
 
 export default {
@@ -304,6 +365,7 @@ export default {
         return json({success:true,schema_version:2,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
       }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
     }
+    if (url.pathname === "/internal/ranking-snapshot") return rankingSnapshotRoute(request,env,url,json);
     if (url.pathname === "/rank-distribution") {
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
       const id=Number(url.searchParams.get("playlist")||11);
@@ -338,6 +400,7 @@ export default {
     // Check eligibility on the existing hourly tick; the durable D1 claim
     // allows at most one upstream attempt per playlist in any 24-hour period.
     const tick=new Date(event.scheduledTime);
+    if(tick.getUTCMinutes()===0){ctx.waitUntil(collectDailyRankings(env).catch(e=>console.error("Daily ranking job failed",String(e))));}
     if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCMinutes()===0){
       ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed",String(e))));
     }

@@ -1,0 +1,98 @@
+package main
+
+import (
+ "context"
+ "crypto/hmac"
+ "crypto/sha256"
+ "crypto/subtle"
+ "encoding/hex"
+ "encoding/json"
+ "fmt"
+ "io"
+ "net/http"
+ "net/url"
+ "os"
+ "regexp"
+ "strconv"
+ "strings"
+ "time"
+)
+
+func rankingHistoryKey(id string) string {
+ secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+ if id==""||secret==""{return ""}
+ mac:=hmac.New(sha256.New,[]byte(secret));_,_=mac.Write([]byte("ranking-history-v1:"+id))
+ return hex.EncodeToString(mac.Sum(nil))
+}
+var rankingSeasonPattern=regexp.MustCompile("^Season [1-9][0-9]{0,2}$")
+var rankingBridgeClient=&http.Client{Timeout:5*time.Second}
+func rankingBridge(ctx context.Context,method,path string,payload interface{})([]byte,error){
+ base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
+ secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+ if base==""||secret==""{return nil,fmt.Errorf("ranking bridge not configured")}
+ var body io.Reader
+ if payload!=nil{encoded,e:=json.Marshal(payload);if e!=nil{return nil,e};body=strings.NewReader(string(encoded))}
+ req,e:=http.NewRequestWithContext(ctx,method,base+path,body);if e!=nil{return nil,e}
+ req.Header.Set("Authorization","Bearer "+secret);req.Header.Set("Content-Type","application/json")
+ res,e:=rankingBridgeClient.Do(req);if e!=nil{return nil,e};defer res.Body.Close()
+ if res.StatusCode!=http.StatusOK{return nil,fmt.Errorf("ranking bridge HTTP %d",res.StatusCode)}
+ return io.ReadAll(io.LimitReader(res.Body,2<<20))
+}
+type rankingSnapshot struct {
+ Playlist int `json:"playlist"`
+ Season string `json:"season"`
+ ObservedAt int64 `json:"observed_at"`
+ Scope string `json:"scope"`
+ Position int `json:"position,omitempty"`
+ Ratings map[string]int `json:"ratings"`
+}
+func rankingSnapshotFor(d boardResult) (rankingSnapshot,bool) {
+ out:=rankingSnapshot{Playlist:d.Playlist,Season:d.Season,ObservedAt:d.FetchedAt.Unix(),Ratings:map[string]int{}}
+ if d.Stale||!rankingSeasonPattern.MatchString(d.Season){return out,false}
+ var chosen *boardGroup
+ for i:=range d.Groups{g:=&d.Groups[i];if g.Global{chosen=g;out.Scope="global_list";break};if g.Platform=="Combined returned players"{chosen=g;out.Scope="combined_returned"}}
+ if chosen==nil||chosen.ConflictCount>0||len(chosen.Players)==0{return out,false}
+ for _,p:=range chosen.Players{if p.historyKey!=""&&(p.Position<=100||p.Tracked){out.Ratings[p.historyKey]=p.MMR}}
+ if out.Scope=="global_list"&&d.ListedGlobalPosition>0{out.Position=d.ListedGlobalPosition}
+ return out,len(out.Ratings)>0
+}
+func enrichRankingChanges(d *boardResult){
+ if !rankingSeasonPattern.MatchString(d.Season){return}
+ ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second);defer cancel()
+ raw,e:=rankingBridge(ctx,http.MethodGet,"/internal/ranking-snapshot?playlist="+strconv.Itoa(d.Playlist)+"&season="+url.QueryEscape(d.Season)+"&baseline=1",nil)
+ if e!=nil{return}
+ var result struct{ Baseline *rankingSnapshot `json:"baseline"` }
+ if json.Unmarshal(raw,&result)!=nil||result.Baseline==nil||result.Baseline.Season!=d.Season||result.Baseline.Playlist!=d.Playlist{return}
+ base:=result.Baseline
+ if base.ObservedAt>d.FetchedAt.Unix()-7*86400||base.ObservedAt<d.FetchedAt.Unix()-8*86400{return}
+ for i:=range d.Groups{
+  g:=&d.Groups[i];scope:="";if g.Global{scope="global_list"}else if g.Platform=="Combined returned players"{scope="combined_returned"}
+  if scope!=base.Scope||g.ConflictCount>0{continue}
+  for j:=range g.Players{p:=&g.Players[j];if before,ok:=base.Ratings[p.historyKey];ok&&p.historyKey!=""{delta:=p.MMR-before;p.Change7D=&delta}}
+ }
+}
+func rankingPlaylist(r *http.Request)(int,bool){
+ n,e:=strconv.Atoi(r.URL.Query().Get("playlist"));return n,e==nil&&(n==10||n==11||n==13)
+}
+func rankingReadHandler(path string) http.HandlerFunc {
+ return func(w http.ResponseWriter,r *http.Request){
+  playlist,ok:=rankingPlaylist(r);if !ok{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Choose playlist 10, 11 or 13"});return}
+  raw,e:=rankingBridge(r.Context(),http.MethodGet,path+"?playlist="+strconv.Itoa(playlist),nil)
+  if e!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Ranking data unavailable"});return}
+  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(raw)
+ }
+}
+func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
+ secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+ if secret==""||subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+secret))!=1{writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Unauthorized"});return}
+ result:=map[string]string{}
+ for _,playlist:=range []int{10,11,13}{
+  if r.Context().Err()!=nil{break}
+  d,e:=a.fetchLeaderboard(playlist);key:=strconv.Itoa(playlist)
+  if e!=nil{result[key]="unavailable";continue}
+  snapshot,ok:=rankingSnapshotFor(d);if !ok{result[key]="no verified snapshot";continue}
+  _,e=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
+  if e!=nil{result[key]="storage unavailable";continue};result[key]="recorded"
+ }
+ writeJSON(w,http.StatusOK,result)
+}
