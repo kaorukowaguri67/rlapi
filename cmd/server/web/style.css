@@ -1287,3 +1287,13 @@ main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
  .dashboard-socials{border:0;padding:0}
  .personal-dashboard[data-view="overview"] #featured .featured-rank{font-size:23px}
 }
+
+
+/* Vertical season comparison uses only recorded historical peaks. */
+.personal-dashboard[data-view="overview"] .dashboard-season-rows{display:flex;align-items:stretch;justify-content:space-around;gap:10px;min-height:148px}
+.personal-dashboard[data-view="overview"] .dashboard-season-row{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(72px,1fr) auto;align-items:end;text-align:center;flex:1;min-width:0;gap:6px}
+.personal-dashboard[data-view="overview"] .dashboard-season-row>span{grid-row:3;font-size:11px;overflow-wrap:anywhere}
+.personal-dashboard[data-view="overview"] .dashboard-season-row>strong{grid-row:1;font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.personal-dashboard[data-view="overview"] .dashboard-season-track{grid-row:2;grid-column:1;height:100%;min-height:76px;display:flex;align-items:flex-end;background:transparent;border-radius:7px 7px 0 0}
+.personal-dashboard[data-view="overview"] .dashboard-season-track span{width:100%!important;height:var(--season-percent,0%);border:1px solid color-mix(in srgb,var(--control-accent) 70%,transparent);border-radius:7px 7px 0 0;background:linear-gradient(180deg,var(--control-accent),color-mix(in srgb,var(--control-accent) 18%,var(--panel)));opacity:1}
+.personal-dashboard[data-view="overview"] .dashboard-season-row:last-child .dashboard-season-track span{background:linear-gradient(180deg,#f6ce70,#715021);border-color:#edc77d;box-shadow:0 0 12px #edc77d30}
