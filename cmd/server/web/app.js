@@ -2706,7 +2706,7 @@ function initPersonalDashboard(){
   current=view;host.dataset.view=view;
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
   for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
-  for(const b of host.querySelectorAll(".dashboard-more")){
+  for(const b of host.querySelectorAll(".dashboard-more[data-dashboard-view]")){
    const target=b.dataset.dashboardView,primary=!!(b.closest(".dashboard-chart")||b.closest(".dashboard-board")),expanded=primary&&view!=="overview"&&(target===view||target==="history"&&view==="analytics");
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")||b.closest(".dashboard-board"))b.textContent=expanded?"Back ↙":target==="history"?"Expand ↗":"More ↗";
