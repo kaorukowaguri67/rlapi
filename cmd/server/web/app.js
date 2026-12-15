@@ -3327,535 +3327,121 @@ function initRecordedHistory(){
  // not official guaranteed boundaries (promotion/demotion hysteresis varies).
  const rankGuides={10:[[815,"D I"],[875,"D II"],[934,"D III"],[994,"C I"],[1048,"C II"],[1107,"C III"],[1166,"GC I"],[1226,"GC II"],[1288,"GC III"],[1341,"SSL"]],11:[[835,"D I"],[914,"D II"],[994,"D III"],[1075,"C I"],[1195,"C II"],[1314,"C III"],[1435,"GC I"],[1575,"GC II"],[1715,"GC III"],[1861,"SSL"]],13:[[835,"D I"],[915,"D II"],[995,"D III"],[1075,"C I"],[1195,"C II"],[1315,"C III"],[1435,"GC I"],[1575,"GC II"],[1712,"GC III"],[1868,"SSL"]]};
 
- function calculateRankProjection(current,target,wins,losses,budget){
- const n=wins.length+losses.length,avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
- const gain=wins.length?avg(wins):9,loss=losses.length?avg(losses):9;
- const fallback=!wins.length||!losses.length,lowSample=n<10||wins.length<3||losses.length<3;
- const rate=n?wins.length/n:NaN,gap=Number.isFinite(current)&&Number.isFinite(target)?Math.max(0,Math.ceil(target-current)):NaN;
- const ready=Number.isFinite(gap)&&gain>0&&loss>0;
- const drift=p=>p*gain-(1-p)*loss,mean=Number.isFinite(rate)?drift(rate):NaN;
- const matches=d=>!ready?null:gap===0?0:d>0?Math.ceil(gap/d):null;
- return {n,gap,rate,gain,loss,ready,fallback,lowSample,eta:matches(mean),required:ready?(gap===0?0:(gap/budget+loss)/(gain+loss)):NaN,breakEven:loss/(gain+loss),mean};
+
+ function calculateRankProjection(current,target,wins,losses,budget,rateOverride=null){
+ const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ const gain=wins.length?avg(wins):9,loss=losses.length?avg(losses):9,n=wins.length+losses.length;
+ const recent=n?wins.length/n:NaN,breakEven=loss/(gain+loss),gap=Number.isFinite(current)&&Number.isFinite(target)?Math.max(0,target-current):NaN;
+ const recentDrift=Number.isFinite(recent)?recent*gain-(1-recent)*loss:NaN;
+ const auto=recentDrift>0?recent:Math.min(1,Math.max(.65,Math.ceil((breakEven+.10)*100)/100));
+ const rate=rateOverride===null?auto:Math.max(0,Math.min(1,rateOverride)),drift=rate*gain-(1-rate)*loss;
+ const matches=!Number.isFinite(gap)?null:gap===0?0:drift>0?Math.ceil(gap/drift):null;
+ const required=Number.isFinite(gap)?gap===0?0:(gap/budget+loss)/(gain+loss):NaN;
+ return {gain,loss,n,recent,breakEven,gap,rate,drift,recentDrift,matches,required,fallback:!wins.length||!losses.length,lowSample:n<10||wins.length<3||losses.length<3};
 }
- function projectionScenario(result,rate){
- const drift=rate*result.gain-(1-rate)*result.loss;
- return {drift,n:!result.ready?null:result.gap===0?0:drift>0?Math.ceil(result.gap/drift):null};
-}
- const projectionTargets=new Map();
- let projectionBudget=20;
- const projectionPanel=document.createElement("section");
- projectionPanel.id="historyProjection";
- projectionPanel.className="card";
- projectionPanel.hidden=true;
- projectionPanel.setAttribute("aria-label","Rank target and projection");
- projectionPanel.innerHTML=`
- <section class="analytics-status" aria-label="Current rank"><h3>Current Status</h3><div class="analytics-rank" id="analyticsRank"></div><div class="analytics-status-grid"><div><small>Current MMR</small><strong id="analyticsCurrent">—</strong></div><div><small>Season Peak</small><strong class="analytics-gold" id="analyticsSeasonPeak">—</strong></div><div><small>Historical Peak</small><strong class="analytics-gold" id="analyticsLifetimePeak">—</strong></div><div><small>Match MMR change</small><strong id="analyticsSeasonChange">—</strong></div></div></section>
- <section class="analytics-target">
- <div class="projection-head"><div><h3>Target &amp; Projection</h3><small>Based on your recent ranked results</small></div><label>Target rank <select id="projectionTarget" class="dashboard-playlist"></select></label></div>
- <div class="projection-rank"><div class="projection-rank-copy"><small id="projectionCurrentLabel">Current MMR</small><strong id="projectionCurrent">—</strong></div><div class="projection-track"><div class="projection-track-line"><i id="projectionProgress"></i></div><small id="projectionGap">—</small></div><div class="projection-rank-copy"><small id="projectionTargetName">Target</small><strong id="projectionTargetMMR">—</strong></div></div>
- <label class="projection-assumption">Forecast win rate <select id="projectionRateMode" class="dashboard-playlist"><option value="auto">Auto (recent / improved)</option><option value="recent">Recent win rate</option><option value="55">55%</option><option value="60">60%</option><option value="65">65%</option><option value="70">70%</option><option value="75">75%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="custom">Custom scenario</option></select></label>
- <div class="projection-metrics">
- <div><small>Estimated matches</small><strong id="projectionMatches">—</strong><small id="projectionRange">Insufficient data</small></div>
- <div><small>Estimated playtime</small><strong id="projectionTime">—</strong><small>5 min per match · no queue or overtime</small></div>
- <div><small>Required win rate</small><strong id="projectionRequired">—</strong><label>Within <select id="projectionBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select></label></div>
+ const goalTargets=new Map(),goalRates=new Map();let goalBudget=20;
+ const goal=document.createElement("section");goal.id="rankGoal";goal.className="card";goal.hidden=true;goal.setAttribute("aria-label","Rank goal and forecast");
+ goal.innerHTML=`
+ <div class="goal-heading"><div><h3>Rank Goal</h3><small id="goalScope">Estimated progression</small></div><label>Target <select id="goalTarget" class="dashboard-playlist"></select></label></div>
+ <div class="goal-layout">
+  <div class="goal-settings">
+   <div class="goal-route"><div><small>Current MMR</small><strong id="goalCurrent">—</strong></div><span class="goal-arrow" aria-hidden="true">→</span><div><small id="goalRankName">Target</small><strong id="goalTargetMMR">—</strong></div></div>
+   <div class="goal-progress"><i id="goalProgress"></i></div><div id="goalGap" class="goal-gap">—</div>
+   <div class="goal-slider-head"><label for="goalRate">Forecast win rate</label><strong id="goalRateValue">—</strong></div>
+   <input id="goalRate" type="range" min="0" max="100" step="1" value="65" aria-label="Forecast win rate">
+   <div class="goal-rate-actions"><button type="button" id="goalAuto">Auto</button><button type="button" id="goalRecent">Recent rate</button><button type="button" data-goal-rate="60">60%</button><button type="button" data-goal-rate="70">70%</button><button type="button" data-goal-rate="80">80%</button></div>
+   <div class="goal-sample"><span id="goalWin">—</span><span id="goalLoss">—</span><span id="goalSample">—</span></div>
+  </div>
+  <div class="goal-outlook">
+   <div class="goal-metrics"><div><small>Matches needed</small><strong id="goalMatches">—</strong></div><div><small>In-game time</small><strong id="goalTime">—</strong></div><div><small>MMR / match</small><strong id="goalDrift">—</strong></div></div>
+   <svg id="goalChart" viewBox="0 0 600 210" role="img" aria-label="Estimated rating progression"></svg>
+   <div class="goal-legend"><span><i></i>Selected win rate</span><span><i></i>Recent pace</span><span><i></i>Target MMR</span></div>
+   <div class="goal-chart-note" id="goalChartNote">—</div>
+  </div>
  </div>
- <details class="analytics-estimate-details"><summary>Estimate details</summary><small id="projectionNote" class="projection-note" aria-live="polite"></small></details></section>`;
- const projectionStyle=document.createElement("style");
- projectionStyle.textContent=`
- #historyProjection[hidden]{display:none!important}
- #historyProjection{box-sizing:border-box;min-width:0;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid color-mix(in srgb,var(--control-accent) 38%,var(--border));border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--control-accent) 7%,var(--panel)),var(--panel));margin:0}
- #historyProjection .projection-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
- #historyProjection h3{font-size:17px;margin:0 0 3px;letter-spacing:-.02em}
- #historyProjection small,#historyProjection label{font-size:11px;color:var(--muted);line-height:1.4}
- #historyProjection label{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
- #historyProjection select{max-width:100%;min-width:0}
- .projection-rank{display:grid;grid-template-columns:auto minmax(30px,1fr) auto;align-items:center;gap:12px}
- .projection-rank-copy{display:flex;flex-direction:column;gap:3px}
- .projection-rank-copy:last-child{text-align:right}
- .projection-rank-copy strong{font-size:24px;font-variant-numeric:tabular-nums}
- .projection-rank-copy:last-child strong{color:#e6bd62}
- .projection-track{text-align:center}
- .projection-track-line{height:7px;background:color-mix(in srgb,var(--control-accent) 15%,var(--border));border-radius:20px;overflow:hidden;margin-bottom:6px}
- .projection-track-line i{display:block;width:0%;height:100%;background:var(--control-accent);border-radius:20px;transition:width .25s}
- .projection-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
- .projection-metrics>div{display:flex;flex-direction:column;gap:5px;padding:10px;min-width:0;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--panel) 80%,transparent)}
- .projection-metrics strong{font-size:clamp(15px,2vw,23px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
- .projection-form{display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--border);padding-top:11px}
- .projection-form>div:first-child{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
- .projection-form-markers{display:flex;gap:3px;min-height:13px}
- .projection-form-markers i{flex:1;max-width:24px;height:13px;border-radius:3px;background:var(--muted);opacity:.8}
- .projection-form-markers i[data-result="Win"]{background:#45ca86}
- .projection-form-markers i[data-result="Loss"]{background:#f06478}
- .projection-form-markers i[data-inferred="true"]{opacity:.45}
- #projectionRates{font-size:12px;color:var(--muted)}
- .projection-note{border-top:1px solid var(--border);padding-top:10px}
-
- @media(max-width:500px){.projection-metrics{grid-template-columns:1fr 1fr}.projection-metrics>div:last-child{grid-column:1/-1}.projection-rank-copy strong{font-size:19px}#historyProjection{padding:12px}}
- `;
- projectionStyle.textContent+=`
- #personalDashboard[data-view="analytics"]>.dashboard-history{grid-column:1/-1!important;grid-row:auto!important;min-width:0;width:100%;margin:0}
- #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid!important;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch;padding:0;background:none;border:0;box-shadow:none;margin:0}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:2;min-width:0;margin:0;padding:14px;border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:15px}
- #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:1;grid-row:3;min-width:0}
- #personalDashboard[data-view="analytics"] #mmrPreview>:is(.history-metrics,.history-time-analysis){display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-column:1/-1;grid-row:4}
- #analyticsNav[hidden],#analyticsBottom[hidden]{display:none!important}
- #analyticsNav{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:5px;overflow-x:auto;min-width:0;border:1px solid var(--border);background:var(--panel);padding:5px;border-radius:12px}
- #analyticsNav button{flex:1 0 auto;background:transparent;color:var(--muted);border:1px solid transparent;border-radius:8px;padding:8px 13px;font-size:12px;white-space:nowrap;cursor:pointer}
- #analyticsNav button[aria-current]{color:var(--text);border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 22%,var(--panel));box-shadow:inset 0 0 12px color-mix(in srgb,var(--control-accent) 20%,transparent)}
- #personalDashboard[data-view="analytics"] #historyProjection{background:none;border:0;box-shadow:none;padding:0;gap:10px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
- .analytics-status,.analytics-target,.analytics-mini{box-sizing:border-box;min-width:0;padding:13px;border:1px solid color-mix(in srgb,var(--control-accent) 40%,var(--border));border-radius:13px;background:linear-gradient(145deg,color-mix(in srgb,var(--control-accent) 7%,var(--panel)),var(--panel));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--control-accent) 13%,transparent)}
- .analytics-status h3,.analytics-target h3,.analytics-mini h3{margin:0 0 9px;font-size:15px;line-height:1.2;display:flex;gap:6px;align-items:center;justify-content:space-between}
- .analytics-status h3:before,.analytics-mini h3:before{content:"";width:3px;height:14px;border-radius:3px;background:var(--control-accent);flex:0 0 3px}
- .analytics-rank{display:flex;align-items:center;gap:11px;padding:10px;border:1px solid var(--border);border-radius:9px;margin-bottom:8px}
- .analytics-rank-emblem{width:52px;height:52px;object-fit:contain;flex:0 0 52px}
- .analytics-rank>div{min-width:0;display:grid;gap:3px}
- .analytics-rank strong{font-size:17px;line-height:1.15}
- .analytics-status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
- .analytics-status-grid>div{display:grid;gap:3px;padding:8px;border:1px solid var(--border);border-radius:8px;min-width:0}
- .analytics-status-grid strong{font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
- .analytics-gold{color:#e6bd62!important}
- .analytics-target{display:grid;gap:10px}
- #historyProjection .projection-head{gap:5px}
- #historyProjection .projection-rank{gap:7px}
- #historyProjection .projection-rank-copy strong{font-size:20px}
- #historyProjection .projection-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
- #historyProjection .projection-metrics>div{display:flex;gap:4px;padding:7px}
- #historyProjection .projection-metrics>div:last-child{grid-column:1/-1}
- #historyProjection .projection-metrics strong{font-size:17px}
- #historyProjection .projection-note{font-size:10px;line-height:1.3;padding-top:7px}
- #analyticsBottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
- .analytics-mini{display:flex;flex-direction:column;gap:7px;margin:0!important;overflow:hidden}
- .analytics-mini h3{justify-content:flex-start;margin:0 0 4px;font-size:14px}
- .analytics-mini h3 small{margin-left:auto;font-size:10px;font-weight:400}
- .analytics-mini small,.analytics-mini-footer{font-size:11px;color:var(--muted);line-height:1.35}
- .analytics-forecast-labels{display:flex;justify-content:space-between;gap:8px}
- .analytics-forecast-labels>div,.analytics-form-grid>div{display:grid;gap:2px}
- .analytics-forecast-labels>div:last-child{text-align:right}
- .analytics-forecast-labels strong,.analytics-form-grid strong{font-size:20px;font-variant-numeric:tabular-nums}
- #analyticsForecastSvg{width:100%;height:65px;display:block}
- .analytics-big{font-size:clamp(20px,2.5vw,30px);font-weight:800;margin:9px 0 0}
- .analytics-swing-track{height:6px;margin:8px 0;background:var(--border);border-radius:12px;overflow:hidden}
- .analytics-swing-track span{display:block;height:100%;background:var(--control-accent);border-radius:12px}
- #analyticsHoursRows{display:grid;gap:6px}
- #analyticsHoursRows>div{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 6px;border-bottom:1px solid var(--border);font-size:11px}
- #analyticsHoursRows strong{white-space:nowrap;font-size:14px}
- .analytics-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
- #analyticsForm #projectionRates{font-size:10px}
- #analyticsForm .projection-form-markers{gap:2px;margin:3px 0;min-height:10px}
- #analyticsForm .projection-form-markers i{height:12px;min-width:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-options{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-options button{font-size:11px;padding:7px 9px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary{gap:8px;margin:8px 0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-number{font-size:clamp(19px,2vw,27px)}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{display:block;min-width:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(245px,27vw,390px)}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{gap:5px;flex-wrap:wrap}
- @media(min-width:900px){
- #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,3fr) minmax(240px,1fr)}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:2}
- #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:2;grid-row:2}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-row:3}
- #analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
- }
- @media(max-width:560px){#analyticsBottom{grid-template-columns:1fr}#analyticsNav button{font-size:11px;padding:7px 9px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:10px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:260px}}
- `;
- projectionStyle.textContent+=`
- /* Compact analytics: one graph toolbar, one navigator row, no duplicate totals. */
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:inline-block!important}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:12px;display:flex;flex-direction:column;min-width:0;gap:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head{margin:0 0 4px;min-height:34px;gap:6px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head h2{font-size:16px;min-width:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .dash-heading-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
- #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-more{display:none}
- #personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-playlist{font-size:11px;padding:5px 7px;min-height:30px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-options{margin:5px 0;gap:4px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-options button{min-height:28px;padding:4px 7px;font-size:10px;line-height:1.15}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary{display:flex;flex-wrap:wrap;gap:8px 18px;margin:5px 0;padding:6px 0;border-top:1px solid var(--border)}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary>div{display:flex;align-items:baseline;gap:6px;min-width:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary>div:first-child{display:none}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary .stat-label{font-size:10px;letter-spacing:0;text-transform:none}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-number{font-size:15px;margin:0;line-height:1.2}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-lifetime{margin:0 0 2px;padding:5px 7px;font-size:10px;border-radius:7px;gap:4px 8px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-recovery{font-size:10px;padding:2px 0 3px}
- #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(210px,24vh,320px);width:100%;max-width:100%}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{flex:1 1 auto;display:block}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-overview-head{margin:3px 0;font-size:11px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{display:flex;align-items:center;gap:4px;margin:3px 0 6px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls>button{min-width:28px;min-height:28px;font-size:10px;padding:3px 6px}
- #personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{font-size:10px;order:3;flex:1 1 100%;text-align:right;margin:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill{margin:0 0 0 auto;padding:2px 4px;gap:3px;box-shadow:none;max-width:100%;order:2}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill :is(#historyPlayPause,#historyReplay){width:29px;height:29px;min-width:29px;min-height:29px;padding:4px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill .history-speed-toggle{width:43px;height:28px;font-size:10px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill .history-speed-control{padding-left:4px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-minimap{height:38px;margin:0 0 8px;border-radius:7px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-mini-ruler{margin:-5px 0 4px;font-size:9px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-caption{font-size:10px;line-height:1.25;gap:3px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-scrubber{margin:2px 0;height:12px}
- #personalDashboard[data-view="analytics"] #historyProjection{gap:8px;align-content:start}
- #personalDashboard[data-view="analytics"] .analytics-status h3{justify-content:flex-start}
- #personalDashboard[data-view="analytics"] .analytics-status,#personalDashboard[data-view="analytics"] .analytics-target{padding:10px;gap:7px}
- #personalDashboard[data-view="analytics"] .analytics-rank{padding:7px;gap:8px;margin-bottom:6px}
- #personalDashboard[data-view="analytics"] .analytics-rank-emblem{height:40px;width:40px;flex-basis:40px}
- #personalDashboard[data-view="analytics"] .analytics-rank strong{font-size:15px}
- #personalDashboard[data-view="analytics"] .analytics-status-grid>div{padding:6px;gap:2px}
- #personalDashboard[data-view="analytics"] .analytics-status-grid strong{font-size:18px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-head{display:grid;grid-template-columns:1fr;gap:5px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-head label{justify-content:space-between;flex-wrap:nowrap}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-head select{flex:1 1 auto;width:0;min-width:0;font-size:11px;min-height:28px;padding:4px 6px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;min-width:0;padding:7px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small,#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>strong{display:block;position:static;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>strong{font-size:17px;margin:0}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small{font-size:10px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child>label{grid-column:1/-1}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div:last-child>strong{text-align:right}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-rank{gap:5px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-rank-copy strong{font-size:18px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-rank-copy small,#personalDashboard[data-view="analytics"] #historyProjection .projection-track small{font-size:10px}
- .analytics-estimate-details{border-top:1px solid var(--border);padding:5px 0 0}
- .analytics-estimate-details summary{font-size:10px;color:var(--muted);cursor:pointer}
- .analytics-estimate-details .projection-note{display:block;border:0;padding:6px 0 0}
- #personalDashboard[data-view="analytics"] #analyticsNav{padding:3px;gap:3px}
- #personalDashboard[data-view="analytics"] #analyticsNav button{padding:7px 9px;font-size:11px}
- #personalDashboard[data-view="analytics"] #analyticsBottom{gap:8px}
- #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini{padding:10px;gap:5px}
- @media(min-width:900px){#personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,3fr) minmax(250px,1fr);gap:9px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{align-self:stretch}#personalDashboard[data-view="analytics"] #analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}}
- @media(max-width:899px){#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:250px}}
- @media(max-width:560px){#personalDashboard[data-view="analytics"] .dashboard-chart .dashboard-panel-head{flex-wrap:wrap}#personalDashboard[data-view="analytics"] .dashboard-chart .dash-heading-actions{justify-content:flex-start}#personalDashboard[data-view="analytics"] .dashboard-chart .history-playback-pill{margin-left:0}}
- `;
- projectionStyle.textContent+=`
- #analyticsDetail[hidden]{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"])>.dashboard-chart,#personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"])>#analyticsBottom{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]):not([data-analytics-tab="historyProjection"]):not([data-analytics-tab="analyticsForecast"])>#historyProjection{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{grid-column:1/-1;grid-row:2;margin:0;min-width:0;padding:15px;border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:14px}
- #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"])>#analyticsDetail{grid-row:4}
- @media(min-width:900px){#personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"])>#analyticsDetail{grid-column:1;grid-row:2}}
- .analytics-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
- .analytics-detail-head h3{font-size:17px;margin:0 0 4px}.analytics-detail-head small,.analytics-detail-note,.analytics-detail-metric small{font-size:12px;color:var(--muted);line-height:1.4}
- .analytics-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
- .analytics-detail-metric{display:flex;flex-direction:column;gap:5px;border:1px solid var(--border);padding:10px;border-radius:9px;min-width:0}
- .analytics-detail-metric strong{font-size:clamp(17px,2vw,24px);overflow-wrap:anywhere}
- .analytics-detail-table-wrap{overflow:auto;max-width:100%;margin:12px 0}
- .analytics-detail-table{border-collapse:collapse;width:100%;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
- .analytics-detail-table :is(th,td){padding:10px 7px;border-bottom:1px solid var(--border);white-space:nowrap}
- .analytics-detail-table th{color:var(--muted);font-weight:600}
- .analytics-scenario-control{display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:9px}
- .analytics-scenario-control label{display:flex;justify-content:space-between;gap:8px}.analytics-scenario-control input{width:100%;accent-color:var(--control-accent)}
- @media(max-width:550px){.analytics-detail-grid{grid-template-columns:1fr}.analytics-detail-table :is(th,td){padding:8px 5px}}
- `;
- projectionStyle.textContent+=`
- /* Analytics layout: explicit areas avoid implicit empty grid tracks. */
+ <div class="goal-footer"><div><label for="goalBudget">Win rate required within </label><select id="goalBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select><strong id="goalRequired">—</strong></div><details><summary>Estimate details</summary><small id="goalNote"></small></details></div>`;
+ const goalCSS=document.createElement("style");goalCSS.textContent=`
+ #rankGoal[hidden]{display:none!important}
  #personalDashboard[data-view="analytics"]{display:block;min-width:0}
- #personalDashboard[data-view="analytics"]>.dashboard-history{width:100%;margin:0}
- #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{--analytics-gap:10px;display:grid!important;grid-template-columns:minmax(0,1fr);grid-template-areas:"nav" "graph" "side" "bottom";gap:var(--analytics-gap);align-items:start;grid-auto-rows:auto}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsNav{grid-area:nav!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-area:graph!important;align-self:start;min-width:0;min-height:0;height:auto}
- #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-area:side!important;align-self:start;min-width:0}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-area:bottom!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{grid-area:detail!important;min-height:0;height:auto;align-self:start;padding:14px}
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]){grid-template-areas:"nav" "detail";grid-template-columns:minmax(0,1fr)}
- #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]){grid-template-areas:"nav" "side" "detail"}
- #personalDashboard[data-view="analytics"] #analyticsNav{display:flex;justify-content:flex-start;gap:4px;padding:4px;min-height:0}
- #personalDashboard[data-view="analytics"] #analyticsNav button{flex:0 0 auto;padding:8px clamp(9px,1.25vw,18px);font-size:12px;line-height:1.25;min-height:32px}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:12px}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{flex:none}
- #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(225px,29vh,335px);min-height:0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-overview-head{margin:3px 0}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{margin:4px 0;gap:5px}
- #personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{order:3;flex:1 1 auto;text-align:right;min-width:0;margin-left:auto}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-minimap{height:42px}
- #personalDashboard[data-view="analytics"] .analytics-status,#personalDashboard[data-view="analytics"] .analytics-target{padding:12px}
- #personalDashboard[data-view="analytics"] #historyProjection{gap:var(--analytics-gap)}
- #personalDashboard[data-view="analytics"] .analytics-rank{min-height:0;padding:8px}
- #personalDashboard[data-view="analytics"] .analytics-rank strong{font-size:16px}
- #personalDashboard[data-view="analytics"] .analytics-status-grid strong{font-size:20px}
- #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{min-height:0;padding:8px}
- #personalDashboard[data-view="analytics"] #analyticsBottom{gap:var(--analytics-gap);align-items:stretch}
- #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini{min-height:0;gap:6px;padding:12px;justify-content:flex-start}
- #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini h3{font-size:14px;margin:0 0 3px}
- #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini-footer{margin-top:auto}
- .analytics-detail-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
- .analytics-detail-summary,.analytics-detail-content{min-width:0;display:flex;flex-direction:column;gap:10px}
- .analytics-detail-content:empty{display:none}
- .analytics-detail-head{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border)}
- .analytics-detail-summary h4,.analytics-detail-content h4{margin:0;font-size:14px;line-height:1.3}
- .analytics-detail-summary .analytics-detail-note,.analytics-detail-content .analytics-detail-note{margin:0}
- .analytics-detail-grid{gap:7px;margin:0;grid-template-columns:repeat(3,minmax(0,1fr))}
- .analytics-detail-metric{padding:9px;gap:4px;background:color-mix(in srgb,var(--control-accent) 4%,var(--panel));min-height:0}
- .analytics-detail-metric strong{font-size:clamp(16px,1.7vw,22px);line-height:1.2}
- .analytics-detail-metric small{font-size:11px;line-height:1.35}
- .analytics-detail-table-wrap{margin:0;border:1px solid var(--border);border-radius:9px}
- .analytics-detail-table :is(th,td){padding:9px 10px}
- .analytics-detail-table tbody tr:last-child td{border-bottom:0}
- .analytics-detail-table tbody tr:nth-child(2n){background:color-mix(in srgb,var(--control-accent) 3%,transparent)}
- .analytics-detail-bars{display:grid;gap:9px;padding:11px;border:1px solid var(--border);border-radius:9px}
- .analytics-detail-bar-row{display:grid;grid-template-columns:minmax(65px,105px) minmax(0,1fr) 44px;align-items:center;gap:8px;font-size:12px}
- .analytics-detail-bar-row>small{color:var(--muted);font-size:11px}
- .analytics-detail-bar-row>strong{text-align:right;font-variant-numeric:tabular-nums}
- .analytics-detail-bar-track{height:10px;background:var(--border);border-radius:4px;overflow:hidden}
- .analytics-detail-bar-track i{display:block;height:100%;border-radius:4px}
- .analytics-detail-bar-track i[data-sign="gain"],.analytics-detail-form-strip i[data-sign="gain"]{background:#45ca86}
- .analytics-detail-bar-track i[data-sign="loss"],.analytics-detail-form-strip i[data-sign="loss"]{background:#f06478}
- .analytics-detail-form-strip{display:flex;gap:4px;padding:12px;border:1px solid var(--border);border-radius:9px}
- .analytics-detail-form-strip i{height:24px;flex:1;min-width:0;background:var(--muted);border-radius:3px}
- #analyticsDetail .analytics-scenario-control{padding:10px}
- @media(min-width:760px) and (max-width:979px){
- #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-template-columns:repeat(2,minmax(0,1fr))}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-template-columns:repeat(2,minmax(0,1fr))}
- }
- @media(min-width:980px){
- #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,2.35fr) minmax(275px,1fr);grid-template-areas:"nav nav" "graph side" "bottom bottom"}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{align-self:stretch;display:flex;flex-direction:column}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-graph-layout{flex:1 1 auto;display:flex;flex-direction:column;min-height:225px}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-plot{flex:1 1 auto;display:flex;min-height:0}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart #historySvg{flex:1 1 auto;min-height:225px}
- #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{align-self:stretch;grid-template-rows:auto 1fr}
- #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-compact-stats{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}
- #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]){grid-template-columns:minmax(0,2.35fr) minmax(275px,1fr);grid-template-areas:"nav nav" "detail side"}
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]):not([data-analytics-tab="historyProjection"]):not([data-analytics-tab="analyticsForecast"]){grid-template-columns:minmax(0,1fr);grid-template-areas:"nav" "detail"}
- .analytics-detail-body{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
- #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-body{grid-template-columns:minmax(0,1fr)}
- #mmrPreview:is([data-analytics-tab="analyticsVolatility"],[data-analytics-tab="analyticsHours"],[data-analytics-tab="analyticsForm"]) .analytics-detail-summary .analytics-detail-grid{grid-template-columns:1fr}
- }
- @media(min-width:1350px){#mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-body{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}#mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-summary .analytics-detail-grid{grid-template-columns:1fr} }
- @media(max-width:560px){#personalDashboard[data-view="analytics"] #analyticsNav button{font-size:11px;padding:7px 10px}#personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{padding:10px}.analytics-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-detail-grid>.analytics-detail-metric:last-child:nth-child(odd){grid-column:1/-1}.analytics-detail-table :is(th,td){font-size:11px;padding:7px 6px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:240px}#personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{flex-basis:100%}}
- `;
- projectionStyle.textContent+=`
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]){grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"nav" "detail"!important}
- #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"])>#historyProjection{display:none!important}
- #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{background:none;border:0;box-shadow:none;padding:0!important;margin:0;grid-area:detail!important}
- #analyticsDetail{--ad-gap:12px;--ad-edge:color-mix(in srgb,var(--control-accent) 30%,var(--border));--ad-surface:linear-gradient(145deg,color-mix(in srgb,var(--control-accent) 5%,var(--panel)),var(--panel))}
- .ad-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px;padding:2px 3px}
- .ad-heading h2{font-size:21px;line-height:1.2;margin:0 0 4px;letter-spacing:-.025em}.ad-heading p{font-size:12px;color:var(--muted);margin:0}
- .ad-head-controls{display:flex;align-items:center;gap:7px;flex-shrink:0}.ad-scope{font-size:11px;color:var(--muted)}
- .ad-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--ad-gap);align-items:start}
- .ad-panel{background:var(--ad-surface);border:1px solid var(--ad-edge);border-radius:13px;padding:14px;min-width:0;box-sizing:border-box;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--control-accent) 9%,transparent)}
- .ad-panel h3{font-size:14px;line-height:1.3;letter-spacing:-.01em;margin:0 0 12px;color:var(--text)}
- .ad-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px}
- .ad-metric{display:grid;align-content:start;gap:4px;min-width:0;padding:10px 11px;border:1px solid var(--border);border-radius:9px;background:color-mix(in srgb,var(--panel2) 70%,transparent)}
- .ad-metric>small,.ad-note{font-size:11px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
- .ad-metric>strong{font-size:clamp(19px,2.1vw,27px);line-height:1.12;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
- .ad-panel>small.ad-note{display:block;margin-top:10px}
- #analyticsDetail [data-sign="gain"]{color:#67dca0}#analyticsDetail [data-sign="loss"]{color:#ff8497}
- .ad-gold{color:#e6bd62}.ad-target-hero{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}
- .ad-target-hero>div:not(.ad-arrow){display:grid;gap:4px}.ad-target-hero>div:last-child{text-align:right}
- .ad-target-hero small{font-size:12px;color:var(--muted)}.ad-target-hero strong{font-size:clamp(27px,4vw,42px);font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.04em}.ad-arrow{font-size:24px;color:var(--control-accent)}
- .ad-progress{height:7px;overflow:hidden;background:var(--border);border-radius:20px}.ad-progress>i{display:block;height:100%;background:var(--control-accent);border-radius:20px}
- .ad-target-gap{text-align:center;font-size:13px;font-weight:650;margin:9px 0 15px}
- .ad-field{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin:10px 0}
- .ad-field select{max-width:65%;min-width:0}.ad-action{display:block;width:100%;margin-top:12px;padding:10px;border:1px solid var(--control-accent);background:color-mix(in srgb,var(--control-accent) 16%,var(--panel));border-radius:8px;color:var(--text);font-size:12px;font-weight:700}
- .ad-rank-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:11px 9px;margin:0 0 6px;text-align:left;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--text)}
- .ad-rank-row>div{display:grid;gap:3px}.ad-rank-row small,.ad-rank-row>span{font-size:11px;color:var(--muted)}.ad-rank-row[data-selected="true"]{border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 10%,transparent)}.ad-rank-row[data-selected="true"]>span{color:var(--control-accent)}
- .ad-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}.ad-line>span{color:var(--muted)}.ad-line>strong{font-variant-numeric:tabular-nums;white-space:nowrap}
- .ad-forecast-svg{width:100%;height:clamp(100px,16vw,170px);display:block;margin:12px 0 0;border:1px solid var(--border);border-radius:9px;background:color-mix(in srgb,var(--panel2) 50%,transparent)}
- .ad-chart-caption{text-align:center;font-size:13px;font-weight:650;margin:8px 0}.ad-chart-axis,.ad-slider-ticks{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
- .ad-slider-label{display:flex;justify-content:space-between;align-items:center;margin:14px 0 5px;font-size:12px}.ad-slider-label strong{font-size:22px;color:var(--control-accent)}.ad-slider{width:100%;accent-color:var(--control-accent);margin:5px 0}
- .ad-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:12px 0}.ad-presets button,.ad-scenario{color:var(--text);border:1px solid var(--border);background:var(--panel2);border-radius:7px;padding:7px;font-size:12px}.ad-presets button[data-active="true"]{border-color:var(--control-accent);color:var(--control-accent)}
- .ad-scenarios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.ad-scenario{display:grid;gap:5px;text-align:left;padding:10px}.ad-scenario strong{font-size:14px}.ad-scenario small{color:var(--muted);font-size:10px}
- .ad-histogram{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:8px 0}.ad-hist-col{display:grid;grid-template-rows:auto 110px auto auto;gap:5px;align-items:end;text-align:center;min-width:0}.ad-hist-col small{font-size:10px}.ad-hist-track{height:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--border);background:repeating-linear-gradient(to top,transparent 0,transparent 27px,var(--border) 28px,transparent 29px)}
- .ad-hist-track i{width:65%;max-width:56px;border-radius:5px 5px 0 0;background:var(--control-accent)}.ad-hist-track i[data-sign="gain"],.ad-swing-col i[data-sign="gain"],.ad-progress i[data-sign="gain"]{background:#45ca86}.ad-hist-track i[data-sign="loss"],.ad-swing-col i[data-sign="loss"],.ad-progress i[data-sign="loss"]{background:#f06478}
- .ad-swing-chart{height:110px;display:flex;gap:5px;position:relative;background:linear-gradient(to bottom,transparent calc(50% - .5px),var(--border) 50%,transparent calc(50% + .5px))}.ad-swing-col{flex:1;min-width:0;position:relative}.ad-swing-col i{position:absolute;width:100%;left:0;bottom:50%;border-radius:3px 3px 0 0}.ad-swing-col i[data-sign="loss"]{top:50%;bottom:auto;border-radius:0 0 3px 3px}
- .ad-period{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px}.ad-hour-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- .ad-hour-card{border:1px solid var(--border);border-radius:9px;padding:11px;min-width:0}.ad-hour-head{display:flex;align-items:center;gap:7px;margin-bottom:10px}.ad-hour-head>div{display:grid;gap:2px;min-width:0}.ad-hour-head strong{font-size:13px}.ad-hour-icon{font-size:23px;color:var(--control-accent)}.ad-best{font-size:10px;color:#e6bd62;margin-left:auto}.ad-hour-value{display:block;font-size:27px;line-height:1.2}.ad-hour-card .ad-progress{margin:10px 0 3px}.ad-hour-card .ad-line:last-child{border:0;padding-bottom:0}
- .ad-form-strip{display:flex;flex-wrap:wrap;gap:5px;margin-top:13px}.ad-form-strip button{flex:1 1 23px;max-width:45px;min-width:23px;height:28px;padding:0;border:1px solid var(--border);border-radius:5px;background:var(--panel2);font-size:11px;font-weight:750}.ad-form-strip button[data-sign="gain"]{background:#18432d}.ad-form-strip button[data-sign="loss"]{background:#4a2430}
- .ad-match-list{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}.ad-match-row{display:grid;grid-template-columns:minmax(65px,1fr) minmax(44px,.65fr) minmax(70px,1fr) minmax(85px,1.4fr);gap:7px;align-items:center;padding:9px 7px;border-bottom:1px solid var(--border);font-size:12px;min-width:0}.ad-match-row:focus{outline:1px solid var(--control-accent);border-radius:6px}.ad-result{font-size:11px;font-weight:700}.ad-match-rating{font-size:11px}.ad-match-row .ad-note{font-size:10px}
- @media(min-width:760px){.ad-grid{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}.ad-wide,.ad-target-req,.ad-forecast-comparison{grid-column:1/-1}.ad-target-main,.ad-target-ladder,.ad-forecast-main,.ad-forecast-controls{align-self:stretch}.ad-hour-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.ad-scenarios{grid-template-columns:repeat(6,minmax(0,1fr))}.ad-match-list{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}}
- @media(max-width:520px){#analyticsDetail{--ad-gap:8px}.ad-panel{padding:11px}.ad-head{align-items:flex-start}.ad-heading h2{font-size:18px}.ad-heading p{font-size:11px}.ad-scope{display:none}.ad-hour-grid{grid-template-columns:minmax(0,1fr)}.ad-histogram{gap:4px}.ad-hist-col small{font-size:9px}.ad-match-row{grid-template-columns:62px 45px 65px minmax(0,1fr);gap:4px}.ad-scenarios{grid-template-columns:repeat(2,minmax(0,1fr))}}
- `;
- document.head.append(projectionStyle);
- root.querySelector(".dashboard-chart").after(projectionPanel);
- const playback=root.querySelector(".history-playback-pill"),navigator=root.querySelector(".history-navigator-controls");
- if(playback&&navigator)navigator.append(playback);
- const analyticsBottom=document.createElement("section");
- analyticsBottom.id="analyticsBottom";analyticsBottom.hidden=true;
- analyticsBottom.innerHTML=`
- <article class="card analytics-mini" id="analyticsForecast"><h3>Rank Projection <small>Estimate</small></h3><div class="analytics-forecast-labels"><div><small>Current</small><strong id="analyticsForecastCurrent">—</strong></div><div><small>Target</small><strong class="analytics-gold" id="analyticsForecastTarget">—</strong></div></div><svg id="analyticsForecastSvg" viewBox="0 0 240 72" role="img" aria-label="Estimated rank progression"></svg><div class="analytics-mini-footer" id="analyticsForecastCaption">Not enough data</div></article>
- <article class="card analytics-mini" id="analyticsVolatility"><h3>MMR Volatility</h3><div class="analytics-big" id="analyticsSwing">—</div><small>Standard deviation of single-match MMR change</small><div class="analytics-swing-track"><span id="analyticsSwingBar"></span></div><div class="analytics-mini-footer" id="analyticsSwingNote">No single-match sample</div></article>
- <article class="card analytics-mini" id="analyticsHours"><h3>Peak Time Windows</h3><small>Net MMR per recorded match</small><div id="analyticsHoursRows"></div><div class="analytics-mini-footer" id="analyticsHoursNote">Selected graph period</div></article>
- <article class="card analytics-mini" id="analyticsForm"><h3>Recent Form <small>Last 20 intervals</small></h3><div id="projectionForm" class="projection-form-markers" aria-label="Recent match results"></div><div class="analytics-form-grid"><div><strong id="analyticsFormRate">—</strong><small>Classified win rate</small></div><div><strong id="analyticsFormNet">—</strong><small>MMR per match</small></div></div><div id="projectionRates">—</div><small id="projectionFormLabel">—</small></article>`;
- root.append(analyticsBottom);
- const analyticsNav=document.createElement("nav");
- analyticsNav.id="analyticsNav";analyticsNav.hidden=true;analyticsNav.setAttribute("aria-label","Analytics sections");
- for(const [label,id] of [["MMR Graph","mmrPreview"],["Rank Target","historyProjection"],["Projection","analyticsForecast"],["Volatility","analyticsVolatility"],["Peak Hours","analyticsHours"],["Recent Form","analyticsForm"]]){
-  const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.section=id;b.addEventListener("click",()=>setAnalyticsTab(id));analyticsNav.append(b);
- }
- analyticsNav.firstElementChild.setAttribute("aria-current","true");root.prepend(analyticsNav);
- const analyticsDetail=document.createElement("section");analyticsDetail.id="analyticsDetail";analyticsDetail.className="card";analyticsDetail.hidden=true;root.append(analyticsDetail);
- let analyticsTab="mmrPreview",analyticsModel=null,scenarioRate=65,projectionRateMode="auto";
- function chosenProjectionRate(result){if(projectionRateMode==="recent")return Number.isFinite(result.rate)?result.rate:.65;if(projectionRateMode==="custom")return scenarioRate/100;if(projectionRateMode!=="auto")return Number(projectionRateMode)/100;return result.mean>0?result.rate:Math.min(1,Math.max(.65,Math.ceil((result.breakEven+.10)*100)/100));}
- function projectionBasis(result){return result.fallback?"Missing win/loss average assumed 9 MMR":result.lowSample?"Small recorded sample":"Recorded MMR averages";}
- function setAnalyticsTab(id){
-  analyticsTab=id;root.dataset.analyticsTab=id;
-  for(const b of analyticsNav.querySelectorAll("button")){if(b.dataset.section===id)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}
-  analyticsDetail.hidden=id==="mmrPreview"||$("personalDashboard")?.dataset.view!=="analytics";
-  if(!analyticsDetail.hidden)renderAnalyticsDetail();
-  if(id==="mmrPreview")requestAnimationFrame(render);
-  const top=analyticsNav.getBoundingClientRect().top;if(top<0||top>window.innerHeight*.5)analyticsNav.scrollIntoView({behavior:"auto",block:"start"});
- }
- function renderAnalyticsDetail(){
- if(analyticsDetail.hidden||!analyticsModel)return;
- const {rows,current,targetMMR,result,recent,scope}=analyticsModel;
- const E=(tag,cls="",value)=>hx(tag,cls,value),pct=v=>Number.isFinite(v)?(v*100).toFixed(1)+"%":"—",signed=v=>Number.isFinite(v)?(v>0?"+":"")+v.toFixed(1):"—";
- const names={historyProjection:["Rank Target","Choose your next milestone"],analyticsForecast:["Rank Projection","Explore your path to the target"],analyticsVolatility:["MMR Volatility","Understand your rating swings"],analyticsHours:["Peak Hours","Compare your performance throughout the day"],analyticsForm:["Recent Form","Review your latest recorded results"]};
- const [title,sub]=names[analyticsTab]||["Analytics",""];
- analyticsDetail.replaceChildren();analyticsDetail.dataset.detail=analyticsTab;
- const head=E("div","ad-head"),headCopy=E("div","ad-heading");headCopy.append(E("h2","",title),E("p","",sub));
- const controls=E("div","ad-head-controls");
- const select=(items,value,label,onchange)=>{const el=E("select","dashboard-playlist");el.setAttribute("aria-label",label);for(const [v,l] of items){const o=E("option","",l);o.value=String(v);el.append(o);}el.value=String(value);el.addEventListener("change",()=>onchange(el.value));return el;};
- controls.append(E("span","ad-scope",scope||"All seasons"),select([[10,"1v1"],[11,"2v2"],[13,"3v3"]],mode,"Playlist",v=>root.querySelector('[data-history-mode="'+v+'"]')?.click()));head.append(headCopy,controls);analyticsDetail.append(head);
- const grid=E("div","ad-grid");analyticsDetail.append(grid);
- const panel=(title,cls="")=>{const p=E("section","ad-panel "+cls);if(title)p.append(E("h3","",title));grid.append(p);return p;};
- const metric=(label,value,note,sign)=>{const el=E("div","ad-metric");const v=E("strong","",value);if(sign) v.dataset.sign=sign;el.append(E("small","",label),v);if(note)el.append(E("small","ad-note",note));return el;};
- const metrics=(parent,...items)=>{const row=E("div","ad-metrics");row.append(...items);parent.append(row);return row;};
- const line=(parent,label,value,kind)=>{const row=E("div","ad-line"),v=E("strong","",value);if(kind)v.dataset.sign=kind;row.append(E("span","",label),v);parent.append(row);return row;};
- const note=(p,t)=>p.append(E("small","ad-note",t));
- const sign=v=>v>0?"gain":v<0?"loss":"neutral";
- const gap=result.gap;
- const targetOptions=(rankGuides[mode]||[]).map(([v,label])=>[v,label+" · "+number(v)+" MMR"]);
- const targetName=(rankGuides[mode]||[]).find(([v])=>v===targetMMR)?.[1]||"Target";
- const setTarget=v=>{projectionTargets.set(mode,Number(v));$("projectionTarget").value=v;renderRankProjection();};
- const fmtMatches=q=>q.n===null?"—":number(q.n);
- const fmtTime=q=>q.n===null?"—":estimatedPlaytime(q.n);
- const rate=chosenProjectionRate(result),scenario=projectionScenario(result,rate);
- if(analyticsTab==="historyProjection"){
-  const journey=panel("Your next milestone","ad-target-main");
-  const hero=E("div","ad-target-hero"),from=E("div",""),to=E("div","ad-gold");
-  from.append(E("small","","Current MMR"),E("strong","",number(current)));to.append(E("small","",targetName),E("strong","",number(targetMMR)));hero.append(from,E("div","ad-arrow","→"),to);journey.append(hero);
-  const progress=E("div","ad-progress"),fill=E("i");const lower=(rankGuides[mode]||[]).filter(([v])=>v<targetMMR).at(-1)?.[0]??0;fill.style.width=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";progress.append(fill);journey.append(progress,E("div","ad-target-gap",Number.isFinite(gap)?gap===0?"Target reached":number(gap)+" MMR remaining":"Waiting for recorded MMR"));
-  const label=E("label","ad-field");label.append(E("span","","Target rank"),select(targetOptions,targetMMR,"Target rank",setTarget));journey.append(label);
-  metrics(journey,metric("Estimated matches",fmtMatches(scenario),"At "+pct(rate)+" win rate"),metric("Estimated playtime",fmtTime(scenario),"5 min per match"));
-  const action=E("button","ad-action","Explore projection →");action.type="button";action.addEventListener("click",()=>setAnalyticsTab("analyticsForecast"));journey.append(action);
-  const ladder=panel("Rank milestones","ad-target-ladder");
-  const ranks=(rankGuides[mode]||[]),pivot=ranks.findIndex(([v])=>v===targetMMR),start=Math.max(0,Math.min(ranks.length-5,pivot-2));
-  for(const [v,label] of ranks.slice(start,start+5)){const b=E("button","ad-rank-row");b.type="button";b.dataset.selected=String(v===targetMMR);const c=E("div","");c.append(E("strong","",label),E("small","",number(v)+" MMR"));const state=E("span","",v===targetMMR?"Selected":Number.isFinite(current)?current>=v?"Reached":"+"+number(Math.ceil(v-current)):"—");b.append(c,state);b.addEventListener("click",()=>setTarget(String(v)));ladder.append(b);}
-  const requirements=panel("Climb requirements","ad-target-req");
-  const budget=E("label","ad-field");budget.append(E("span","","Match budget"),select([[10,"10 matches"],[20,"20 matches"],[50,"50 matches"],[100,"100 matches"]],projectionBudget,"Match budget",v=>{projectionBudget=Number(v);$("projectionBudget").value=v;renderRankProjection();}));requirements.append(budget);
-  metrics(requirements,metric("Required win rate",Number.isFinite(result.required)?result.required>1?">100%":pct(result.required):"—","Within selected budget"),metric("Break-even",pct(result.breakEven),"Maintain rating"),metric("Recorded win rate",pct(result.rate),result.n+" eligible matches"));
-  note(requirements,projectionBasis(result)+" · Rank thresholds are approximate.");
- }else if(analyticsTab==="analyticsForecast"){
-  const forecast=panel("MMR outlook","ad-forecast-main");
-  const stats=metrics(forecast,metric("Estimated matches",fmtMatches(scenario)),metric("Estimated playtime",fmtTime(scenario)),metric("MMR / match",signed(scenario.drift),null,sign(scenario.drift)));
-  const chart=document.createElementNS(NS,"svg");chart.id="analyticsDetailForecast";chart.setAttribute("viewBox","0 0 240 72");chart.setAttribute("role","img");chart.classList.add("ad-forecast-svg");forecast.append(chart);
-  const caption=E("div","ad-chart-caption");caption.id="analyticsDetailForecastNote";forecast.append(caption);
-  const axis=E("div","ad-chart-axis");axis.append(E("span","","Now · "+number(current)),E("span","","Target · "+number(targetMMR)));forecast.append(axis);
-  const assumptions=panel("Forecast settings","ad-forecast-controls");
-  const targetField=E("label","ad-field");targetField.append(E("span","","Target rank"),select(targetOptions,targetMMR,"Forecast target",setTarget));assumptions.append(targetField);
-  const label=E("label","ad-slider-label"),val=E("strong","",Math.round(rate*100)+"%");label.append(E("span","","Assumed win rate"),val);
-  const slider=E("input","ad-slider");slider.type="range";slider.min="0";slider.max="100";slider.step="1";slider.value=String(Math.round(rate*100));slider.setAttribute("aria-label","Assumed win rate");
-  assumptions.append(label,slider);const ticks=E("div","ad-slider-ticks");ticks.append(E("span","","0%"),E("span","","50%"),E("span","","100%"));assumptions.append(ticks);
-  const presets=E("div","ad-presets");for(const p of [55,60,65,70,75,80]){const b=E("button","",p+"%");b.type="button";b.dataset.active=String(p===Number(slider.value));b.addEventListener("click",()=>{slider.value=String(p);update(true);});presets.append(b);}assumptions.append(presets);
-  line(assumptions,"Recorded win rate",pct(result.rate));line(assumptions,"Average win","+"+result.gain.toFixed(1)+" MMR","gain");line(assumptions,"Average loss","−"+result.loss.toFixed(1)+" MMR","loss");note(assumptions,projectionBasis(result));
-  function update(changed){const p=Number(slider.value),q=projectionScenario(result,p/100);if(changed){scenarioRate=p;projectionRateMode="custom";$("projectionRateMode").value="custom";}val.textContent=p+"%";stats.replaceChildren(metric("Estimated matches",fmtMatches(q),q.n===null?"No positive pace":""),metric("Estimated playtime",fmtTime(q),"In-game estimate"),metric("MMR / match",signed(q.drift),"Expected average",sign(q.drift)));for(const b of presets.children)b.dataset.active=String(Number(b.textContent.replace("%",""))===p);paintProjection(result,current,targetMMR,scope);}
-  slider.addEventListener("input",()=>update(true));update(false);
-  const comparisons=panel("Compare win-rate scenarios","ad-forecast-comparison");
-  const list=E("div","ad-scenarios");for(const p of [.55,.60,.65,.70,.75,.80]){const q=projectionScenario(result,p),b=E("button","ad-scenario");b.type="button";b.append(E("small","",pct(p)+" WR"),E("strong","",q.n===null?"No climb":number(q.n)+" matches"),E("small","ad-note",fmtTime(q)));b.addEventListener("click",()=>{slider.value=String(Math.round(p*100));update(true);});list.append(b);}comparisons.append(list);note(comparisons,"Estimates use average rating changes and five minutes per match, excluding queues and overtime.");
- }else if(analyticsTab==="analyticsVolatility"){
-  const d=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)).map(m=>m.delta),n=d.length,avg=n?d.reduce((a,b)=>a+b,0)/n:NaN,sd=n>1?Math.sqrt(d.reduce((a,b)=>a+(b-avg)**2,0)/n):NaN;
-  const summary=panel("Rating swings","ad-wide");metrics(summary,metric("Volatility",Number.isFinite(sd)?"±"+sd.toFixed(1):"—","MMR standard deviation"),metric("Average change",signed(avg),"Per single match",sign(avg)),metric("Biggest gain",n?deltaText(Math.max(...d)):"—",null,"gain"),metric("Biggest loss",n?deltaText(Math.min(...d)):"—",null,"loss"));
-  const histogram=panel("MMR change distribution","ad-wide");
-  const groups=[[-Infinity,-15,"≤−15"],[-15,-5,"−15 to −5"],[-5,0,"−5 to 0"],[0,5,"0 to +5"],[5,15,"+5 to +15"],[15,Infinity,"≥+15"]].map(([a,b,label])=>({label,n:d.filter(v=>v>=a&&v<b).length,kind:b<=0?"loss":"gain"}));
-  const columns=E("div","ad-histogram"),max=Math.max(1,...groups.map(g=>g.n));for(const g of groups){const col=E("div","ad-hist-col"),track=E("div","ad-hist-track"),bar=E("i");bar.dataset.sign=g.kind;bar.style.height=(100*g.n/max)+"%";track.append(bar);col.append(E("strong","",String(g.n)),track,E("small","",g.label),E("small","ad-note",n?pct(g.n/n):"—"));columns.append(col);}histogram.append(columns);note(histogram,n+" single-match intervals · grouped intervals excluded");
-  const timeline=panel("Recent MMR changes","ad-wide");const chart=E("div","ad-swing-chart"),last=d.slice(-25),limit=Math.max(1,...last.map(Math.abs));for(const v of last){const c=E("div","ad-swing-col"),bar=E("i");bar.dataset.sign=sign(v);bar.style.height=(Math.abs(v)/limit*47)+"%";bar.title=deltaText(v)+" MMR";c.append(bar);chart.append(c);}timeline.append(chart);note(timeline,last.length?"Last "+last.length+" single-match intervals · oldest to newest":"No single-match changes recorded");
- }else if(analyticsTab==="analyticsHours"){
-  const [from,to]=baseWindow(),stats=timeOfDayStats(rows,from,to),eligible=stats.buckets.filter(g=>g.count>0),best=eligible.slice().sort((a,b)=>b.net/b.count-a.net/a.count)[0];
-  const names=["Late night","Morning","Afternoon","Evening"],times=["12 AM – 6 AM","6 AM – 12 PM","12 PM – 6 PM","6 PM – 12 AM"],icons=["☾","◒","☀","◓"];
-  const summary=panel("Best playing window","ad-wide");const tools=E("div","ad-period");tools.append(E("small","ad-note",fmtDate(from)+" – "+fmtDate(to)),select([[1,"24 hours"],[7,"7 days"],[30,"30 days"],[90,"90 days"],...(custom?[["custom","Custom range"]]:[])],custom?"custom":days,"Period",v=>{if(v!=="custom")root.querySelector('[data-history-range="'+(v==="90"?"all":v)+'"]')?.click();}));summary.append(tools);
-  metrics(summary,metric("Best recorded time",best?names[best.hour/6]:"—",best?signed(best.net/best.count)+" MMR / match":"No assigned matches"),metric("Assigned matches",String(eligible.reduce((a,g)=>a+g.count,0))),metric("Unassigned",String(stats.excluded),"Excluded from comparison"));
-  const windows=panel("Performance by time","ad-wide");const cards=E("div","ad-hour-grid"),max=Math.max(1,...eligible.map(g=>Math.abs(g.net/g.count)));
-  for(const g of stats.buckets){const idx=g.hour/6,card=E("article","ad-hour-card"),heading=E("div","ad-hour-head"),copy=E("div","");heading.append(E("span","ad-hour-icon",icons[idx]));copy.append(E("strong","",names[idx]),E("small","ad-note",times[idx]));heading.append(copy);if(g===best)heading.append(E("span","ad-best","Best"));card.append(heading);const v=g.count?g.net/g.count:NaN,main=E("strong","ad-hour-value",signed(v));main.dataset.sign=sign(v);card.append(main,E("small","ad-note","MMR per match"));const track=E("div","ad-progress"),fill=E("i");fill.dataset.sign=sign(v);fill.style.width=(g.count?Math.abs(v)/max*100:0)+"%";track.append(fill);card.append(track);line(card,"Recorded matches",String(g.count));line(card,"Net MMR",g.count?deltaText(g.net):"—",sign(g.net));cards.append(card);}windows.append(cards);note(windows,"Local time · only reliably assigned match intervals.");
- }else if(analyticsTab==="analyticsForm"){
-  const tail=recent.slice(-20),single=tail.filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)),w=single.filter(m=>m.outcome==="Win").length,l=single.length-w,n=tail.reduce((a,m)=>a+m.count,0),net=tail.reduce((a,m)=>a+m.delta,0);
-  const overview=panel("Last 20 recorded intervals","ad-wide");metrics(overview,metric("Win rate",single.length?pct(w/single.length):"—",w+"W · "+l+"L"),metric("Net MMR",n?deltaText(net):"—",n+" observed matches",sign(net)),metric("MMR / match",n?signed(net/n):"—",null,sign(net)));
-  const strip=E("div","ad-form-strip");for(const m of tail){const k=m.count===1&&m.outcome==="Win"?"gain":m.count===1&&m.outcome==="Loss"?"loss":"neutral",b=E("button","",k==="gain"?"W":k==="loss"?"L":"·");b.type="button";b.dataset.sign=k;b.title=m.outcome+" · "+deltaText(m.delta);b.addEventListener("click",()=>{const row=$("adMatch"+m.p.t+"-"+m.p.playlist_id);row?.scrollIntoView({block:"nearest",behavior:reduceMotion?"auto":"smooth"});row?.focus({preventScroll:true});});strip.append(b);}overview.append(strip);note(overview,"Oldest → newest · gray = grouped or unknown");
-  const list=panel("Match results","ad-wide");const rowsEl=E("div","ad-match-list");for(const m of tail.slice().reverse()){const row=E("div","ad-match-row");row.id="adMatch"+m.p.t+"-"+m.p.playlist_id;row.tabIndex=-1;const kind=m.count===1&&m.outcome==="Win"?"gain":m.count===1&&m.outcome==="Loss"?"loss":"neutral",badge=E("span","ad-result",m.count>1?m.count+" matches":m.outcome);badge.dataset.sign=kind;const change=E("strong","",deltaText(m.delta));change.dataset.sign=sign(m.delta);row.append(badge,change,E("span","ad-match-rating",number(m.p.mmr)+" MMR"),E("small","ad-note",fmtDate(m.p.t)+(m.count===1&&!m.confirmed?" · inferred":"")));rowsEl.append(row);}if(!tail.length)rowsEl.append(E("p","ad-note","No recorded results"));list.append(rowsEl);
- }
-}
- function paintProjection(result,current,targetMMR,scope){
-  const rate=chosenProjectionRate(result),q=projectionScenario(result,rate),pct=(rate*100).toFixed(1).replace(/\.0$/,"")+"%",chart=$("analyticsForecastSvg");
-  const basis=projectionBasis(result);
-  set("projectionMatches",q.n===null?"—":"~"+number(q.n));
-  set("projectionTime",q.n===null?"—":"~"+estimatedPlaytime(q.n));
-  set("projectionRequired",!Number.isFinite(result.required)?"—":result.required>1?">100%":(result.required*100).toFixed(1)+"%");
-  set("projectionRange",!result.ready?"Waiting for MMR":q.n===null?"No climb at "+pct:q.n===0?"MMR target reached":"At "+pct+" win rate"+(result.fallback?" · assumed MMR":result.lowSample?" · small sample":""));
-  set("projectionNote",basis+" · "+result.n+" eligible matches · Rank threshold approximate."+(!scope||scope!==confirmedSeason?" Scenario from selected recorded MMR.":""));
-  chart.replaceChildren();
-  if(!result.ready){const t=node("text",{x:120,y:35,"text-anchor":"middle",fill:"var(--muted)","font-size":11},chart);t.textContent="Waiting for recorded MMR";set("analyticsForecastCaption","No MMR available");return;}
-  const horizon=q.n!==null&&q.n>0?q.n:projectionBudget,forecast=current+q.drift*horizon;
-  const endMMR=q.n===0?current:q.n!==null?targetMMR:forecast;
-  const lo=Math.min(current,targetMMR,endMMR),hi=Math.max(current,targetMMR,endMMR),span=Math.max(1,hi-lo);
-  const y=v=>58-(v-lo)/span*43;
-  node("line",{x1:9,x2:231,y1:y(targetMMR),y2:y(targetMMR),stroke:"#e6bd62","stroke-dasharray":"3 4","stroke-opacity":.75},chart);
-  node("path",{d:"M10 "+y(current)+" L230 "+y(endMMR),stroke:q.drift<0?"#f06478":"var(--control-accent)","stroke-width":2.4,"stroke-dasharray":"5 4",fill:"none"},chart);
-  node("circle",{cx:10,cy:y(current),r:3.5,fill:"var(--control-accent)"},chart);
-  node("circle",{cx:230,cy:y(endMMR),r:4,fill:q.n!==null?"#e6bd62":q.drift<0?"#f06478":"var(--control-accent)"},chart);
-  set("analyticsForecastCaption",q.n===0?"MMR target reached":q.n!==null?"~"+number(q.n)+" matches · "+pct+" WR":number(endMMR)+" MMR after "+horizon+" matches · "+pct+" WR");
-  chart.setAttribute("aria-label","Estimated MMR from "+number(current)+" to "+number(endMMR)+" at "+pct+" win rate");
-  const detailChart=$("analyticsDetailForecast");if(detailChart){detailChart.replaceChildren(...Array.from(chart.children,el=>el.cloneNode(true)));detailChart.setAttribute("aria-label",chart.getAttribute("aria-label"));set("analyticsDetailForecastNote",$("analyticsForecastCaption").textContent);}
- }
- function renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope){
-  const rank=$("analyticsRank"),tier=useLive?live.tier:latest?.tier,modeName=({10:"1v1",11:"2v2",13:"3v3"})[mode];
-  rank.replaceChildren();
-  if(Number.isInteger(tier)&&tier>0&&tier<=22)rank.append(rankBadgeImage(tier,"analytics-rank-emblem"));
-  const copy=document.createElement("div"),name=document.createElement("strong"),sub=document.createElement("small");
-  name.textContent=Number.isInteger(tier)?rankName(tier):"Rank unavailable";sub.textContent=modeName+" · "+(scope||"All seasons")+(useLive?"":" · Recorded");copy.append(name,sub);rank.append(copy);
-  set("analyticsCurrent",number(current));const p=visiblePeakPoint(rows),stored=verifiedPeaks.get(mode),hp=historicalPeakRecord(filtered(mode),stored);
-  const scopedPeak=validHistoricalPeak(stored)&&scope&&seasonKey(stored.season)===scope?Number(stored.peak_mmr):NaN;
-  const seasonPeak=Math.max(p?.mmr??-Infinity,Number.isFinite(scopedPeak)?scopedPeak:-Infinity,Number.isFinite(current)?current:-Infinity);
-  set("analyticsSeasonPeak",number(seasonPeak));set("analyticsLifetimePeak",number(hp.mmr));
-  const seasonStats=periodMatchStats(rows,rows[0]?.t??0,rows.at(-1)?.t??0);
-  set("analyticsSeasonChange",seasonStats.matches?deltaText(seasonStats.net):"—");historySign($("analyticsSeasonChange"),seasonStats.net);
-  set("analyticsForecastCurrent",number(current));set("analyticsForecastTarget",number(targetMMR));
-  paintProjection(result,current,targetMMR,scope);
-  const singles=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)),d=singles.map(m=>m.delta),avg=d.length?d.reduce((x,y)=>x+y,0)/d.length:NaN;
-  const sigma=d.length>=2?Math.sqrt(d.reduce((x,y)=>x+(y-avg)**2,0)/d.length):NaN;
-  set("analyticsSwing",Number.isFinite(sigma)?"±"+sigma.toFixed(1)+" MMR":"—");$("analyticsSwingBar").style.width=Number.isFinite(sigma)?Math.min(100,sigma/25*100)+"%":"0%";set("analyticsSwingNote",d.length>=2?d.length+" single-match intervals":"Need 2 single-match intervals");
-  const [from,to]=baseWindow(),stats=timeOfDayStats(rows,from,to),names=["Late night","Morning","Afternoon","Evening"],icons=["☾","◒","☀","◓"],hours=$("analyticsHoursRows");
-  hours.replaceChildren();const ordered=stats.buckets.filter(g=>g.count>0).sort((a,b)=>b.net/b.count-a.net/a.count).slice(0,2);
-  for(const g of ordered){const line=document.createElement("div"),label=document.createElement("span"),value=document.createElement("strong"),n=g.net/g.count;label.textContent=icons[g.hour/6]+" "+names[g.hour/6]+" · "+g.count+" matches";value.textContent=(n>0?"+":"")+n.toFixed(1);historySign(value,n);line.append(label,value);hours.append(line);}
-  if(!ordered.length){const empty=document.createElement("small");empty.textContent="No reliably timed matches";hours.append(empty);}
-  set("analyticsHoursNote","Selected graph period"+(stats.excluded?" · "+stats.excluded+" unassigned matches":""));
-  const tail=recent.slice(-20),classified=tail.filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)),winCount=classified.filter(m=>m.outcome==="Win").length;
-  set("analyticsFormRate",classified.length?(100*winCount/classified.length).toFixed(1)+"%":"—");
-  const formCount=tail.reduce((n,m)=>n+m.count,0),formNet=tail.reduce((n,m)=>n+m.delta,0);
-  set("analyticsFormNet",formCount?(formNet>0?"+":"")+(formNet/formCount).toFixed(1):"—");historySign($("analyticsFormNet"),formNet);
- }
-
- $("projectionTarget").addEventListener("change",()=>{projectionTargets.set(mode,Number($("projectionTarget").value));renderRankProjection();});
- $("projectionBudget").addEventListener("change",()=>{projectionBudget=Number($("projectionBudget").value)||20;renderRankProjection();});
- $("projectionRateMode").addEventListener("change",()=>{projectionRateMode=$("projectionRateMode").value;renderRankProjection();});
+ #personalDashboard[data-view="analytics"]>.dashboard-history{width:100%;min-width:0;margin:0}
+ #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px;margin:0;padding:0;border:0;background:none;box-shadow:none}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1/-1;min-width:0;margin:0}
+ #personalDashboard[data-view="analytics"] #mmrPreview>:is(.history-metrics,.history-time-analysis){display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#rankGoal{grid-column:1/-1}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{min-width:0;display:block}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-plot{display:block;width:100%;min-width:0;height:auto}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{display:block;width:100%;height:clamp(250px,36vh,420px);min-height:0;max-height:none}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:inline-block}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:none!important}
+ #rankGoal{margin:0;min-width:0;padding:16px;border:1px solid color-mix(in srgb,var(--control-accent) 30%,var(--border));border-radius:14px;background:var(--panel);box-sizing:border-box}
+ .goal-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.goal-heading h3{font-size:17px;line-height:1.2;margin:0 0 4px}.goal-heading small,#rankGoal small,#rankGoal label{font-size:11px;color:var(--muted);line-height:1.4}.goal-heading label{display:flex;align-items:center;gap:6px;flex-shrink:0}
+ .goal-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.goal-settings,.goal-outlook{min-width:0}
+ .goal-route{display:flex;justify-content:space-between;align-items:center;gap:10px}.goal-route>div{display:grid;gap:3px}.goal-route>div:last-child{text-align:right}.goal-route strong{font-size:clamp(26px,3vw,36px);line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.035em}.goal-route>div:last-child strong{color:#e5bd65}.goal-arrow{color:var(--muted);font-size:24px}
+ .goal-progress{height:7px;background:var(--border);border-radius:9px;overflow:hidden;margin:12px 0 6px}.goal-progress i{display:block;height:100%;width:0;background:var(--control-accent);border-radius:9px}.goal-gap{text-align:center;font-size:12px;color:var(--muted)}
+ .goal-slider-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:19px 0 5px}.goal-slider-head strong{font-size:22px;color:var(--control-accent);font-variant-numeric:tabular-nums}#goalRate{display:block;width:100%;accent-color:var(--control-accent);margin:8px 0}
+ .goal-rate-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.goal-rate-actions button{font-size:11px;padding:6px 9px;border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:7px;min-height:28px}.goal-rate-actions button[aria-pressed="true"]{border-color:var(--control-accent);color:var(--control-accent)}
+ .goal-sample{display:flex;gap:6px 10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:12px}.goal-sample span:first-child{color:#69d9a2}.goal-sample span:nth-child(2){color:#ff8497}
+ .goal-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.goal-metrics>div{display:grid;gap:5px;padding:8px 10px;border-bottom:1px solid var(--border);min-width:0}.goal-metrics strong{font-size:clamp(18px,2.4vw,26px);line-height:1.15;letter-spacing:-.02em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ #goalDrift[data-sign="gain"]{color:#69d9a2}#goalDrift[data-sign="loss"]{color:#ff8497}
+ #goalChart{display:block;width:100%;height:auto;max-height:240px;margin:6px 0 0;overflow:visible}
+ .goal-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 14px;font-size:10px;color:var(--muted)}.goal-legend span{display:flex;align-items:center;gap:5px}.goal-legend i{width:16px;height:0;border-top:2px solid var(--control-accent)}.goal-legend span:nth-child(2) i{border-top:2px dashed var(--muted)}.goal-legend span:nth-child(3) i{border-top:2px dashed #e5bd65}
+ .goal-chart-note{font-size:11px;color:var(--muted);text-align:center;margin-top:7px}
+ .goal-footer{margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}.goal-footer>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px}.goal-footer strong{font-size:16px;font-variant-numeric:tabular-nums}.goal-footer details{max-width:440px;font-size:11px;color:var(--muted)}.goal-footer summary{cursor:pointer}.goal-footer details[open]{flex-basis:100%}
+ @media(min-width:800px){.goal-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.85fr);gap:24px}.goal-settings{border-right:1px solid var(--border);padding-right:20px}}
+ @media(max-width:480px){#rankGoal{padding:12px}.goal-heading{flex-wrap:wrap}.goal-metrics>div{padding:6px 4px}.goal-metrics strong{font-size:18px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:260px}}
+ `;document.head.append(goalCSS);root.querySelector(".dashboard-chart").after(goal);
  function renderRankProjection(){
-  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;analyticsBottom.hidden=!active;analyticsNav.hidden=!active;analyticsDetail.hidden=!active||analyticsTab==="mmrPreview";if(!active)return;
-  const rows=seasonRows(mode),scope=activeSeason(),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
-  const useLive=live&&!live.stale&&Number.isFinite(live.mmr),current=useLive?live.mmr:latest?.mmr;
-  const targets=rankGuides[mode]||[],picker=$("projectionTarget"),sig=JSON.stringify(targets);
-  if(picker.dataset.options!==sig){picker.replaceChildren(...targets.map(([mmr,name])=>{const o=document.createElement("option");o.value=String(mmr);o.textContent=name+" · ≈"+mmr+" MMR";return o;}));picker.dataset.options=sig;}
-  const chosen=projectionTargets.get(mode)??targets.find(([mmr])=>mmr>current)?.[0]??targets.at(-1)?.[0];picker.value=String(chosen);
-  const target=targets.find(([mmr])=>mmr===Number(picker.value));const targetMMR=target?.[0];
-  set("projectionCurrentLabel",useLive?"Current MMR":"Latest recorded MMR");set("projectionCurrent",number(current));set("projectionTargetName",target?.[1]||"Target");set("projectionTargetMMR",number(targetMMR));
-  const gap=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.ceil(targetMMR-current)):NaN;
-  set("projectionGap",Number.isFinite(gap)?gap?number(gap)+" MMR to target":"MMR target reached":"No recorded MMR");
-  const lower=targets.filter(([mmr])=>mmr<targetMMR).at(-1)?.[0]??0;
-  $("projectionProgress").style.width=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
-  const allIntervals=recordedIntervals(rows),recent=allIntervals.slice(-50);
-  const usable=recent.filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0)));
-  const verified=usable.filter(m=>m.confirmed),strict=verified.length>=10&&verified.filter(m=>m.outcome==="Win").length>=3&&verified.filter(m=>m.outcome==="Loss").length>=3;
-  const sample=strict?verified:usable;
-  const wins=sample.filter(m=>m.outcome==="Win").map(m=>m.delta),losses=sample.filter(m=>m.outcome==="Loss").map(m=>-m.delta);
-  const result=calculateRankProjection(current,targetMMR,wins,losses,projectionBudget);
-  renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope);
-  analyticsModel={rows,current,targetMMR,result,recent,scope};renderAnalyticsDetail();
-  const pct=p=>Number.isFinite(p)?(p*100).toFixed(1)+"%":"—",duration=n=>n===null||!Number.isFinite(n)?"—":estimatedPlaytime(n);
-  const form=$("projectionForm");form.replaceChildren();for(const m of recent.slice(-20)){const bar=document.createElement("i");bar.dataset.result=m.outcome;bar.dataset.inferred=String(!m.confirmed);bar.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+(m.confirmed?"Streak-supported":"Inferred or grouped");form.append(bar);}
-  set("projectionFormLabel",sample.length?sample.length+" eligible intervals":"No eligible matches");
-  set("projectionRates",sample.length?"Win rate "+pct(result.rate)+" · Avg win +"+(Number.isFinite(result.gain)?result.gain.toFixed(1):"—")+" · Avg loss −"+(Number.isFinite(result.loss)?result.loss.toFixed(1):"—"):"No single-match sample");
-  $("projectionRateMode").value=projectionRateMode;paintProjection(result,current,targetMMR,scope);
-
+  const active=$("personalDashboard")?.dataset.view==="analytics";goal.hidden=!active;if(!active)return;
+  const scope=activeSeason(),rows=seasonRows(mode),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
+  const useLive=!!(live&&!live.stale&&Number.isFinite(live.mmr)),current=useLive?live.mmr:latest?.mmr;
+  const targets=rankGuides[mode]||[],picker=$("goalTarget"),sig=JSON.stringify(targets);
+  if(picker.dataset.options!==sig){picker.replaceChildren(...targets.map(([v,name])=>{const o=document.createElement("option");o.value=String(v);o.textContent=name+" · "+number(v);return o;}));picker.dataset.options=sig;}
+  const chosen=goalTargets.get(mode)??targets.find(([v])=>v>current)?.[0]??targets.at(-1)?.[0];picker.value=String(chosen);
+  const target=targets.find(([v])=>v===Number(picker.value)),targetMMR=target?.[0];
+  const intervals=recordedIntervals(rows).filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0))).slice(-50);
+  const model=calculateRankProjection(current,targetMMR,intervals.filter(m=>m.outcome==="Win").map(m=>m.delta),intervals.filter(m=>m.outcome==="Loss").map(m=>-m.delta),goalBudget,goalRates.get(mode)??null);
+  const {gain,loss,n,recent,gap,rate,drift,recentDrift,matches,required}=model,pct=v=>Number.isFinite(v)?(v*100).toFixed(1).replace(/\.0$/,"")+"%":"—";
+  set("goalScope",(scope||"All recorded seasons")+" · "+(useLive?"Current rating":"Recorded rating"));
+  set("goalCurrent",number(current));set("goalRankName",target?.[1]||"Target");set("goalTargetMMR",number(targetMMR));
+  const lower=targets.filter(([v])=>v<targetMMR).at(-1)?.[0]??0;
+  $("goalProgress").style.width=Number.isFinite(gap)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
+  set("goalGap",!Number.isFinite(gap)?"No rating recorded":gap===0?"MMR target reached":number(Math.ceil(gap))+" MMR remaining");
+  $("goalRate").value=String(Math.round(rate*100));set("goalRateValue",pct(rate));
+  $("goalAuto").setAttribute("aria-pressed",String(!goalRates.has(mode)));$("goalRecent").disabled=!Number.isFinite(recent);$("goalRecent").setAttribute("aria-pressed",String(goalRates.has(mode)&&goalRates.get(mode)===recent));
+  goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.setAttribute("aria-pressed",String(goalRates.has(mode)&&goalRates.get(mode)===Number(b.dataset.goalRate)/100)));
+  set("goalWin","Avg win +"+gain.toFixed(1));set("goalLoss","Avg loss −"+loss.toFixed(1));set("goalSample",n+" matches · "+pct(recent)+" WR");
+  set("goalMatches",matches===null?"—":"~"+number(matches));set("goalTime",matches===null?"—":"~"+estimatedPlaytime(matches));set("goalDrift",(drift>0?"+":"")+drift.toFixed(2));$("goalDrift").dataset.sign=drift>0?"gain":drift<0?"loss":"neutral";
+  set("goalRequired",Number.isFinite(required)?required>1?">100%":pct(required):"—");$("goalBudget").value=String(goalBudget);
+  set("goalNote",(model.fallback?"Missing win/loss average assumed 9 MMR. ":model.lowSample?"Small recorded sample. ":"")+"Single-match results only; inferred outcomes may be included. Rank thresholds are approximate. Time assumes five minutes per match, excluding queues and overtime. The chart shows expected MMR, not guaranteed results.");
+  drawGoalChart(current,targetMMR,model);
+  goal.dataset.recent=Number.isFinite(recent)?String(recent):"";
  }
+ function drawGoalChart(current,target,model){
+  const chart=$("goalChart");chart.replaceChildren();
+  if(!Number.isFinite(current)||!Number.isFinite(target)){node("text",{x:300,y:100,"text-anchor":"middle",fill:"var(--muted)","font-size":13},chart).textContent="No recorded MMR";set("goalChartNote","Choose a playlist with recorded rating.");return;}
+  const horizon=model.matches!==null&&model.matches>0?Math.min(150,Math.max(10,Math.ceil(model.matches/10)*10)):goalBudget;
+  const selectedEnd=current+model.drift*horizon,recentEnd=Number.isFinite(model.recentDrift)?current+model.recentDrift*horizon:current;
+  const low=Math.min(current,target,selectedEnd,recentEnd),high=Math.max(current,target,selectedEnd,recentEnd),raw=Math.max(20,high-low),step=raw<=50?10:raw<=125?25:raw<=250?50:raw<=500?100:Math.ceil(raw/4/100)*100;
+  const lo=Math.floor((low-step*.2)/step)*step,hi=Math.ceil((high+step*.2)/step)*step;
+  const l=56,r=584,t=16,b=172,x=m=>l+(r-l)*m/horizon,y=v=>b-(b-t)*(v-lo)/Math.max(1,hi-lo);
+  for(let v=lo;v<=hi;v+=step){node("line",{x1:l,x2:r,y1:y(v),y2:y(v),stroke:"var(--border)","stroke-opacity":.65},chart);node("text",{x:l-8,y:y(v)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},chart).textContent=number(v);}
+  for(let k=0;k<=4;k++){const m=Math.round(horizon*k/4);node("text",{x:x(m),y:191,"text-anchor":k===0?"start":k===4?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=String(m);}
+  node("text",{x:(l+r)/2,y:207,"text-anchor":"middle",fill:"var(--muted)","font-size":10},chart).textContent="Matches";
+  node("line",{x1:l,x2:r,y1:y(target),y2:y(target),stroke:"#e5bd65","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
+  if(Number.isFinite(model.recentDrift))node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(recentEnd),fill:"none",stroke:"var(--muted)","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
+  node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(selectedEnd)+" L"+x(horizon)+" "+b+" L"+x(0)+" "+b+" Z",fill:"var(--control-accent)","fill-opacity":.07},chart);
+  node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(selectedEnd),fill:"none",stroke:"var(--control-accent)","stroke-width":2.5,"stroke-linecap":"round"},chart);
+  node("circle",{cx:x(0),cy:y(current),r:4,fill:"var(--control-accent)"},chart);
+  if(model.matches!==null&&model.matches>0&&model.matches<=horizon)node("circle",{cx:x(model.matches),cy:y(current+model.drift*model.matches),r:4,fill:"#e5bd65",stroke:"var(--panel)","stroke-width":1.5},chart);
+  chart.setAttribute("aria-label","Expected MMR from "+number(current)+" to "+number(selectedEnd)+" after "+horizon+" matches; target "+number(target));
+  set("goalChartNote",model.matches===0?"MMR target reached":model.matches===null?"No upward path at this win rate · adjust the slider":model.matches>horizon?"Showing first "+horizon+" matches · target is beyond the chart":"Expected "+number(selectedEnd)+" MMR after "+horizon+" matches");
+ }
+ $("goalTarget").addEventListener("change",()=>{goalTargets.set(mode,Number($("goalTarget").value));renderRankProjection();});
+ $("goalRate").addEventListener("input",()=>{goalRates.set(mode,Number($("goalRate").value)/100);renderRankProjection();});
+ $("goalAuto").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});
+ $("goalRecent").addEventListener("click",()=>{if(goal.dataset.recent!==""){goalRates.set(mode,Number(goal.dataset.recent));renderRankProjection();}});
+ goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.addEventListener("click",()=>{goalRates.set(mode,Number(b.dataset.goalRate)/100);renderRankProjection();}));
+ $("goalBudget").addEventListener("change",()=>{goalBudget=Number($("goalBudget").value)||20;renderRankProjection();});
  function latestSession(all){
   let session=null;
   for(let i=1;i<all.length;i++){
@@ -4204,7 +3790,7 @@ function initRecordedHistory(){
   set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
   set("historyLifetimeValue",hasReference?number(reference)+" MMR":"—");set("historyLifetimeRange",historical.t!==null?fmtDate(historical.t):"Date unavailable");set("historyLifetimeGap",hasReference&&all.length?number(reference-all.at(-1).mmr)+" MMR to peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
-  renderDashboardSummaries(all,storedPeak);renderHistoryDashboard();renderRankProjection();
+  renderDashboardSummaries(all,storedPeak);renderHistoryDashboard();try{renderRankProjection();}catch(err){console.error("Rank goal rendering failed",err);}
   for(const playlist of [10,11,13])overviewWeekStats.set(playlist,periodMatchStats(filtered(playlist),viewNow-7*DAY,viewNow));
   document.dispatchEvent(new Event("rl:ranking-week-updated"));
   document.querySelectorAll("#mainModes .mode-card[data-playlist]").forEach(card=>paintOverviewWeek(card,card.dataset.playlist));
