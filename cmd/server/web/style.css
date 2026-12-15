@@ -1299,10 +1299,11 @@ main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
 .personal-dashboard[data-view="overview"] .dashboard-season-row:last-child .dashboard-season-track span{background:linear-gradient(180deg,#f6ce70,#715021);border-color:#edc77d;box-shadow:0 0 12px #edc77d30}
 
 
-/* Reference polish: artwork stays theme-specific; no example identities or values. */
-:root[data-theme="kaoruko"]{--bg:#0d0913;--panel:rgba(17,12,25,.93);--panel2:rgba(29,19,41,.94);--border:#4d345f;--border-hover:#c180e1;--feature-border:#9557b0;--text:#fcf6ff;--muted:#c6b7d2;--accent:#dca4f8;--control-accent:#d18cf2;--feature-glow:rgba(175,87,220,.2);--shadow:#06030b99}
-:root[data-theme="kaoruko"] .bg-kaoruko{background-image:linear-gradient(90deg,rgba(15,8,24,.15),rgba(15,8,24,.42) 16%,#100b19f2 38%,#100b19f5),url("/assets/bg-kaoruko.jpeg");background-size:100% 100%,auto 100%;background-position:center,left center;background-repeat:no-repeat}
-:root[data-theme="kaoruko"] .personal-dashboard[data-view="overview"] #mmrPreview{--history-line:#d28af7;--history-gain:#e9b4ff;--history-loss:#a36bd4;--mmr-gain:#56eaa4;--mmr-loss:#ff647d}
+/* Purple is an independent opt-in theme; preserve the original Kaoruko palette and artwork. */
+:root[data-theme="purple"]{color-scheme:dark;--bg:#0d0913;--panel:rgba(17,12,25,.93);--panel2:rgba(29,19,41,.94);--border:#4d345f;--border-hover:#c180e1;--feature-border:#9557b0;--text:#fcf6ff;--muted:#c6b7d2;--accent:#dca4f8;--accent-dark:#21102c;--control-accent:#d18cf2;--feature-glow:rgba(175,87,220,.2);--shadow:#06030b99;--shadow-strong:#06030bcc;--glow:#3a214e}
+:root[data-theme="purple"] body{background:radial-gradient(ellipse at 0% 25%,#2a153c 0%,transparent 42%),radial-gradient(ellipse at 100% 100%,#20122e 0%,transparent 45%),#0d0913;background-attachment:fixed}
+:root[data-theme="purple"] .history-card{--history-line:#d28af7;--history-gain:#e9b4ff;--history-loss:#a36bd4;--mmr-gain:#56eaa4;--mmr-loss:#ff647d}
+.swatch-purple{background:linear-gradient(135deg,#20122e 50%,#d18cf2 50%)}
 .dashboard-social-icon{display:grid;place-items:center;width:49px;height:49px;flex:none;border:1px solid var(--border);border-radius:13px;background:linear-gradient(150deg,var(--panel2),var(--panel));color:var(--text);cursor:pointer;transition:border-color .18s,box-shadow .18s}
 .dashboard-social-icon:hover,.dashboard-social-icon:focus-visible{border-color:var(--control-accent);box-shadow:0 0 12px color-mix(in srgb,var(--control-accent) 40%,transparent)}
 .dashboard-social-icon[data-brand="twitch"]{color:#c589ff}
@@ -1325,7 +1326,7 @@ main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
 .personal-dashboard[data-view="overview"] .dashboard-rewards .reward-box{background:transparent;border:0;text-align:center;padding:9px;box-shadow:none}
 .personal-dashboard[data-view="overview"] .dashboard-rewards .reward-box .stat-value{font-size:25px}
 .personal-dashboard[data-view="overview"] .dashboard-rewards .reward-progress{margin:10px 4px 4px;height:14px;border-radius:12px;overflow:hidden;border:1px solid var(--border);background:var(--panel2)}
-.reward-progress>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#9142ce,#d6a2ff);width:0;box-shadow:0 0 12px #c785ff88;transition:width .3s}
+.reward-progress>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--control-accent) 60%,var(--panel)),var(--control-accent));width:0;box-shadow:0 0 12px color-mix(in srgb,var(--control-accent) 50%,transparent);transition:width .3s}
 .personal-dashboard[data-view="overview"] #mmrPreview .history-metric-grid>.history-metric{align-items:center;text-align:center;justify-content:center;gap:5px}
 .personal-dashboard[data-view="overview"] #mmrPreview .history-metric-head{justify-content:center}
 .personal-dashboard[data-view="overview"] #mmrPreview .history-metric-head svg{display:none}
