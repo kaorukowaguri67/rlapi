@@ -1,0 +1,19 @@
+package main
+import("math";"testing";"time")
+func TestRankModelAllPlaylists(t *testing.T){
+ for _,id:=range []int{10,11,13}{
+  d,e:=buildRankModel(id,25,25,time.Unix(1800000000,0));if e!=nil||!d.Estimated||d.SeasonVerified||d.PlaylistVerified||d.LiveCalibration||len(d.Ranks)!=22{t.Fatalf("invalid forecast %d: %v",id,e)}
+  sum:=0.0;prev:=101.0
+  for i,r:=range d.Ranks{sum+=r.Percent;if r.Tier!=i+1||r.Percent<0||r.TopPercent>prev||r.HistoricalTopLow>r.HistoricalTopHigh{t.Fatal("invalid rank row")};prev=r.TopPercent}
+  if math.Abs(sum-100)>1e-8||math.Abs(d.Ranks[0].TopPercent-100)>1e-8{t.Fatal("not normalized")}
+ }
+}
+func TestRankModelHistoricalAndScope(t *testing.T){
+ d,e:=buildRankModel(11,23,25,time.Now());if e!=nil||d.Estimated||!d.SeasonVerified||!d.PlaylistVerified||d.Ranks[18].Percent!=.869{t.Fatal("historical table misrepresented")}
+ if _,e=buildRankModel(11,24,25,time.Now());e==nil{t.Fatal("unverified historical gap accepted")}
+ if _,e=buildRankModel(11,26,25,time.Now());e==nil{t.Fatal("future season accepted")}
+ if _,e=buildRankModel(99,25,25,time.Now());e==nil{t.Fatal("invalid playlist accepted")}
+}
+func TestRankModelBacktest(t *testing.T){
+ d,e:=buildRankModel(11,25,25,time.Now());if e!=nil||d.BacktestSeason!=23||d.BacktestMAE<=0||d.BacktestLatestMAE<=0{t.Fatal("missing holdout test")}
+}

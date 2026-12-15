@@ -1508,6 +1508,7 @@ func main() {
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
  mux.HandleFunc("GET /rank-distribution",distributionPublicHandler)
+ mux.HandleFunc("GET /rank-distribution/model",rankModelHandler)
  mux.HandleFunc("POST /debug/rank-distribution/import",ownerDashboardOnly(distributionImportHandler))
  mux.HandleFunc("GET /debug/ballchasing",ownerDashboardOnly(ballchasingDebugHandler))
  mux.HandleFunc("POST /debug/ballchasing",ownerDashboardOnly(ballchasingDebugHandler))

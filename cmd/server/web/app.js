@@ -406,6 +406,23 @@ const rlPerf=(()=>{
   $("perfDistributionStatus")?.addEventListener("click",()=>void debugDistribution("GET"));
   $("perfDistributionMode")?.addEventListener("change",()=>void debugDistribution("GET"));
 
+  $("perfRankModelTest")?.addEventListener("click",async()=>{
+    if(!enabled)return;
+    const b=$("perfRankModelTest"),out=$("perfRankModelResult"),mode=$("perfRankModelMode");
+    if(!b||!out||!mode)return;b.disabled=true;out.textContent="Calculating historical model…";
+    try{
+      const r=await fetch("/rank-distribution/model?playlist="+encodeURIComponent(mode.value),{cache:"no-store",signal:AbortSignal.timeout(12000)});
+      const v=await r.json();if(!r.ok||!v.data)throw Error(v.error||v.reason||"Model unavailable");const d=v.data;
+      const lines=["Model: "+d.model,"Season: "+d.season,"Status: "+(d.estimated?"Estimated — not live":"Official historical"),"Confidence: "+d.confidence,"Official baselines: "+d.baseline_seasons.join(", "),"Weights: "+d.weights.map(x=>(x*100).toFixed(1)+"%").join(", "),"Current-season calibration: "+(d.live_calibration?"Enabled":"Disabled"),d.live_calibration_reason,"Holdout test S"+d.backtest_season+": mean tier error "+d.backtest_mae_pp.toFixed(3)+" percentage points","Latest-season-only comparison: "+d.backtest_latest_mae_pp.toFixed(3)+" pp","Rank percentage sum: "+d.ranks.reduce((a,r)=>a+r.percent,0).toFixed(3)+"%","Population count: Unknown","Calculated: "+new Date(d.fetched_at*1000).toLocaleString(),"","Rank | Share | Top % | Historical top range"];
+      for(const row of d.ranks)lines.push(rankName(row.tier)+" | "+row.percent.toFixed(3)+"% | "+row.top_percent.toFixed(3)+"% | "+row.historical_top_low.toFixed(3)+"–"+row.historical_top_high.toFixed(3)+"%");
+      lines.push("","Official source tables:",...d.source_urls);
+      out.textContent=lines.join("\n");
+      document.dispatchEvent(new Event("rl:distribution-debug-updated"));
+    }catch(e){out.textContent=String(e.message||"Model test failed");}
+    finally{b.disabled=false;}
+  });
+
+
   $("perfWorkspace")?.addEventListener("click",workspace);
   $("perfCompact")?.addEventListener("click",()=>$("perfDashboard").classList.toggle("perf-compact"));
   $("perfTheme")?.addEventListener("click",()=>openThemeModal());
@@ -3033,7 +3050,7 @@ function initLiveLeaderboard(){
 
 function initRankingDashboard(){
  const $=id=>document.getElementById(id),root=$("personalDashboard");if(!$("rankingGlobal"))return;
- const modes=[10,11,13],labels={10:"1v1",11:"2v2",13:"3v3"},boards=new Map(),distributions=new Map(),positionHistory=new Map();
+ const modes=[10,11,13],labels={10:"1v1",11:"2v2",13:"3v3"},boards=new Map(),distributions=new Map(),distributionModels=new Map(),positionHistory=new Map();
  let selected=Number($("overviewBoardMode")?.value)||11,request=0,loadedScope="",lastLoad=0;
  const current=()=>seasonKey($("currentSeasonLabel")?.textContent),scope=()=>seasonKey($("dashboardSeasonPicker")?.value)||($("dashboardSeasonPicker")?.value==="all"?"":current());
  function seasonKey(s){const m=String(s||"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):""}
@@ -3061,19 +3078,25 @@ function initRankingDashboard(){
   const peak=candidates.sort((a,b)=>b.tier-a.tier||b.mmr-a.mmr)[0];badge($("rankingPeakBadge"),peak?.tier);text("rankingPeakRank",peak?rankName(peak.tier):"Not recorded");text("rankingPeakMMR",fmt(peak?.mmr)+" MMR");
  }
  function renderDistribution(){
-  const source=distributions.get(selected),s=scope(),d=source?.data;
-  // Both playlist and season must be verified; never silently display another table.
-  const ownerConfirmed=d?.collection_method==="owner-pasted-table"&&d.season_confirmation==="owner";
-  const valid=d?.playlist_verified===true&&(d.season_verified===true||ownerConfirmed)&&seasonKey(d.season)===s&&Number(d.playlist_id)===selected&&Array.isArray(d.ranks)&&d.ranks.length===22&&d.total_players>0;
+  const s=scope(),source=distributions.get(selected)?.data,model=distributionModels.get(selected+"|"+s)?.data;
+  const matches=x=>!!s&&seasonKey(x?.season)===s&&Number(x?.playlist_id)===selected&&Array.isArray(x?.ranks)&&x.ranks.length===22;
+  const official=model?.collection_method==="official-historical"&&model.season_verified===true&&model.playlist_verified===true&&matches(model);
+  const confirmed=source?.collection_method==="owner-pasted-table"&&source?.season_confirmation==="owner";
+  const observed=matches(source)&&source.playlist_verified===true&&(source.season_verified===true||confirmed)&&source.total_players>0;
+  const forecast=matches(model)&&model.estimated===true&&model.collection_method==="historical-model";
+  // Official full-population results first; matching observed sample next; model only as fallback.
+  const d=official?model:observed?source:forecast?model:null,valid=!!d,estimated=!!d?.estimated,history=valid&&d.collection_method==="official-historical";
   const rows=valid?d.ranks:[],groups=[["Bronze",1,3],["Silver",4,6],["Gold",7,9],["Plat",10,12],["Diamond",13,15],["Champ",16,18],["GC I",19,19],["GC II",20,20],["GC III",21,21],["SSL",22,22]];
   const grid=$("rankingDistributionBars");grid.replaceChildren();grid.dataset.full="true";
   const sums=groups.map(([,a,b])=>valid?rows.filter(r=>r.tier>=a&&r.tier<=b).reduce((n,r)=>n+Number(r.percent),0):null),max=Math.max(1,...sums.filter(Number.isFinite)),rank=currentRank(selected,s);
-  for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":pct.toFixed(1)+"%"));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · awaiting verified data":label+" · "+pct.toFixed(2)+"% of tracked players";grid.append(col);}
-  text("rankingDistributionNote",valid?"Tracker Network"+(ownerConfirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Awaiting verified season and playlist data");
+  const fmtPct=n=>n.toFixed(n<.1?3:n<1?2:1)+"%";
+  for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":fmtPct(pct)));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · no matching distribution":label+" · "+fmtPct(pct)+(estimated?" estimated":history?" official historical":" of tracked players");grid.append(col);}
+  const note=estimated?"Estimated · S21–23 baseline · low confidence · not live":history?"Official Psyonix · "+s:valid?"Tracker Network"+(confirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No distribution for this season";
+  text("rankingDistributionNote",note);
   const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
-  text("rankingPercentileValue",percent===null?"—":percent.toFixed(1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
-  text("rankingPercentileCaption",top===null?"No verified distribution":"Top "+top.toFixed(top<1?2:1)+"% of tracked players");
-  $("rankingPercentile").title=top===null?"": "Rank-tier estimate, not exact individual worldwide percentile. Source: Tracker Network.";
+  text("rankingPercentileValue",percent===null?"—":(estimated?"≈ ":"")+percent.toFixed(percent>99?2:1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
+  text("rankingPercentileCaption",top===null?"No matching distribution":(estimated?"Estimated top ":history?"Historical top ":"Top ")+fmtPct(top)+(estimated?" · historical model":history?" · end of season":" of tracked players"));
+  $("rankingPercentile").title=top===null?"":estimated?"Low-confidence historical forecast, not current global position. Historical top-percent range: "+fmtPct(own.historical_top_low)+"–"+fmtPct(own.historical_top_high)+" (not a confidence interval).":history?"Official end-of-season rank-tier percentile, not exact individual position.":"Rank-tier estimate among Tracker accounts, not exact worldwide position.";
  }
  function renderPosition(){
   const s=scope(),d=boards.get(selected),live=s&&s===current(),position=live&&seasonKey(d?.season)===s&&Number.isInteger(d?.listed_global_position)&&d.listed_global_position>0?d.listed_global_position:null;
@@ -3102,9 +3125,10 @@ function initRankingDashboard(){
  async function refresh(){
   if(!shown())return;const id=selected,s=scope(),key=id+"|"+s,now=Date.now();if(key===loadedScope&&now-lastLoad<60000)return;loadedScope=key;lastLoad=now;const seq=++request;
   const get=async url=>{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("Unavailable");return r.json();};
-  const [d,h]=await Promise.allSettled([get("/rank-distribution?playlist="+id),get("/ranking-history?playlist="+id)]);
+  const [d,h,model]=await Promise.allSettled([get("/rank-distribution?playlist="+id),get("/ranking-history?playlist="+id),s?get("/rank-distribution/model?playlist="+id+"&season="+encodeURIComponent(s.replace("Season ",""))):Promise.resolve(null)]);
   if(seq!==request)return;
   if(d.status==="fulfilled")distributions.set(id,d.value);if(h.status==="fulfilled"&&Array.isArray(h.value.history))positionHistory.set(id,h.value.history);
+  if(model.status==="fulfilled"&&model.value)distributionModels.set(key,model.value);
   render();
  }
  document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);render();void refresh();});
