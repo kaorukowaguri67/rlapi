@@ -1508,6 +1508,8 @@ func main() {
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
  mux.HandleFunc("GET /rank-distribution",rankingReadHandler("/rank-distribution"))
+ mux.HandleFunc("GET /debug/rank-distribution",ownerDashboardOnly(distributionDebugHandler))
+ mux.HandleFunc("POST /debug/rank-distribution",ownerDashboardOnly(distributionDebugHandler))
  mux.HandleFunc("GET /ranking-history",rankingReadHandler("/internal/ranking-snapshot"))
  mux.HandleFunc("POST /internal/collect-rankings",app.collectRankingSnapshots)
  mux.HandleFunc("GET /leaderboard/steam-avatar",boardAvatarHandler)

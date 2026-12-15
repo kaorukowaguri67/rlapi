@@ -96,3 +96,27 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
  }
  writeJSON(w,http.StatusOK,result)
 }
+
+
+// Owner-only distribution debug bridge; manual and scheduled requests share D1 claims.
+var distributionDebugClient=&http.Client{Timeout:65*time.Second}
+func distributionDebugHandler(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ if r.Method==http.MethodPost&&!debugSameOrigin(r){writeJSON(w,http.StatusForbidden,map[string]string{"error":"Same-origin HTTPS required"});return}
+ playlist:=r.URL.Query().Get("playlist")
+ if playlist==""{playlist="all"}
+ if playlist!="all"&&playlist!="10"&&playlist!="11"&&playlist!="13"{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid playlist"});return}
+ base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
+ secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+ if base==""||secret==""{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare bridge not configured"});return}
+ req,e:=http.NewRequestWithContext(r.Context(),r.Method,base+"/internal/rank-distribution/debug?playlist="+url.QueryEscape(playlist),nil)
+ if e!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare request unavailable"});return}
+ req.Header.Set("Authorization","Bearer "+secret)
+ resp,e:=distributionDebugClient.Do(req)
+ if e!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare connection failed; check status before retrying"});return}
+ defer resp.Body.Close()
+ raw,e:=io.ReadAll(io.LimitReader(resp.Body,128<<10))
+ if e!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare response unavailable"});return}
+ if resp.StatusCode!=http.StatusOK||!json.Valid(raw){writeJSON(w,http.StatusBadGateway,map[string]string{"error":fmt.Sprintf("Cloudflare debug endpoint HTTP %d; verify Worker deployment",resp.StatusCode)});return}
+ w.Header().Set("Content-Type","application/json");_,_=w.Write(raw)
+}

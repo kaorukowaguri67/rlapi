@@ -380,6 +380,35 @@ const rlPerf=(()=>{
     if(debugEntry){location.assign("/debug/test");return;}
     $("perfDashboard").classList.toggle("perf-compact");
   }
+
+  let distributionBusy=false;
+  async function debugDistribution(method){
+    if(!enabled||distributionBusy)return;
+    const update=$("perfDistributionUpdate"),status=$("perfDistributionStatus"),result=$("perfDistributionResult"),mode=$("perfDistributionMode");
+    if(!update||!status||!result||!mode)return;
+    distributionBusy=true;update.disabled=status.disabled=mode.disabled=true;
+    result.textContent=method==="POST"?"Checking daily limit and collecting eligible playlists…":"Checking cached collection status…";
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),method==="POST"?70000:12000);
+    const stamp=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}):"Never";
+    try{
+      const r=await fetch("/debug/rank-distribution?playlist="+encodeURIComponent(mode.value),{method,credentials:"same-origin",cache:"no-store",signal:ctrl.signal});
+      if(r.status===401){result.textContent="Owner session expired. Sign in again.";close();location.reload();return;}
+      const d=await r.json();
+      if(!r.ok||!Array.isArray(d.playlists))throw Error(d.error||"Invalid debug response");
+      const names={10:"1v1",11:"2v2",13:"3v3"},lines=[d.enabled?"Collector enabled":"Collector disabled in Worker configuration"];
+      for(const p of d.playlists){
+        const verified=p.season_verified&&p.playlist_verified&&p.rank_count===22;
+        const action=method==="POST"?(p.attempted?"Attempted":p.eligible?"Not attempted":"Skipped · 24-hour limit"):"Cache status";
+        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt),"Last saved: "+stamp(p.fetched_at),"Next allowed: "+(p.eligible?"Now":stamp(p.next_eligible_at)));
+      }
+      result.textContent=lines.join("\n");
+      if(method==="POST")document.dispatchEvent(new Event("rl:distribution-debug-updated"));
+    }catch(e){result.textContent=e.name==="AbortError"?"Request timed out. Check status before another update.":String(e.message||"Request failed");}
+    finally{clearTimeout(timer);distributionBusy=false;update.disabled=status.disabled=mode.disabled=false;}
+  }
+  $("perfDistributionUpdate")?.addEventListener("click",()=>void debugDistribution("POST"));
+  $("perfDistributionStatus")?.addEventListener("click",()=>void debugDistribution("GET"));
+
   $("perfWorkspace")?.addEventListener("click",workspace);
   $("perfCompact")?.addEventListener("click",()=>$("perfDashboard").classList.toggle("perf-compact"));
   $("perfTheme")?.addEventListener("click",()=>openThemeModal());
@@ -3084,6 +3113,7 @@ function initRankingDashboard(){
  document.addEventListener("rl:dashboard-view",()=>{if(shown()){selected=Number($("overviewBoardMode").value)||11;render();void refresh();}});
  for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:ranking-week-updated","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
  $("dashboardSeasonPicker")?.addEventListener("change",()=>{render();void refresh();});
+ document.addEventListener("rl:distribution-debug-updated",()=>{lastLoad=0;if(shown())void refresh();});
  $("refresh")?.addEventListener("click",()=>{lastLoad=0;if(shown()){void refresh();$("boardRefresh")?.click();}});
 }
 
