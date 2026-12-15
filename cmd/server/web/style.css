@@ -2185,3 +2185,28 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 
 /* Overview uses presets only; History and Analytics retain custom ranges. */
 #personalDashboard[data-view="overview"] #historyCustomButton,#personalDashboard[data-view="overview"] #historyCustomPanel{display:none!important}
+
+/* Rank details are a separate, theme-aware dialog and never stretch Overview. */
+.rank-details-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(850px,calc(100% - 28px));max-height:calc(100dvh - 32px);overflow:auto;transform:none;padding:clamp(14px,2.4vw,24px);color:var(--text);background:linear-gradient(var(--panel2),var(--panel2)),var(--bg);border:1px solid var(--border-hover);border-radius:17px;box-shadow:0 24px 70px #0009}
+.rank-details-dialog:not([open]){display:none}
+.rank-details-dialog::backdrop{background:#0009;backdrop-filter:blur(7px)}
+.rank-dialog-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.rank-dialog-heading .modal-text{margin:4px 0 0;font-size:12px}
+.rank-dialog-heading form{margin:0}
+.rank-dialog-close{width:34px;height:34px;display:grid;place-items:center;padding:7px!important}
+.rank-dialog-close svg{width:18px;height:18px}
+.rank-details-dialog .rank-dialog-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rank-details-dialog .mode-card{min-width:0;padding:13px;position:relative;border:1px solid var(--border);background:var(--panel);overflow:visible}
+.rank-details-dialog .mode-top{display:flex;flex-direction:column;text-align:center;gap:6px}
+.rank-details-dialog .mode-emblem{width:88px;height:88px;margin:auto}
+.rank-details-dialog .mode-name{font-size:13px}
+.rank-details-dialog .mode-rank{font-size:14px;line-height:1.2}
+.rank-details-dialog .mode-mmr{text-align:center;font-size:24px}
+.rank-details-dialog .mode-week{text-align:center}
+.rank-details-dialog .mode-stats{gap:6px;margin-top:10px;padding-top:10px}
+.rank-details-dialog .mode-stats .stat-label{font-size:10px}
+.rank-details-dialog .mode-peak{font-size:12px;overflow-wrap:anywhere}
+.rank-details-dialog .mode-full-label{display:inline}
+.rank-details-dialog .mode-compact-label{display:none}
+.rank-details-dialog .rank-animation-preview{margin:14px 0 0}
+@media(max-width:620px){.rank-details-dialog .rank-dialog-grid{grid-template-columns:minmax(0,1fr)}.rank-details-dialog .rank-dialog-grid .mode-top{flex-direction:row;text-align:left}.rank-details-dialog .rank-dialog-grid .mode-emblem{width:65px;height:65px;margin:0}.rank-details-dialog .rank-dialog-grid .mode-mmr,.rank-details-dialog .rank-dialog-grid .mode-week{text-align:left}}

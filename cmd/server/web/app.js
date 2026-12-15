@@ -1487,7 +1487,7 @@ function prepareCard(card,index) {
   card.style.setProperty("--i",String(5+index));
   if(document.body.classList.contains("revealed")) card.classList.add("no-enter");
 }
-// Compare only successful fresh snapshots in this browser tab. No polling.
+// Numeric-only animation uses fresh snapshots; rank changes use recorded match events.
 const previousMMR=new Map(),previousCardTier=new Map();
 function rankTransitionKind(oldTier,newTier){
   if(!Number.isInteger(oldTier)||!Number.isInteger(newTier)||oldTier===newTier||oldTier<1||newTier<1)return "mmr";
@@ -1854,7 +1854,89 @@ function updateRewards(data) {
   if(progress){progress.hidden=!valid;if(valid){progress.setAttribute("aria-valuenow",String(number));progress.firstElementChild.style.width=number*10+"%";winLabel.textContent=number+" / 10 Wins";}else progress.removeAttribute("aria-valuenow");}
 }
 const historyLiveRanks=new Map();
+const rankDetailModels=new Map();
+const RANK_EVENT_WINDOW=10*60*1000;
+let rankEventRows=[],rankEventSeason="",rankAnimationTimer=0,rankSyncRequested=new Map();
+const rankSeenInTab=new Map();
+function recentRankEvent(rows,now,season,windowMs=RANK_EVENT_WINDOW){
+  if(rows.length<2||!season)return null;
+  const latest=rows.at(-1);
+  if(latest.season!==season||!Number.isFinite(latest.t)||now-latest.t>windowMs||latest.t>now+30000)return null;
+  // An unchanged observation can follow the event; a later match or reset cannot.
+  for(let i=rows.length-1;i>0;i--){
+    const p=rows[i],prev=rows[i-1],delta=p.mmr-prev.mmr,from=Number(prev.tier),to=Number(p.tier);
+    if(p.season!==season||prev.season!==season||p.t>now+30000||now-p.t>windowMs||["season_change","counter_reset"].includes(p.event))return null;
+    if(p.event==="single_match"&&Number(p.matches_delta)===1){
+      if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to<1||from>22||to>22||from===to||!Number.isFinite(delta)||Math.sign(delta)!==Math.sign(to-from))return null;
+      if(Number.isFinite(Number(p.win_streak))&&p.win_streak!=null&&Number(p.win_streak)!==0&&Math.sign(Number(p.win_streak))!==Math.sign(delta))return null;
+      if(Number(latest.tier)!==to||Math.round(latest.mmr)!==Math.round(p.mmr))return null;
+      return {at:p.t,from,to,previous:Math.round(prev.mmr),current:Math.round(p.mmr),season};
+    }
+    if(p.event==="multiple_matches"||Number(p.matches_delta)>0||delta!==0||from!==to)return null;
+  }
+  return null;
+}
+function renderRankDetails(){
+  const dialog=document.getElementById("rankDetailsDialog"),grid=document.getElementById("rankDetailsCards");
+  if(!dialog?.open||!grid)return;
+  grid.replaceChildren();
+  for(const [index,id] of mainPlaylistIDs.entries()){
+    const model=rankDetailModels.get(id);
+    const card=model?.skill?makeModeCard(model.skill,index,model.peak,0,model.status):makeUnavailableCard(playlistName(id),index);
+    if(!model?.skill)appendModePeak(card,model?.peak,null,model?.status);
+    card.dataset.playlist=String(id);card.classList.add("no-enter");grid.append(card);
+  }
+  const season=document.getElementById("currentSeasonLabel")?.textContent||"Current season";
+  document.getElementById("rankDetailsScope").textContent=season+" · Current competitive statistics"+(Array.from(historyLiveRanks.values()).some(r=>r.stale)?" · Cached":"");
+}
+function openRankDetails(showExamples=false){
+  const dialog=document.getElementById("rankDetailsDialog");if(!dialog)return;
+  if(!dialog.open)dialog.showModal();
+  document.getElementById("rankDetailsToggle")?.setAttribute("aria-expanded","true");
+  renderRankDetails();
+  const preview=document.getElementById("rankAnimationPreview");if(preview)preview.open=showExamples;
+  if(showExamples)requestAnimationFrame(()=>preview?.scrollIntoView({block:"nearest"}));
+  scheduleRecordedRankAnimations();
+}
+function scheduleRecordedRankAnimations(){
+  clearTimeout(rankAnimationTimer);
+  rankAnimationTimer=setTimeout(playRecordedRankAnimations,650);
+}
+function playRecordedRankAnimations(){
+  if(document.hidden||!document.body.classList.contains("revealed")||reduceMotion||rlPerf.isolated("rank")||rlPerf.simulationMode())return;
+  const dialog=document.getElementById("rankDetailsDialog"),overview=document.getElementById("personalDashboard")?.dataset.view==="overview";
+  if(!dialog?.open&&!overview)return;
+  const host=document.getElementById(dialog?.open?"rankDetailsCards":"mainModes");
+  if(!host||(!dialog?.open&&document.querySelector("dialog[open]")))return;
+  for(const id of mainPlaylistIDs){
+    const live=historyLiveRanks.get(id),event=recentRankEvent(rankEventRows.filter(p=>p.playlist_id===id),Date.now(),rankEventSeason);
+    if(!event||!live||live.stale||live.tier!==event.to||live.mmr!==event.current)continue;
+    const key="rlRecordedRankSeenV1:"+id,last=Math.max(rankSeenInTab.get(id)||0,Number(preferenceGet(key))||0);
+    if(event.at<=last)continue;
+    const card=host.querySelector('.mode-card[data-playlist="'+id+'"]');
+    if(!card||!card.isConnected||!card.getClientRects().length||Number(card.dataset.rankTier)!==event.to||!card.animate||!card.querySelector(".mode-emblem img"))continue;
+    try{
+      animateRankCard(card,event.previous,event.current,event.from,event.to);
+      rankSeenInTab.set(id,event.at);preferenceSet(key,String(event.at));
+    }catch(err){rlPerf.fault("Recorded rank animation",err);}
+  }
+}
+function updateRecordedRankEvents(rows,season){
+  rankEventRows=rows;rankEventSeason=season;
+  // If history sees the change first, fetch the real current rank once for this event.
+  // Do not fabricate a rank or bypass stale-data protections.
+  if(!document.hidden&&!rlPerf.simulationMode()){
+    for(const id of mainPlaylistIDs){
+      const event=recentRankEvent(rows.filter(p=>p.playlist_id===id),Date.now(),season),live=historyLiveRanks.get(id);
+      if(!event||!live||(!live.stale&&live.tier===event.to&&live.mmr===event.current)||rankSyncRequested.get(id)===event.at||document.getElementById("refresh")?.disabled)continue;
+      const seen=Math.max(rankSeenInTab.get(id)||0,Number(preferenceGet("rlRecordedRankSeenV1:"+id))||0);if(event.at<=seen)continue;
+      rankSyncRequested.set(id,event.at);void loadStats(false,true);break;
+    }
+  }
+  scheduleRecordedRankAnimations();
+}
 function renderSkills(skills,data) {
+  historyLiveRanks.clear();rankDetailModels.clear();
   for(const skill of skills)historyLiveRanks.set(Number(skill.Playlist),{mmr:numericMMR(skill),tier:Number(skill.Tier),streak:Number(skill.WinStreak),stale:!!data.StatsStale});
   const mainModes=document.getElementById("mainModes");
   mainModes.replaceChildren();
@@ -1877,7 +1959,8 @@ function renderSkills(skills,data) {
       if(previous!==undefined) delta=current-previous;
       previousMMR.set(id,current);
     }
-    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier);const oldTier=previousCardTier.get(id);if((Number.isFinite(previous)&&current!==null&&previous!==current)||rankTransitionKind(oldTier,tier)!=="mmr")animateRankCard(card,previous,current,oldTier,tier);previousCardTier.set(id,tier);}}
+    rankDetailModels.set(id,{skill,peak,status:data.HistoricalPeaksStatus});
+    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier),oldTier=previousCardTier.get(id);if(oldTier===tier&&Number.isFinite(previous)&&current!==null&&previous!==current&&document.getElementById("personalDashboard")?.dataset.view==="overview"&&!document.hidden)animateRankCard(card,previous,current,oldTier,tier);previousCardTier.set(id,tier);}}
     else {
       const card=makeUnavailableCard(playlistName(id),index);
       appendModePeak(card,peak,null,data.HistoricalPeaksStatus);mainModes.appendChild(card);
@@ -1892,6 +1975,11 @@ function renderSkills(skills,data) {
     showPeakPlaceholder(data.HistoricalPeaksStatus||"syncing");
   }
   updateRewards(data);
+  renderRankDetails();
+  if(!data.StatsStale&&!rlPerf.simulationMode()){
+    scheduleRecordedRankAnimations();
+    document.dispatchEvent(new Event("rl:rank-stats-updated"));
+  }
 }
 
 /* Stationary horizontal katana with an HTML overflow-based colour fill. */
@@ -2754,9 +2842,12 @@ function initPersonalDashboard(){
  document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop"))settings.open=false;});
  if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
- document.getElementById("dashboardRankExamples")?.addEventListener("click",async()=>{settings.open=false;await change("overview");const panel=document.getElementById("rankAnimationPreview");if(panel){panel.open=true;panel.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}});
- const rankDetails=document.getElementById("rankDetailsToggle"),ranks=host.querySelector(".dashboard-ranks");
- rankDetails?.addEventListener("click",()=>{const expanded=rankDetails.getAttribute("aria-expanded")!=="true";rankDetails.setAttribute("aria-expanded",String(expanded));rankDetails.textContent=expanded?"Collapse ↙":"Details ↗";ranks?.classList.toggle("rank-details-open",expanded);});
+ document.getElementById("dashboardRankExamples")?.addEventListener("click",()=>{settings.open=false;openRankDetails(true);});
+ const rankDetails=document.getElementById("rankDetailsToggle"),rankDialog=document.getElementById("rankDetailsDialog");
+ rankDetails?.addEventListener("click",()=>openRankDetails());
+ rankDialog?.addEventListener("close",()=>{rankDetails?.setAttribute("aria-expanded","false");scheduleRecordedRankAnimations();});
+ document.addEventListener("rl:dashboard-view",()=>scheduleRecordedRankAnimations());
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleRecordedRankAnimations();});
  host.classList.add("dashboard-enhanced");
 }
 let extrasStarted=false;
@@ -2958,7 +3049,7 @@ function initRecordedHistory(){
   selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;setSmart(smartFit);setRangeButtons();syncSeasonPicker();render();
  });
  document.addEventListener("rl:season-label",()=>{
-  const changed=syncSeasonPicker();
+  const changed=syncSeasonPicker();if(loaded)updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");
   if(changed&&loaded&&playTimer===null&&!replayActive&&entranceFrame===null){render();void refresh();if(!$("refresh")?.disabled)void loadStats(false,true);}
  });
  // Official patch v2.80: https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280
@@ -3535,7 +3626,7 @@ function initRecordedHistory(){
  }
  async function refresh(){
   if(loading||playTimer!==null||replayActive||entranceFrame!==null)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);axisCache=null;failed=false;loaded=true;syncSeasonPicker();status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive&&entranceFrame===null)render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
@@ -3661,5 +3752,6 @@ function initRecordedHistory(){
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
  document.addEventListener("rl:dashboard-view",e=>{if(e.detail.view!=="rankings")requestAnimationFrame(render);});
+ document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
