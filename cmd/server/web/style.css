@@ -2209,3 +2209,114 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 .rank-details-dialog .mode-compact-label{display:none}
 .rank-details-dialog .rank-animation-preview{margin:14px 0 0}
 @media(max-width:620px){.rank-details-dialog .rank-dialog-grid{grid-template-columns:minmax(0,1fr)}.rank-details-dialog .rank-dialog-grid .mode-top{flex-direction:row;text-align:left}.rank-details-dialog .rank-dialog-grid .mode-emblem{width:65px;height:65px;margin:0}.rank-details-dialog .rank-dialog-grid .mode-mmr,.rank-details-dialog .rank-dialog-grid .mode-week{text-align:left}}
+
+
+/* Rankings: measured desktop reference, independent from all theme palettes. */
+#personalDashboard [data-dash-panel="rankings-only"][hidden]{display:none!important}
+#personalDashboard[data-view="rankings"]{grid-template-columns:repeat(100,minmax(0,1fr));gap:0;align-items:stretch;--rk-gap:clamp(10px,1vw,16px);--rk-pad:clamp(11px,1vw,17px)}
+#personalDashboard[data-view="rankings"]>.rankings-card,#personalDashboard[data-view="rankings"]>.dashboard-board{min-width:0;margin-bottom:var(--rk-gap)}
+#personalDashboard[data-view="rankings"]>.rankings-card{padding:var(--rk-pad);border-radius:14px;background:var(--panel);border:1px solid color-mix(in srgb,var(--control-accent) 44%,var(--border));box-shadow:inset 0 0 16px color-mix(in srgb,var(--control-accent) 6%,transparent);overflow:hidden;display:flex;flex-direction:column;gap:8px;position:relative}
+#personalDashboard[data-view="rankings"] .ranking-global{grid-column:1/38;grid-row:1;margin-right:var(--rk-gap);min-height:clamp(174px,12.1vw,230px);border-color:#d6b24d;background:radial-gradient(ellipse at 48% 66%,#b68a2a22,transparent 72%),var(--panel);box-shadow:inset 0 0 18px #c8a14344,0 0 9px #c8a14335}
+#personalDashboard[data-view="rankings"] .ranking-competitive{grid-column:38/76;grid-row:1;margin-right:var(--rk-gap)}
+#personalDashboard[data-view="rankings"] .ranking-peak{grid-column:76/101;grid-row:1;text-align:center;align-items:center}
+#personalDashboard[data-view="rankings"]>.dashboard-board{grid-column:1/33;grid-row:2/4;margin-right:var(--rk-gap)}
+#personalDashboard[data-view="rankings"] .ranking-distribution{grid-column:33/75;grid-row:2;margin-right:var(--rk-gap);min-height:clamp(205px,14.1vw,260px)}
+#personalDashboard[data-view="rankings"] .ranking-percentile{grid-column:75/101;grid-row:2}
+#personalDashboard[data-view="rankings"] .ranking-progression{grid-column:33/75;grid-row:3;margin-right:var(--rk-gap);min-height:clamp(185px,12.7vw,240px)}
+#personalDashboard[data-view="rankings"] .ranking-comparison{grid-column:75/101;grid-row:3}
+#personalDashboard[data-view="rankings"] .dashboard-panel-head{margin:0;min-width:0;gap:6px;align-items:center}
+#personalDashboard[data-view="rankings"] .dashboard-panel-head h2{font-size:clamp(13px,1.13vw,19px);font-weight:650;margin:0;min-width:0;display:flex;align-items:center;gap:7px;line-height:1.2}
+#personalDashboard[data-view="rankings"] .dashboard-panel-head h2:before{content:none}
+#personalDashboard[data-view="rankings"] .dashboard-panel-head h2 .dash-icon{display:block;width:19px;height:19px;flex:0 0 19px}
+.ranking-season,.ranking-note{font-size:11px;color:var(--muted);line-height:1.25}
+.ranking-note{margin-top:auto;text-align:center}
+.ranking-short-season{font-size:.8em;font-weight:500}
+.ranking-global .dashboard-panel-head{justify-content:center;color:#e4c45e}
+.ranking-global .dashboard-panel-head h2{font-size:clamp(12px,1vw,17px)!important}
+.ranking-global-body{display:flex;align-items:center;justify-content:center;gap:clamp(5px,1vw,16px);flex:1;position:relative;min-width:0}
+.ranking-big-badge{flex:0 1 38%;min-width:0;display:grid;place-items:center}
+.ranking-big-badge img{width:100%;max-height:125px;object-fit:contain;filter:drop-shadow(0 0 12px color-mix(in srgb,var(--control-accent) 48%,transparent))}
+.ranking-global-copy{position:relative;min-width:0;z-index:1}
+.ranking-global-copy>div:first-child{display:flex;align-items:center;gap:8px}
+#rankingPosition{font-size:clamp(31px,3.3vw,58px);line-height:1.03;color:#e9c96c;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 0 10px #aa802c77}
+#rankingGlobalTier{display:block;font-size:clamp(14px,1.24vw,22px);margin:3px 0 9px}
+.ranking-global-pills{display:flex;gap:6px;flex-wrap:wrap}.ranking-global-pills span{border:1px solid #b398503b;border-radius:18px;padding:4px 8px;font-size:11px;color:var(--text);white-space:nowrap}
+.ranking-laurel{width:clamp(30px,3vw,57px);height:clamp(48px,5vw,80px);flex:0 0 auto;color:#d7b349;opacity:.85}
+.ranking-laurel:last-child{transform:scaleX(-1)}
+.ranking-global-body>.ranking-laurel{position:absolute;bottom:0;left:0;pointer-events:none;opacity:.7}.ranking-global-body>.ranking-laurel:last-child{left:auto;right:0}
+.ranking-mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;flex:1}
+.ranking-mode-tile{border:1px solid var(--border);border-radius:12px;background:var(--panel2);color:var(--text);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;padding:5px;min-width:0;font:inherit;cursor:pointer}
+.ranking-mode-tile[aria-pressed="true"]{border-color:var(--control-accent);box-shadow:inset 0 0 14px color-mix(in srgb,var(--control-accent) 20%,transparent),0 0 8px color-mix(in srgb,var(--control-accent) 28%,transparent)}
+.ranking-mode-tile img{width:clamp(32px,3.5vw,58px);height:clamp(32px,3.5vw,58px);object-fit:contain}
+.ranking-mode-tile b,.ranking-mode-tile strong{font-size:clamp(13px,1.2vw,20px);line-height:1.12;font-variant-numeric:tabular-nums}
+.ranking-mode-tile small{font-size:11px;white-space:nowrap}
+.ranking-delta[data-sign="gain"]{color:#51cd87}.ranking-delta[data-sign="loss"]{color:#f17589}.ranking-delta[data-sign="neutral"]{color:var(--muted)}
+.ranking-peak .dashboard-panel-head{align-self:stretch}.ranking-peak-body{display:flex;justify-content:center;align-items:center;gap:8px;flex:1;width:100%;min-height:0}
+.ranking-peak-body .ranking-laurel{color:var(--control-accent);opacity:.4}
+.ranking-peak-badge img{width:clamp(70px,8vw,130px);height:clamp(56px,5.7vw,100px);object-fit:contain;filter:drop-shadow(0 0 9px color-mix(in srgb,var(--control-accent) 45%,transparent))}
+#rankingPeakRank{font-size:clamp(14px,1.2vw,22px);line-height:1.1}.ranking-peak-mmr{border:1px solid var(--control-accent);border-radius:16px;padding:4px 15px;background:color-mix(in srgb,var(--control-accent) 14%,var(--panel));font-weight:650}
+.ranking-distribution-bars{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;align-items:stretch;flex:1;min-height:120px;border-top:1px solid var(--border);padding-top:6px}
+.ranking-distribution-bars[data-full="true"]{grid-template-columns:repeat(10,minmax(0,1fr))}
+.ranking-dist-column{display:grid;grid-template-rows:1fr 26px 14px;align-items:end;justify-items:center;min-width:0;gap:3px}
+.ranking-dist-bar-area{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;width:100%;height:100%;min-height:0;border-bottom:1px solid var(--border)}
+.ranking-dist-bar-area span{font-size:clamp(8px,.78vw,13px);font-weight:650;white-space:nowrap}
+.ranking-dist-bar-area i{display:block;width:100%;min-height:0;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--control-accent),color-mix(in srgb,var(--control-accent) 24%,var(--panel)));border:1px solid color-mix(in srgb,var(--control-accent) 60%,var(--border));box-shadow:0 -2px 6px color-mix(in srgb,var(--control-accent) 15%,transparent)}
+.ranking-dist-column img{width:27px;height:26px;object-fit:contain}.ranking-dist-column small{font-size:clamp(8px,.75vw,12px);white-space:nowrap}
+.ranking-dist-column[data-current="true"] i{outline:1px solid #e5c56b;box-shadow:0 0 8px #d6b24d88}
+.ranking-percentile-body{display:flex;align-items:center;justify-content:center;gap:5px;flex:1;text-align:center}
+.ranking-percentile-body>div{display:grid;gap:2px;justify-items:center;min-width:0}
+#rankingPercentileValue{font-size:clamp(29px,3.15vw,52px);line-height:1.05;color:#e9c96c;font-variant-numeric:tabular-nums;text-shadow:0 0 10px #aa802c77}
+.ranking-percentile-track{height:13px;border-radius:20px;background:var(--panel2);border:1px solid var(--border);margin:4px 0}
+.ranking-percentile-track i{display:block;height:100%;width:0%;border-radius:20px;background:var(--control-accent);box-shadow:0 0 8px var(--control-accent)}
+.ranking-percentile-caption{text-align:center;border:1px solid var(--border);border-radius:12px;background:var(--panel2);padding:7px 4px;font-size:13px}
+#rankingProgressionGraph{display:block;width:100%;height:auto;min-height:115px;flex:1;overflow:visible}
+.ranking-compare-row{display:grid;grid-template-columns:1fr auto 1fr;gap:9px;align-items:center;flex:1}
+.ranking-compare-row>div{background:var(--panel2);border:1px solid var(--border);border-radius:11px;display:grid;justify-items:center;gap:4px;padding:9px 5px;min-width:0}
+.ranking-compare-row>div:last-child{border-color:color-mix(in srgb,var(--control-accent) 60%,var(--border));background:color-mix(in srgb,var(--control-accent) 10%,var(--panel2))}
+.ranking-compare-row small{font-size:11px;color:var(--muted)}.ranking-compare-row strong{font-size:clamp(21px,2vw,34px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.ranking-compare-row>div:last-child strong{color:#e9c96c}.ranking-compare-row>span{font-size:25px}
+.ranking-compare-change{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid var(--border);background:var(--panel2);border-radius:9px;padding:8px;font-size:13px}
+.ranking-compare-change span{border:1px solid currentColor;border-radius:20px;padding:2px 6px;font-size:11px}
+#personalDashboard[data-view="rankings"] #liveLeaderboard{padding:var(--rk-pad);height:100%;box-sizing:border-box;border-radius:14px;display:flex;flex-direction:column;gap:4px}
+#personalDashboard[data-view="rankings"] #liveLeaderboard .history-controls,#personalDashboard[data-view="rankings"] #liveLeaderboard .overview-more-icon,#personalDashboard[data-view="rankings"] #boardPosition,#personalDashboard[data-view="rankings"] .board-compact-meta,#personalDashboard[data-view="rankings"] .board-compact-warning{display:none!important}
+#personalDashboard[data-view="rankings"] #boardRows{flex:1;min-width:0}
+#personalDashboard[data-view="rankings"] #boardRows table{font-size:clamp(10px,.94vw,15px);table-layout:fixed}
+#personalDashboard[data-view="rankings"] #boardRows th:first-child{width:12%}#personalDashboard[data-view="rankings"] #boardRows th:nth-child(3){width:22%}#personalDashboard[data-view="rankings"] #boardRows th:last-child{width:24%}
+#personalDashboard[data-view="rankings"] #boardRows td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:4px 2px!important;height:30px;border-bottom:1px solid var(--border)}
+#personalDashboard[data-view="rankings"] #boardRows td:nth-child(2){white-space:nowrap}
+#personalDashboard[data-view="rankings"] #boardRows td:nth-child(2) a,#personalDashboard[data-view="rankings"] #boardRows td:nth-child(2)>span{max-width:100%;overflow:hidden}
+#personalDashboard[data-view="rankings"] #boardRows .board-steam-avatar{width:26px!important;height:26px!important;border-radius:50%;flex:0 0 26px}
+#personalDashboard[data-view="rankings"] #boardRows .board-player-name{overflow:hidden;text-overflow:ellipsis}
+#personalDashboard[data-view="rankings"] #boardRows .board-player-link{gap:5px}
+#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="1"]{color:#e9c96c}#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="2"] td:first-child{color:#bfc4cc}#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="3"] td:first-child{color:#c99873}
+#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="1"] td:first-child::before,#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="2"] td:first-child::before,#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="3"] td:first-child::before{content:"♛ ";font-size:14px}
+#personalDashboard[data-view="rankings"] #boardRows .board-pagination{margin-top:5px!important;font-size:10px;gap:3px!important}
+#personalDashboard[data-view="rankings"] #boardRows .board-pagination button,#personalDashboard[data-view="rankings"] #boardRows .board-pagination select{font-size:10px;padding:3px;min-width:0!important}
+#personalDashboard[data-view="rankings"] #boardStatus{font-size:10px;margin:2px 0 0}
+#personalDashboard[data-view="rankings"] .ranking-mode-tile:focus-visible{outline:2px solid var(--control-accent);outline-offset:2px}
+@media(max-width:1050px){
+ #personalDashboard[data-view="rankings"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--rk-gap)}
+ #personalDashboard[data-view="rankings"]>.rankings-card,#personalDashboard[data-view="rankings"]>.dashboard-board{grid-column:auto;grid-row:auto;margin:0;min-height:180px}
+ #personalDashboard[data-view="rankings"] .ranking-global{grid-column:1/-1;grid-row:1}
+ #personalDashboard[data-view="rankings"] .ranking-competitive{grid-column:1;grid-row:2}
+ #personalDashboard[data-view="rankings"] .ranking-peak{grid-column:2;grid-row:2}
+ #personalDashboard[data-view="rankings"]>.dashboard-board{grid-column:1;grid-row:3/5}
+ #personalDashboard[data-view="rankings"] .ranking-distribution{grid-column:2;grid-row:3}
+ #personalDashboard[data-view="rankings"] .ranking-percentile{grid-column:2;grid-row:4}
+ #personalDashboard[data-view="rankings"] .ranking-progression{grid-column:1;grid-row:5}
+ #personalDashboard[data-view="rankings"] .ranking-comparison{grid-column:2;grid-row:5}
+}
+@media(max-width:700px){
+ #personalDashboard[data-view="rankings"]{display:flex;flex-direction:column;gap:10px}
+ #personalDashboard[data-view="rankings"]>.rankings-card,#personalDashboard[data-view="rankings"]>.dashboard-board{margin:0;width:100%;box-sizing:border-box;min-height:0}
+ #personalDashboard[data-view="rankings"] .ranking-global{order:1;min-height:173px}
+ #personalDashboard[data-view="rankings"] .ranking-competitive{order:2;min-height:170px}
+ #personalDashboard[data-view="rankings"] .ranking-peak{order:3;min-height:166px}
+ #personalDashboard[data-view="rankings"]>.dashboard-board{order:4}
+ #personalDashboard[data-view="rankings"] .ranking-distribution{order:5;min-height:205px}
+ #personalDashboard[data-view="rankings"] .ranking-percentile{order:6;min-height:160px}
+ #personalDashboard[data-view="rankings"] .ranking-progression{order:7;min-height:170px}
+ #personalDashboard[data-view="rankings"] .ranking-comparison{order:8;min-height:150px}
+ #personalDashboard[data-view="rankings"] #boardRows table{font-size:12px}
+ .ranking-mode-tile img{width:46px;height:46px}
+ .ranking-dist-column small{font-size:9px}
+}
