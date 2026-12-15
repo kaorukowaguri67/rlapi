@@ -1526,3 +1526,35 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
  .personal-header .dashboard-nav button{padding:6px 8px;font-size:12px}
  .personal-header .dashboard-tools{gap:4px}
 }
+
+
+/* Reference badge treatment: glow follows the actual rank, not the selected theme. */
+.personal-dashboard img[data-rank-tier]{--badge-glow:#c9c9d4}
+.personal-dashboard img:is([data-rank-tier="16"],[data-rank-tier="17"],[data-rank-tier="18"]){--badge-glow:#b97bff}
+.personal-dashboard img:is([data-rank-tier="19"],[data-rank-tier="20"],[data-rank-tier="21"]){--badge-glow:#ff668a}
+.personal-dashboard img[data-rank-tier="22"]{--badge-glow:#e6b2ff}
+.personal-dashboard img:is([data-rank-tier="13"],[data-rank-tier="14"],[data-rank-tier="15"]){--badge-glow:#66baff}
+.personal-dashboard img:is([data-rank-tier="7"],[data-rank-tier="8"],[data-rank-tier="9"]){--badge-glow:#edc77d}
+.personal-dashboard[data-view="overview"] .mode-emblem img,.personal-dashboard[data-view="overview"] .reward-rank-badge{filter:drop-shadow(0 0 4px var(--badge-glow)) drop-shadow(0 0 12px color-mix(in srgb,var(--badge-glow) 48%,transparent))}
+.personal-dashboard[data-view="overview"] #featured #peakEmblem img{width:100%;height:100%;filter:drop-shadow(0 0 5px #e5c3ff) drop-shadow(0 0 15px #cb78ff80)}
+.personal-dashboard[data-view="overview"] #featured #peakEmblem::before{border:0;background:radial-gradient(ellipse,#f2c4ff20,transparent 65%);box-shadow:none}
+.personal-dashboard[data-view="overview"] #featured #peakEmblem::after{border:0}
+.personal-dashboard[data-view="overview"] #featured{box-shadow:inset 0 0 20px #c78b3040,inset 0 -3px 10px #edc77d44,0 0 12px #e6b45a33}
+.personal-dashboard[data-view="overview"] #featured .featured-label{color:#f5d179;text-shadow:0 0 8px #e6b45a55}
+.personal-dashboard[data-view="overview"] #featured .featured-label::after{content:"";width:6px;height:6px;transform:rotate(45deg);background:#edc77d;box-shadow:0 0 8px #edc77d88}
+.personal-dashboard[data-view="overview"] #featured .featured-content>div:last-child{align-items:flex-start}
+.personal-dashboard[data-view="overview"] #featured .featured-mode{display:inline-flex;border-radius:8px;border:1px solid #edc77d30;padding:3px 7px;background:#17110d66;color:var(--text)}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-top{display:grid;grid-template-columns:1fr;justify-items:center;gap:3px}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-top>div:last-child{display:contents}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-name{grid-row:1;font-weight:700;color:var(--text);margin:0}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-emblem{grid-row:2;width:53px;height:53px}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-rank{grid-row:3}
+.personal-dashboard[data-view="overview"] .dashboard-rewards #rewardLevel .reward-rank-badge{width:65px;height:65px}
+.personal-dashboard .dashboard-recent-row{grid-template-columns:64px 42px minmax(0,1fr) minmax(46px,auto);align-items:center;gap:5px;font-size:12px}
+.personal-dashboard .dashboard-recent-row>div>strong{display:inline-flex;justify-content:center;min-width:46px;padding:4px 5px;border-radius:6px;font-size:11px;line-height:1.2}
+.personal-dashboard .dashboard-recent-row>div>strong[data-result="win"]{background:#123c2a;color:#6ceca7;border:1px solid #2b7850;box-shadow:inset 0 0 8px #39dc7d12}
+.personal-dashboard .dashboard-recent-row>div>strong[data-result="loss"]{background:#44202e;color:#ff8197;border:1px solid #833c52;box-shadow:inset 0 0 8px #f4556912}
+.personal-dashboard .dashboard-recent-row>small{font-size:10px;text-align:right;margin:0;white-space:nowrap}
+.personal-dashboard .dashboard-recent-row .recent-delta{text-align:center}
+.personal-dashboard .dashboard-recent-row>span:nth-child(3){white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.personal-dashboard .dashboard-recent-row{grid-template-columns:54px 32px minmax(0,1fr) auto;gap:3px;font-size:11px}.personal-dashboard .dashboard-recent-row>small{font-size:9px}}
