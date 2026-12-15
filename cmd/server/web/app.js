@@ -3683,6 +3683,8 @@ function initRecordedHistory(){
    const scenario=p=>projectionScenario(result,p);
    function updateScenario(){const p=Number(slider.value)/100,q=scenario(p);val.textContent=slider.value+"%";answer.replaceChildren(metric("Estimated matches",q.n===null?"—":number(q.n),q.n===null?"No positive expected gain":"Expected-value estimate"),metric("Estimated playtime",q.n===null?"—":estimatedPlaytime(q.n),"5 min/match; excludes queue"),metric("Expected MMR / match",deltaText(q.drift), "At chosen win rate"));}
    slider.addEventListener("input",()=>{scenarioRate=Number(slider.value);projectionRateMode="custom";$("projectionRateMode").value="custom";updateScenario();paintProjection(result,current,targetMMR,scope);});updateScenario();
+   detailContent.append(hx("h4","","Estimated MMR progression"));
+   const chartCopy=document.createElementNS(NS,"svg");chartCopy.id="analyticsDetailForecast";chartCopy.setAttribute("viewBox","0 0 240 72");chartCopy.setAttribute("role","img");chartCopy.style.cssText="display:block;width:100%;height:110px;border:1px solid var(--border);border-radius:9px";detailContent.append(chartCopy);const chartNote=hx("small","analytics-detail-note","");chartNote.id="analyticsDetailForecastNote";detailContent.append(chartNote);paintProjection(result,current,targetMMR,scope);
    detailContent.append(hx("h4","","Win-rate scenarios"));
    table(["Win rate","MMR / match","Matches to target","Playtime"],[.55,.60,.65,.70,.75,.80,1].map(p=>{const q=scenario(p);return [pct(p),q.drift.toFixed(2),q.n===null?"No positive pace":number(q.n),q.n===null?"—":estimatedPlaytime(q.n)];}));
   }else if(analyticsTab==="analyticsVolatility"){
@@ -3717,7 +3719,7 @@ function initRecordedHistory(){
   set("projectionMatches",q.n===null?"—":"~"+number(q.n));
   set("projectionTime",q.n===null?"—":"~"+estimatedPlaytime(q.n));
   set("projectionRequired",!Number.isFinite(result.required)?"—":result.required>1?">100%":(result.required*100).toFixed(1)+"%");
-  set("projectionRange",!result.ready?"Waiting for MMR":q.n===null?"No climb at "+pct:q.n===0?"MMR target reached":"At "+pct+" win rate");
+  set("projectionRange",!result.ready?"Waiting for MMR":q.n===null?"No climb at "+pct:q.n===0?"MMR target reached":"At "+pct+" win rate"+(result.fallback?" · assumed MMR":result.lowSample?" · small sample":""));
   set("projectionNote",basis+" · "+result.n+" eligible matches · Rank threshold approximate."+(!scope||scope!==confirmedSeason?" Scenario from selected recorded MMR.":""));
   chart.replaceChildren();
   if(!result.ready){const t=node("text",{x:120,y:35,"text-anchor":"middle",fill:"var(--muted)","font-size":11},chart);t.textContent="Waiting for recorded MMR";set("analyticsForecastCaption","No MMR available");return;}
@@ -3731,6 +3733,7 @@ function initRecordedHistory(){
   node("circle",{cx:230,cy:y(endMMR),r:4,fill:q.n!==null?"#e6bd62":q.drift<0?"#f06478":"var(--control-accent)"},chart);
   set("analyticsForecastCaption",q.n===0?"MMR target reached":q.n!==null?"~"+number(q.n)+" matches · "+pct+" WR":number(endMMR)+" MMR after "+horizon+" matches · "+pct+" WR");
   chart.setAttribute("aria-label","Estimated MMR from "+number(current)+" to "+number(endMMR)+" at "+pct+" win rate");
+  const detailChart=$("analyticsDetailForecast");if(detailChart){detailChart.replaceChildren(...Array.from(chart.children,el=>el.cloneNode(true)));detailChart.setAttribute("aria-label",chart.getAttribute("aria-label"));set("analyticsDetailForecastNote",$("analyticsForecastCaption").textContent);}
  }
  function renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope){
   const rank=$("analyticsRank"),tier=useLive?live.tier:latest?.tier,modeName=({10:"1v1",11:"2v2",13:"3v3"})[mode];
