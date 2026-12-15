@@ -2729,7 +2729,7 @@ function initPersonalDashboard(){
   for(const b of host.querySelectorAll(".dashboard-more[data-dashboard-view]")){
    const target=b.dataset.dashboardView,primary=!!(b.closest(".dashboard-chart")||b.closest(".dashboard-board")),expanded=primary&&view!=="overview"&&(target===view||target==="history"&&view==="analytics");
    b.setAttribute("aria-expanded",String(expanded));
-   if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.closest(".dashboard-board"))b.textContent=expanded?"Back ↙":"More ↗";
+   if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.classList.contains("overview-more-icon")){const label=expanded?"Back to overview":b.dataset.actionLabel;b.setAttribute("aria-label",label);b.title=label;const path=b.querySelector("path");if(path)path.setAttribute("d",expanded?"m14 6-6 6 6 6M8 12h12":"M4 12h16m-6-6 6 6-6 6");}
   }
   if(view==="overview")window.scrollTo(0,overviewScroll);
   else window.scrollTo(0,0);
@@ -3164,11 +3164,18 @@ function initRecordedHistory(){
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of filtered(seasonMode))addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
-  if(confirmedSeason&&!bySeason.has(confirmedSeason))bySeason.set(confirmedSeason,{season:confirmedSeason,mmr:null,t:0});
-  const ordered=[...bySeason.values()].sort((a,b)=>{const an=Number(a.season.match(/\d+/)?.[0]),bn=Number(b.season.match(/\d+/)?.[0]);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:(a.t||0)-(b.t||0);});
-  const max=Math.max(1,...ordered.filter(p=>Number.isFinite(p.mmr)).map(p=>p.mmr)),best=ordered.find(p=>p.mmr===max),latest=ordered.slice(-5);
-  const entries=best&&!latest.includes(best)?ordered.filter(p=>p===best||ordered.slice(-4).includes(p)):latest;
-  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";row.dataset.best=String(Number.isFinite(p.mmr)&&p.mmr===max);row.dataset.pending=String(!Number.isFinite(p.mmr));const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=number(p.mmr);value.title=Number.isFinite(p.mmr)?number(p.mmr)+" recorded peak MMR":"Waiting for first recorded MMR in this season";track.className="dashboard-season-track";bar.style.width="100%";bar.style.setProperty("--season-percent",(Number.isFinite(p.mmr)?100*p.mmr/max:0)+"%");track.append(bar);row.append(name,value,track);seasons.append(row);}
+  const seasonNumber=s=>Number(seasonKey(s).slice(7))||0;
+  const newest=Math.max(0,seasonNumber(confirmedSeason),...knownSeasons().map(seasonNumber),...[...bySeason.keys()].map(seasonNumber));
+  // Show the rolling five-season window, even when no observations were retained.
+  // Keep an older recorded best visible as an additional slot, never fabricate a bar.
+  const ordered=[...bySeason.values()].filter(p=>seasonNumber(p.season)>0).sort((a,b)=>seasonNumber(a.season)-seasonNumber(b.season));
+  const max=Math.max(1,...ordered.filter(p=>Number.isFinite(p.mmr)).map(p=>p.mmr)),best=ordered.find(p=>p.mmr===max);
+  const entries=[];
+  for(let n=Math.max(1,newest-4);n<=newest&&newest>0;n++){
+   const season="Season "+n;entries.push(bySeason.get(season)||{season,mmr:null,t:0});
+  }
+  if(best&&!entries.some(p=>p.season===best.season))entries.unshift(best);
+  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";row.dataset.best=String(Number.isFinite(p.mmr)&&p.mmr===max);row.dataset.pending=String(!Number.isFinite(p.mmr));const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=Number.isFinite(p.mmr)?number(p.mmr):"No data recorded";value.title=Number.isFinite(p.mmr)?number(p.mmr)+" recorded peak MMR":"No recorded MMR for this playlist and season";track.className="dashboard-season-track";if(Number.isFinite(p.mmr)){bar.style.width="100%";bar.style.setProperty("--season-percent",100*p.mmr/max+"%");track.append(bar);}else{track.setAttribute("aria-hidden","true");}row.append(name,value,track);seasons.append(row);}
   if(!entries.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded season peaks":"Loading season history…";seasons.append(empty);}
  }
  function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}

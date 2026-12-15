@@ -1826,3 +1826,60 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
  #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){min-height:0;align-self:stretch}
 }
 @media(max-width:700px){.personal-header #dashboardSeasonPicker{min-width:90px;max-width:120px;font-size:11px;padding-left:8px;padding-right:23px}.history-scope-label{font-size:8px}}
+
+/* Final overview: responsive geometry, identical card actions and brand tiles. */
+main:has(.personal-dashboard){box-sizing:border-box;max-width:100%;min-width:0}
+.personal-header,.personal-header .dashboard-profilebar,.personal-header .dashboard-topbar{min-width:0;max-width:100%}
+.personal-header .dashboard-nav,.personal-header .dashboard-tools{min-width:0}
+.personal-header .dashboard-socials{min-width:0;flex-wrap:wrap}
+.personal-header .dashboard-social-icon{--social-ink:var(--text);--social-fill:var(--panel2);width:clamp(38px,3.4vw,50px);height:clamp(38px,3.4vw,50px);border-radius:11px;border:1px solid var(--border);background:linear-gradient(155deg,color-mix(in srgb,var(--social-fill) 85%,var(--panel)),var(--panel));color:var(--social-ink);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 5%,transparent);transition:transform .18s,border-color .18s,box-shadow .18s}
+.personal-header .dashboard-social-icon[data-brand="twitch"]{--social-ink:#c9a5ff;--social-fill:color-mix(in srgb,#9146ff 12%,var(--panel2))}
+.personal-header .dashboard-social-icon[data-brand="steam"]{--social-ink:var(--text)}
+.personal-header .dashboard-social-icon[data-brand="discord"]{--social-ink:#a8b3ff;--social-fill:color-mix(in srgb,#5865f2 10%,var(--panel2))}
+.personal-header .dashboard-social-icon[data-brand="tracker"]{--social-ink:var(--text)}
+.personal-header .dashboard-social-icon>svg,.personal-header .dashboard-social-icon>.brand-icon,.personal-header .dashboard-social-icon[data-brand="discord"]>svg{width:22px;height:22px;max-width:100%;max-height:100%;filter:none}
+.personal-header .dashboard-social-icon[data-brand="twitch"]>.brand-icon{width:24px;height:24px}
+.personal-header .dashboard-social-icon:hover,.personal-header .dashboard-social-icon:focus-visible{transform:translateY(-1px);border-color:var(--control-accent);box-shadow:0 0 12px color-mix(in srgb,var(--social-ink) 22%,transparent)}
+.personal-header .dashboard-social-icon[data-copied="true"]{color:#68e5a2;border-color:#68e5a2}
+#personalDashboard .dashboard-panel-head .overview-more-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;min-width:30px;min-height:30px;padding:0;border:1px solid var(--border);border-radius:9px;background:color-mix(in srgb,var(--control-accent) 11%,var(--panel));color:var(--text)}
+#personalDashboard .overview-more-icon svg{width:17px;height:17px;display:block}
+#personalDashboard .overview-more-icon:hover,#personalDashboard .overview-more-icon:focus-visible{border-color:var(--control-accent);box-shadow:0 0 8px color-mix(in srgb,var(--control-accent) 25%,transparent)}
+#personalDashboard[data-view="overview"] .dashboard-season-rows{gap:clamp(4px,.65vw,9px);min-width:0;align-items:stretch}
+#personalDashboard[data-view="overview"] .dashboard-season-row{min-width:0;flex:1 1 0;max-width:78px;position:relative}
+#personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"]>strong{grid-row:1/3;align-self:center;justify-self:center;max-width:100%;font-size:10px;font-weight:500;line-height:1.25;text-align:center;overflow-wrap:normal;color:var(--muted)}
+#personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"] .dashboard-season-track{border:0;background:transparent;pointer-events:none}
+#personalDashboard[data-view="overview"] .dashboard-season-row>span{grid-row:3;white-space:nowrap}
+#personalDashboard[data-view="overview"] .dashboard-season-row[data-best="true"]>strong{color:#edc77d}
+#personalDashboard[data-view="overview"] .dashboard-panel-head h2{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+#personalDashboard[data-view="overview"] .dashboard-panel-head h2>span{min-width:0}
+#personalDashboard[data-view="overview"] .dashboard-recent-row>span:nth-child(3){min-width:0}
+@media(min-width:701px) and (max-width:999px){
+ main:has(.personal-dashboard){width:100%;padding:12px clamp(12px,2vw,22px) 24px}
+ .personal-header .dashboard-topbar{display:grid;grid-template-columns:1fr auto;gap:9px}
+ .personal-header .dashboard-nav{grid-column:1/-1;grid-row:2;justify-content:center}
+ .personal-header .dashboard-tools{grid-column:2;grid-row:1;justify-content:flex-end}
+ #personalDashboard[data-view="overview"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ov-gap)}
+ #personalDashboard[data-view="overview"]>.dashboard-panel{grid-row:auto;grid-column:auto;margin-right:0!important}
+ #personalDashboard[data-view="overview"]>.dashboard-history{grid-column:1/-1}
+ #personalDashboard[data-view="overview"] #mmrPreview{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ov-gap)}
+ #personalDashboard[data-view="overview"] .dashboard-chart{grid-column:1/-1}
+ #personalDashboard[data-view="overview"]>.dashboard-board{grid-column:1/-1}
+ #personalDashboard[data-view="overview"] .dashboard-recent-row{grid-template-columns:minmax(39px,.6fr) minmax(26px,.35fr) minmax(65px,1fr) minmax(67px,1fr);gap:3px}
+ #personalDashboard[data-view="overview"] .dashboard-recent-row>span:nth-child(3){white-space:normal}
+}
+@media(max-width:700px){
+ main:has(.personal-dashboard){width:100%;padding:10px clamp(8px,2vw,14px) 20px}
+ .personal-header .dashboard-topbar{display:grid;grid-template-columns:1fr auto;gap:8px}
+ .personal-header .dashboard-nav{grid-column:1/-1;grid-row:2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+ .personal-header .dashboard-nav button{min-width:0;font-size:10px;padding:7px 2px;gap:3px}
+ .personal-header .dashboard-tools{grid-column:2;grid-row:1;justify-content:flex-end}
+ .personal-header .dashboard-social-icon{width:38px;height:38px}
+ .personal-header .dashboard-social-icon>svg,.personal-header .dashboard-social-icon>.brand-icon,.personal-header .dashboard-social-icon[data-brand="discord"]>svg{width:20px;height:20px}
+ #personalDashboard[data-view="overview"] .dashboard-panel-head{flex-wrap:wrap}
+ #personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"]>strong{font-size:9px}
+}
+@media(max-width:360px){
+ .personal-header .dashboard-nav button{flex-direction:column;gap:2px}
+ #personalDashboard[data-view="overview"] .dashboard-recent-row{grid-template-columns:38px 25px minmax(55px,1fr) minmax(60px,1fr);gap:3px}
+ #personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"]>strong{font-size:8px}
+}
