@@ -387,7 +387,7 @@ const rlPerf=(()=>{
     const update=$("perfDistributionUpdate"),status=$("perfDistributionStatus"),result=$("perfDistributionResult"),mode=$("perfDistributionMode");
     if(!update||!status||!result||!mode)return;
     distributionBusy=true;update.disabled=status.disabled=mode.disabled=true;
-    result.textContent=method==="POST"?"Running manual distribution test…":"Checking cached collection status…";
+    result.textContent=method==="POST"?"Rendering Tracker in a browser…":"Checking cached collection status…";
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),method==="POST"?70000:12000);
     const stamp=t=>Number.isFinite(t)?new Date(t*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}):"Never";
     try{
@@ -399,7 +399,7 @@ const rlPerf=(()=>{
       for(const p of d.playlists){
         const verified=p.season_verified&&p.playlist_verified&&p.rank_count===22;
         const action=method==="POST"?(p.attempted?"Attempted":p.eligible?"Not attempted":"Skipped · short retry cooldown"):"Cache status";
-        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+(p.latest_season_claim?" (Tracker says latest season)":"")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Tracker returned: "+(p.reported_playlist||"Unknown"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt)+(p.attempt_source?" ("+p.attempt_source+")":""),"Last saved: "+stamp(p.fetched_at),"Next manual retry: "+(p.eligible?"Now":stamp(p.next_eligible_at)),"Next automatic collection: "+(p.next_automatic_at?stamp(p.next_automatic_at):"Next scheduled tick"));
+        lines.push("",(names[p.playlist_id]||"Playlist")+" · "+action,"Result: "+(p.last_attempt_status||"Not collected"),"Data: "+(verified?(p.status==="ready"?"Verified data":"Verified cached data"):p.rank_count?"Unverified data — hidden on Rankings":"No data"),"Season: "+(p.season??"Unknown")+(p.latest_season_claim?" (Tracker says latest season)":"")+" · Playlist verified: "+(p.playlist_verified?"Yes":"No"),"Tracker returned: "+(p.reported_playlist||"Unknown"),"Collection method: "+(p.collection_method||"Previous cached result"),"Players: "+(Number.isFinite(p.total_players)?p.total_players.toLocaleString():"—")+" · Tiers: "+p.rank_count,"Last attempt: "+stamp(p.last_attempt)+(p.attempt_source?" ("+p.attempt_source+")":""),"Last saved: "+stamp(p.fetched_at),"Next manual retry: "+(p.eligible?"Now":stamp(p.next_eligible_at)),"Next automatic collection: "+(p.next_automatic_at?stamp(p.next_automatic_at):"Next scheduled tick"));
         if(p.picker_diagnostics){const x=p.picker_diagnostics;lines.push("Picker metadata: "+JSON.stringify(x.options||[]),"Public script paths: "+JSON.stringify(x.scripts||[]),"Page state keys: "+JSON.stringify(x.state_keys||[]));}
       }
       result.textContent=lines.join("\n");

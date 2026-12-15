@@ -7,6 +7,9 @@ keep_vars = true
 [vars]
 TRACKER_DISTRIBUTION_ENABLED = "1"
 
+[browser]
+binding = "TRACKER_BROWSER"
+
 [observability]
 enabled = true
 

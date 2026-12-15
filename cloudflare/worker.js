@@ -189,6 +189,30 @@ async function readDistributionPage(response){
     return html+decoder.decode();
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
+
+async function trackerDistributionHTML(env,source,manual){
+  if(manual){
+    if(!env.TRACKER_BROWSER?.quickAction)throw Error("Browser Run binding unavailable");
+    // One rendered page per manual attempt. Do not retry blocked pages, log in,
+    // change browser identity, solve challenges, or fall back to extra requests.
+    const response=await env.TRACKER_BROWSER.quickAction("content",{
+      url:source,
+      gotoOptions:{waitUntil:"networkidle2",timeout:15000},
+      actionTimeout:18000
+    });
+    if(!response.ok)throw Error("Browser Run HTTP "+response.status);
+    const envelope=JSON.parse(await readDistributionPage(response));
+    if(!envelope.success||typeof envelope.result!=="string")throw Error("Browser Run returned no rendered HTML");
+    const html=envelope.result;
+    if(/<title>\s*(?:Just a moment|Access denied|Attention Required)/i.test(html))throw Error("Tracker blocked browser access");
+    return html;
+  }
+  const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error("Upstream HTTP "+response.status);
+  if(!/text\/html/i.test(response.headers.get("content-type")||""))throw Error("Expected HTML");
+  return readDistributionPage(response);
+}
+
 const distributionDebugCooldown=120;
 async function collectTrackerDistribution(env,playlists=distributionPlaylists,manual=false){
   await ensureDistributionSchema(env.DB);
@@ -207,14 +231,11 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
     attempted.push(id);
     try{
       const source="https://rocketleague.tracker.network/rocket-league/distribution?playlist="+id;
-      const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
-      if(!response.ok)throw new Error("Upstream HTTP "+response.status);
-      if(!/text\/html/i.test(response.headers.get("content-type")||""))throw new Error("Expected HTML");
-      const html=await readDistributionPage(response),dataset=parseTrackerDistribution(html),identity=verifyTrackerIdentity(html,id);
+      const html=await trackerDistributionHTML(env,source,manual),dataset=parseTrackerDistribution(html),identity=verifyTrackerIdentity(html,id);
       if(identity.season_verified&&dataset.season_verified&&identity.season!==dataset.season)throw Error("Conflicting source season");
       if(identity.season_verified){dataset.season=identity.season;dataset.season_verified=true;}
       const fetched_at=Math.floor(Date.now()/1000);
-      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim,...(manual?{picker_diagnostics:trackerPickerDiagnostics(html)}:{})};
+      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim,collection_method:manual?"browser-rendered":"raw-html",...(manual?{picker_diagnostics:trackerPickerDiagnostics(html)}:{})};
       const outcome=!identity.playlist_verified?"Playlist mismatch or unknown":!dataset.season_verified?"Season number unverified":"ok";
       if(manual){
         await env.DB.prepare("UPDATE rank_distribution_debug_attempt SET status=?,payload=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,JSON.stringify(payload),id,claim.attempted_at).run();
@@ -262,7 +283,7 @@ async function distributionDebugRoute(request,env,url,json){
       const data=useManual&&manual.payload?JSON.parse(manual.payload):s.data;
       const next=gate?gate.attempted_at+distributionDebugCooldown:null;
       const status=useManual?(manual.payload?(data.playlist_verified&&data.season_verified?"ready":"unverified"):"unavailable"):s.status;
-      playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,picker_diagnostics:data?.picker_diagnostics??null,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
+      playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,picker_diagnostics:data?.picker_diagnostics??null,collection_method:data?.collection_method??"raw-html (previous)",season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
     return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
   }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
