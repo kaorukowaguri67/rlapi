@@ -412,6 +412,24 @@ const rlPerf=(()=>{
   $("perfDistributionUpdate")?.addEventListener("click",()=>void debugDistribution("POST"));
   $("perfDistributionStatus")?.addEventListener("click",()=>void debugDistribution("GET"));
 
+  $("perfDistributionImport")?.addEventListener("click",async()=>{
+    if(!enabled||distributionBusy)return;
+    const mode=$("perfDistributionMode"),result=$("perfDistributionImportResult"),button=$("perfDistributionImport");
+    if(mode.value==="all"){result.textContent="Select the copied playlist first.";return;}
+    const pasted=$("perfDistributionImportText").value,rawSeason=$("perfDistributionImportSeason").value;
+    const season=rawSeason===""?null:Number(rawSeason),confirmSeason=$("perfDistributionImportConfirm").checked;
+    if(!pasted.trim()){result.textContent="Paste the visible Tracker table first.";return;}
+    distributionBusy=true;button.disabled=true;result.textContent="Validating 22 ranks and selected playlist…";
+    try{
+      const r=await fetch("/debug/rank-distribution/import?playlist="+encodeURIComponent(mode.value),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:pasted,season,confirmSeason}),signal:AbortSignal.timeout(15000)});
+      const data=await r.json();if(!r.ok||data.status!=="saved")throw Error(data.error||"Import failed");
+      const d=data.data;result.textContent="Saved "+d.reported_playlist+" · Season "+d.season+" ("+(d.season_verified?"source verified":"owner confirmed")+") · "+d.total_players.toLocaleString()+" tracked players · "+d.ranks.length+" ranks. No Tracker request made.";
+      document.dispatchEvent(new Event("rl:distribution-debug-updated"));
+    }catch(e){result.textContent=String(e.message||"Import failed");}
+    finally{distributionBusy=false;button.disabled=false;}
+  });
+
+
   $("perfWorkspace")?.addEventListener("click",workspace);
   $("perfCompact")?.addEventListener("click",()=>$("perfDashboard").classList.toggle("perf-compact"));
   $("perfTheme")?.addEventListener("click",()=>openThemeModal());
@@ -3069,12 +3087,13 @@ function initRankingDashboard(){
  function renderDistribution(){
   const source=distributions.get(selected),s=scope(),d=source?.data;
   // Both playlist and season must be verified; never silently display another table.
-  const valid=d?.playlist_verified===true&&d.season_verified===true&&seasonKey(d.season)===s&&Number(d.playlist_id)===selected&&Array.isArray(d.ranks)&&d.ranks.length===22&&d.total_players>0;
+  const ownerConfirmed=d?.collection_method==="owner-pasted-table"&&d.season_confirmation==="owner";
+  const valid=d?.playlist_verified===true&&(d.season_verified===true||ownerConfirmed)&&seasonKey(d.season)===s&&Number(d.playlist_id)===selected&&Array.isArray(d.ranks)&&d.ranks.length===22&&d.total_players>0;
   const rows=valid?d.ranks:[],groups=[["Bronze",1,3],["Silver",4,6],["Gold",7,9],["Plat",10,12],["Diamond",13,15],["Champ",16,18],["GC I",19,19],["GC II",20,20],["GC III",21,21],["SSL",22,22]];
   const grid=$("rankingDistributionBars");grid.replaceChildren();grid.dataset.full="true";
   const sums=groups.map(([,a,b])=>valid?rows.filter(r=>r.tier>=a&&r.tier<=b).reduce((n,r)=>n+Number(r.percent),0):null),max=Math.max(1,...sums.filter(Number.isFinite)),rank=currentRank(selected,s);
   for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":pct.toFixed(1)+"%"));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · awaiting verified data":label+" · "+pct.toFixed(2)+"% of tracked players";grid.append(col);}
-  text("rankingDistributionNote",valid?"Tracker Network · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Awaiting verified season and playlist data");
+  text("rankingDistributionNote",valid?"Tracker Network"+(ownerConfirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"Awaiting verified season and playlist data");
   const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
   text("rankingPercentileValue",percent===null?"—":percent.toFixed(1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
   text("rankingPercentileCaption",top===null?"No verified distribution":"Top "+top.toFixed(top<1?2:1)+"% of tracked players");

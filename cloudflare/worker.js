@@ -151,6 +151,7 @@ async function ensureDistributionSchema(db){
   if(!distributionSchemaReady)distributionSchemaReady=(async()=>{
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_attempt (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_daily (playlist_id INTEGER NOT NULL, fetched_at INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(playlist_id,fetched_at))").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_manual_import (playlist_id INTEGER NOT NULL, season INTEGER NOT NULL, fetched_at INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(playlist_id,season,fetched_at))").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_debug_attempt (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT)").run();
     await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_request_gate (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL)").run();
   })().catch(e=>{distributionSchemaReady=undefined;throw e;});
@@ -319,6 +320,46 @@ async function cachedTrackerDistribution(env,id){
   if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
   const data=JSON.parse(row.payload);
   return {status:!data.playlist_verified||!data.season_verified?"unverified":Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
+}
+
+
+// Owner-provided visible table only: no upstream request, credentials, script
+// execution or attempt to defeat access controls. Keep this independent of
+// automated snapshots, and distinguish owner-confirmed from source-verified season.
+function parseDistributionImport(input,id){
+ if(!input||typeof input.text!=="string"||input.text.length<100||input.text.length>65000)throw Error("Paste the visible distribution heading, playlist and all rank rows (max 65,000 characters)");
+ const raw=input.text,plain=distributionText(raw);
+ const identity=verifyTrackerIdentity(raw,id);
+ if(!identity.playlist_verified)throw Error("The pasted text must identify the selected playlist; select the matching playlist on Tracker before copying");
+ const d=parseTrackerDistribution(raw);
+ const declared=input.season===null||input.season===undefined?null:input.season;
+ if(declared!==null&&(!Number.isSafeInteger(declared)||declared<1||declared>999))throw Error("Invalid season number");
+ const proven=identity.season_verified?identity.season:d.season_verified?d.season:null;
+ if(identity.season_verified&&d.season_verified&&identity.season!==d.season)throw Error("Conflicting seasons in pasted text");
+ if(proven!==null&&declared!==null&&declared!==proven)throw Error("Entered season conflicts with the source");
+ if(proven===null&&(!identity.latest_season_claim||declared===null||input.confirmSeason!==true))throw Error("Tracker does not identify the season number. Confirm its latest-season label and enter the corresponding game season.");
+ const population=plain.match(/\bcurrently tracking\s+([\d,]+)\s+players\b/i);
+ if(population&&Number(population[1].replace(/,/g,""))!==d.total_players)throw Error("Reported player population does not match the rank rows");
+ return {...d,season:proven??declared,season_verified:proven!==null,season_confirmation:proven!==null?"source":"owner",playlist_id:id,playlist_verified:true,reported_playlist:identity.reported_playlist,latest_season_claim:identity.latest_season_claim,source:"Tracker Network",source_url:"https://rocketleague.tracker.network/rocket-league/distribution?playlist="+id,population:"tracked players only",fetched_at:Math.floor(Date.now()/1000),collection_method:"owner-pasted-table"};
+}
+async function distributionImportRoute(request,env,url,json){
+ if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+ if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+ const id=Number(url.searchParams.get("playlist"));
+ if(!distributionPlaylists.includes(id))return json({error:"Choose one ranked playlist"},400);
+ try{
+  await ensureDistributionSchema(env.DB);
+  if(request.method==="GET"){
+   const row=await env.DB.prepare("SELECT payload FROM rank_distribution_manual_import WHERE playlist_id=? ORDER BY fetched_at DESC LIMIT 1").bind(id).first();
+   return json({status:row?"cached":"unavailable",playlist_id:id,data:row?JSON.parse(row.payload):null});
+  }
+  if(Number(request.headers.get("content-length")||0)>140000)return json({error:"Import too large"},413);
+  let d;
+  try{const body=await request.text();if(body.length>140000)return json({error:"Import too large"},413);d=parseDistributionImport(JSON.parse(body),id);}
+  catch(e){return json({error:String(e.message||"Invalid import").slice(0,200)},400);}
+  await env.DB.prepare("INSERT OR REPLACE INTO rank_distribution_manual_import(playlist_id,season,fetched_at,payload) VALUES (?,?,?,?)").bind(id,d.season,d.fetched_at,JSON.stringify(d)).run();
+  return json({status:"saved",data:d});
+ }catch(e){console.error("Manual distribution import failed",String(e));return json({error:"Manual import storage unavailable"},503);}
 }
 
 async function distributionDebugRoute(request,env,url,json){
@@ -516,6 +557,7 @@ export default {
       }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
     }
     if (url.pathname === "/internal/ranking-snapshot") return rankingSnapshotRoute(request,env,url,json);
+    if (url.pathname === "/internal/rank-distribution/import") return distributionImportRoute(request,env,url,json);
     if (url.pathname === "/internal/rank-distribution/debug") return distributionDebugRoute(request,env,url,json);
     if (url.pathname === "/rank-distribution") {
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
