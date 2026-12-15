@@ -2166,3 +2166,7 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 }
 @media(max-width:999px){#personalDashboard[data-view="history"] .history-heat-body{flex:0 1 auto}#personalDashboard[data-view="history"] .history-week-heatmap{grid-template-rows:auto repeat(6,clamp(15px,2.4cqw,23px))}#personalDashboard[data-view="history"] .history-rank-art{max-width:145px}#personalDashboard[data-view="history"] .history-rank-emblem{max-height:126px}}
 @media(max-width:540px){#personalDashboard[data-view="history"]{--hi-pad:10px;--hi-gap:9px}#personalDashboard[data-view="history"] .history-rank-art{max-width:125px}#personalDashboard[data-view="history"] .history-week-heatmap{grid-template-rows:auto repeat(6,18px)}}
+
+.replay-time-warning{padding:10px 11px;text-align:left;background:color-mix(in srgb,#d9ab48 11%,var(--panel2));border-bottom:1px solid #d9ab4866;color:var(--text);font-size:12px;line-height:1.4}
+.replay-time-warning strong{color:#e9c76e;font-size:12px}
+.replay-time-warning p{margin:4px 0 0;color:var(--text)}

@@ -3050,7 +3050,7 @@ function initRecordedHistory(){
   let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
   if(historical&&Number.isFinite(last))end=Math.min(end,last+1);
   let start=custom?custom.start:end-days*DAY;
-  if(scope&&Number.isFinite(first))start=Math.max(start,first-1);
+  if(scope&&Number.isFinite(first)&&$("personalDashboard")?.dataset.view!=="history")start=Math.max(start,first-1);
   if(end<=start){if(custom)return [Math.max(0,end-1),end];start=Math.max(0,end-DAY);}
   return [start,end];
  }
@@ -3080,12 +3080,13 @@ function initRecordedHistory(){
  }
  // One coordinate system for the full overview and its zoomed viewport.
  function navigatorScale(){
-  const [start,end]=baseWindow(),compressed=smartFit&&!compare;
+  const [start,end]=baseWindow(),compressed=smartFit&&!compare&&$("personalDashboard")?.dataset.view!=="history";
   if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed)return axisCache.axis;
   const axis=compressed?smartTimeScale(start,end,[...seasonRows(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)]):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
   axisCache={data,mode,start,end,compressed,axis};return axis;
  }
  function viewportFractions(){
+  if($("personalDashboard")?.dataset.view==="history")return [0,1];
   if(autoFit&&smartFit&&!compare){
    const [start,end]=baseWindow(),[a,b]=fitRecentWindow(seasonRows(mode),start,end,resetMarkers()),axis=navigatorScale();
    return [axis.fraction(a),axis.fraction(b)];
@@ -3205,7 +3206,8 @@ function initRecordedHistory(){
   set("replayWarningMatch",playlistName(m.p.playlist_id)+" · "+fmtDate(m.p.t)+" · "+deltaText(m.delta)+" MMR");
   detail.hidden=!isDetail;detail.replaceChildren();
   if(isDetail){
-   const entries=[["Result",m.outcome==="Group"?m.count+" observed matches":m.outcome],["Playlist",playlistName(m.p.playlist_id)],["Season",m.p.season||"Unknown"],["MMR before",number(m.prev.mmr)],["MMR after",number(m.p.mmr)],["MMR change",deltaText(m.delta)],["Observed from",fmtDate(m.start)],["Observed until",fmtDate(m.p.t)],["Score","Not recorded"],["Replay","Not recorded"]];
+   const warning=hx("div","replay-time-warning");warning.setAttribute("role","note");warning.append(hx("strong","","Match time is approximate"),hx("p","","Due to current Rocket League API limitations, we record when a change is detected, not the exact time a match was played. The match may have taken place earlier within the observation interval shown below."));detail.append(warning);
+   const entries=[["Result",m.outcome==="Group"?m.count+" observed matches":m.outcome],["Playlist",playlistName(m.p.playlist_id)],["Season",m.p.season||"Unknown"],["MMR before",number(m.prev.mmr)],["MMR after",number(m.p.mmr)],["MMR change",deltaText(m.delta)],["Observation start",fmtDate(m.start)],["Change detected",fmtDate(m.p.t)],["Score","Not recorded"],["Replay","Not recorded"]];
    for(const [label,value] of entries){const row=hx("div","replay-detail-row"),val=hx("strong","",value);if(label==="MMR change")historySign(val,m.delta);row.append(hx("span","",label),val);detail.append(row);}
    detail.append(hx("p","history-subnote",m.count>1?"Individual results are unavailable for this grouped interval.":m.confirmed?"Result supported by recorded streak.":"Result inferred from MMR change."));
   }
@@ -3274,7 +3276,7 @@ function initRecordedHistory(){
   for(const m of pageRows){
    const tr=hx("tr"),resultCell=hx("td"),badge=hx("span","history-result",m.outcome==="Group"?m.count+" matches":m.outcome);badge.dataset.result=m.outcome;badge.title=m.count>1?"Grouped interval":m.confirmed?"Streak-supported result":"Inferred from MMR change";resultCell.append(badge);
    const modeCell=hx("td"),modeWrap=hx("span","history-match-mode");if(Number.isInteger(m.p.tier)&&m.p.tier>=0&&m.p.tier<=22)modeWrap.append(rankBadgeImage(m.p.tier,"history-table-rank"));modeWrap.append(hx("span","",({10:"1v1",11:"2v2",13:"3v3"})[m.p.playlist_id]+" Competitive"));modeCell.append(modeWrap);
-   const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));
+   const delta=hx("td","history-table-delta",deltaText(m.delta));historySign(delta,m.delta);const date=hx("td","history-observed");date.append(hx("span","",fmtDate(m.p.t)),hx("small","",humanAgo(m.p.t)));date.title="Detected at this time; actual match time may be earlier due to API polling.";
    const action=hx("td"),button=hx("button","history-row-action replay-unavailable");button.type="button";button.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>';button.title="Match details or replay";button.setAttribute("aria-label","Open match options");button.setAttribute("aria-haspopup","dialog");button.addEventListener("click",()=>openReplayWarning(m));action.append(button);tr.append(resultCell,modeCell,hx("td","","—"),delta,date,action);body.append(tr);
   }
   if(!table.length){const tr=hx("tr"),td=hx("td","history-subnote","No recorded matches for this filter");td.colSpan=6;tr.append(td);body.append(tr);}
@@ -3285,19 +3287,23 @@ function initRecordedHistory(){
   const heatStart=new Date(end);heatStart.setHours(0,0,0,0);heatStart.setDate(heatStart.getDate()-6);
   const weekly=historyIntervals("all").filter(m=>m.p.t>=heatStart.getTime()&&m.p.t<=end);
   const key=d=>[d.getFullYear(),d.getMonth(),d.getDate()].join("-");
-  for(const m of activity){const a=new Date(m.start),b=new Date(m.p.t);if(m.start<begin.getTime()||key(a)!==key(b)||a.getHours()!==b.getHours()){uncertain+=m.count;continue;}hours[b.getHours()]+=m.count;}
+  const hourly=activityDays===1,daySlots=Array.from({length:activityDays},(_,i)=>{const d=new Date(begin);d.setDate(d.getDate()+i);return d;}),dayIndex=new Map(daySlots.map((d,i)=>[key(d),i])),daily=Array(activityDays).fill(0);
+  let boundaryCount=0;
+  for(const m of activity){const a=new Date(m.start),b=new Date(m.p.t);if(m.start<begin.getTime()){boundaryCount+=m.count;uncertain+=m.count;continue;}if(key(a)!==key(b)||(hourly&&a.getHours()!==b.getHours())){uncertain+=m.count;continue;}if(hourly)hours[b.getHours()]+=m.count;else if(dayIndex.has(key(b)))daily[dayIndex.get(key(b))]+=m.count;}
+  const activityValues=hourly?hours:daily;
   for(const m of weekly){const a=new Date(m.start),b=new Date(m.p.t);if(m.start<heatStart.getTime()||key(a)!==key(b)||Math.floor(a.getHours()/4)!==Math.floor(b.getHours()/4)){heatUncertain+=m.count;continue;}heat[Math.floor(b.getHours()/4)*7+(b.getDay()+6)%7]+=m.count;}
   const bars=$("historyActivityBars");bars.replaceChildren();
-  const maxHour=Math.max(1,...hours),step=Math.max(1,Math.ceil(maxHour/4)),top=step*4;
-  const chart=node("svg",{viewBox:"0 0 272 130",role:"img","aria-label":"Recorded matches by hour"},bars),defs=node("defs",{},chart),grad=node("linearGradient",{id:"activityHistoryGradient",x1:"0%",y1:"0%",x2:"0%",y2:"100%"},defs);
+  const maxHour=Math.max(1,...activityValues),step=Math.max(1,Math.ceil(maxHour/4)),top=step*4;
+  const chart=node("svg",{viewBox:"0 0 272 130",role:"img","aria-label":hourly?"Recorded matches by hour":"Recorded matches by day"},bars),defs=node("defs",{},chart),grad=node("linearGradient",{id:"activityHistoryGradient",x1:"0%",y1:"0%",x2:"0%",y2:"100%"},defs);
   node("stop",{offset:"0%","stop-color":"var(--control-accent)"},grad);node("stop",{offset:"100%","stop-color":"var(--control-accent)","stop-opacity":.22},grad);
-  const lx=23,rx=268,ty=7,by=109,bw=(rx-lx)/24;
+  const lx=23,rx=268,ty=7,by=109,bw=(rx-lx)/activityValues.length;
   for(let n=0;n<=4;n++){const yy=by-(by-ty)*n/4;node("line",{x1:lx,x2:rx,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":.45},chart);node("text",{x:lx-5,y:yy+3,"text-anchor":"end",fill:"var(--muted)","font-size":9},chart).textContent=String(n*step);}
-  for(let i=0;i<24;i++){const value=hours[i],height=(by-ty)*value/top;if(!value)continue;const bar=node("rect",{x:lx+i*bw+1,y:by-height,width:Math.max(2,bw-2),height,rx:2,fill:"url(#activityHistoryGradient)",stroke:"var(--control-accent)","stroke-width":.4},chart);node("title",{},bar).textContent=((i%12)||12)+(i<12?" AM":" PM")+" · "+value+" observed matches";}
-  for(const i of [0,6,12,18,24])node("text",{x:lx+(rx-lx)*i/24,y:124,fill:"var(--muted)","font-size":9,"text-anchor":i===0?"start":i===24?"end":"middle"},chart).textContent=i===24?"12 AM":((i%12)||12)+(i<12?" AM":" PM");
-  const summary=$("historyActivitySummary");summary.replaceChildren();const n=activity.reduce((sum,m)=>sum+m.count,0),w=activity.filter(m=>m.outcome==="Win").length,l=activity.filter(m=>m.outcome==="Loss").length;
+  for(let i=0;i<activityValues.length;i++){const value=activityValues[i],height=(by-ty)*value/top;if(!value)continue;const bar=node("rect",{x:lx+i*bw+Math.min(3,bw*.12),y:by-height,width:Math.max(2,bw-Math.min(6,bw*.24)),height,rx:2,fill:"url(#activityHistoryGradient)",stroke:"var(--control-accent)","stroke-width":.4},chart);node("title",{},bar).textContent=(hourly?((i%12)||12)+(i<12?" AM":" PM"):daySlots[i].toLocaleDateString("en-US",{month:"short",day:"numeric"}))+" · "+value+" observed matches";}
+  if(hourly){for(const i of [0,6,12,18,24])node("text",{x:lx+(rx-lx)*i/24,y:124,fill:"var(--muted)","font-size":9,"text-anchor":i===0?"start":i===24?"end":"middle"},chart).textContent=i===24?"12 AM":((i%12)||12)+(i<12?" AM":" PM");}
+  else{const indices=activityDays===7?[0,2,4,6]:[0,7,14,21,29];for(const i of indices){const label=daySlots[i].toLocaleDateString("en-US",{month:"short",day:"numeric"});node("text",{x:lx+(i+.5)*bw,y:124,fill:"var(--muted)","font-size":9,"text-anchor":i===0?"start":i===activityDays-1?"end":"middle"},chart).textContent=label;}}
+  const summary=$("historyActivitySummary");summary.replaceChildren();const includedActivity=activity.filter(m=>m.start>=begin.getTime()),n=includedActivity.reduce((sum,m)=>sum+m.count,0),w=includedActivity.filter(m=>m.outcome==="Win").length,l=includedActivity.filter(m=>m.outcome==="Loss").length;
   for(const [label,val] of [["Matches",String(n)],["Est. playtime",loaded&&!failed?estimatedPlaytime(n):"—"],["Win rate",w+l?Math.round(w/(w+l)*100)+"%":"—"]]){const item=hx("div","history-activity-stat"),copy=hx("div","history-activity-copy");item.append(historyIcon(label==="Matches"?"game":label==="Est. playtime"?"clock":"trophy"));copy.append(hx("strong","",val),hx("small","",label));item.append(copy);if(label==="Win rate")item.dataset.winrate="true";if(label==="Est. playtime"){item.title="Estimate: five minutes per observed match. Actual game duration, overtime, early forfeits and queue time are not recorded.";item.setAttribute("aria-label",val+" estimated playtime. "+item.title);}summary.append(item);}
-  set("historyActivityNote","Est. playtime: 5 min/match"+(uncertain?" · "+uncertain+" uncertain hour":""));$("historyActivityNote").title="Estimated regulation time from observed match count only; not actual measured playtime. Overtime, forfeits and queue time are not recorded. Win rate uses classified single-match intervals."+(uncertain?" "+uncertain+" matches could not be assigned to an hour.":"");
+  set("historyActivityNote",(hourly?"By hour":"By day")+" · "+(uncertain?uncertain+" unassigned · ":"")+"Est. 5 min/match");$("historyActivityNote").title="Selected observation period: "+fmtDate(begin.getTime())+" – "+fmtDate(end)+". Match times are approximate due to API polling. "+(boundaryCount?boundaryCount+" matches span the selected range boundary and are excluded from totals. ":"")+"Estimated regulation time from observed match count only; not actual measured playtime. "+(uncertain?uncertain+" matches could not be assigned to an exact "+(hourly?"hour":"day")+". ":"")+"Win rate uses classified single-match intervals.";
   const heatmap=$("historyWeekHeatmap");heatmap.replaceChildren(hx("span","",""));for(const d of ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"])heatmap.append(hx("span","heat-day",d));const maxHeat=Math.max(1,...heat);
   for(let r=0;r<6;r++){const hour=r*4;heatmap.append(hx("span","heat-hour",((hour%12)||12)+(hour<12?" AM":" PM")));for(let col=0;col<7;col++){const v=heat[r*7+col],cell=hx("span","history-heat-cell");cell.style.setProperty("--heat",v?String(.22+.78*v/maxHeat):"0");cell.title=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"][col]+" · "+hour+":00 · "+(v?v+" observed matches":"No assigned matches");cell.setAttribute("aria-label",cell.title);heatmap.append(cell);}}
   set("historyHeatNote","Last 7 days · "+(Intl.DateTimeFormat().resolvedOptions().timeZone||"local time")+(heatUncertain?" · "+heatUncertain+" uncertain":""));
@@ -3352,7 +3358,7 @@ function initRecordedHistory(){
    coverage.hidden=!loaded||!scope||scope===confirmedSeason;
    coverage.textContent=all.length?"Partial "+scope+" records · "+fmtDate(all[0].t)+" – "+fmtDate(all.at(-1).t):savedForScope?"Saved "+scope+" peak: "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR · Match snapshots unavailable":"No snapshots retained for this playlist in "+scope;
   }
-  const compactNet=visible.length>1?periodMatchStats(all,visible[0].t,visible.at(-1).t):null;
+  const [statStart,statEnd]=windowFor(),compactNet=periodMatchStats(all,statStart,statEnd);
   const compactChange=compactNet?.matches?compactNet.net:NaN;
   set("historyCompactChange",deltaText(compactChange));historySign($("historyCompactChange"),compactChange);
   $("historyCompactChange").title="Recorded match MMR change in the visible range; season resets and uncertain intervals excluded";
