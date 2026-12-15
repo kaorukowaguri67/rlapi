@@ -4093,8 +4093,8 @@ function initRecordedHistory(){
  #rangeAnalysisDialog button{font:inherit;font-size:12px;font-weight:600;color:var(--text);border:1px solid var(--border);border-radius:8px;background:var(--panel2);padding:8px 11px;cursor:pointer;white-space:nowrap}
  #rangeAnalysisDialog button:disabled{opacity:.4;cursor:default}#rangeAnalysisDialog #raClose{font-size:23px;width:34px;height:34px;padding:0;line-height:1;flex-shrink:0}
  .ra-body{display:grid;gap:10px;padding:12px 16px}.ra-card{border:1px solid var(--border);border-radius:11px;background:var(--panel);padding:10px;min-width:0}.ra-chart-head>div{display:grid;gap:4px;min-width:0}.ra-chart-head strong{font-size:13px;line-height:1.3;font-variant-numeric:tabular-nums}
- #raGraph{display:block;width:100%;height:auto;max-height:235px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize}
- .ra-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ra-sliders label{display:grid;gap:4px;font-size:11px;color:var(--muted)}.ra-sliders input{width:100%;min-width:0;margin:0;accent-color:var(--control-accent)}
+ #raGraph{display:block;width:100%;height:clamp(150px,29vh,230px);max-height:none;flex:none;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize}
+ .ra-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ra-sliders label{display:grid;gap:4px;font-size:11px;color:var(--muted)}.ra-sliders input{display:block!important;position:relative;z-index:1;width:100%;min-width:0;height:34px;margin:0;padding:0;touch-action:pan-y;pointer-events:auto!important;accent-color:var(--control-accent);cursor:pointer}.ra-sliders label{min-width:0;touch-action:pan-y}.ra-card{overflow:visible}
  .ra-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ra-metrics article{display:flex;flex-direction:column;gap:5px;min-width:0;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.ra-metrics article.ra-primary{border-color:color-mix(in srgb,var(--control-accent) 45%,var(--border));background:color-mix(in srgb,var(--control-accent) 8%,var(--panel))}
  .ra-metrics strong{font-size:clamp(20px,4vw,29px);letter-spacing:-.035em;line-height:1.12;font-variant-numeric:tabular-nums}.ra-metrics [data-sign="gain"]{color:#69d9a2}.ra-metrics [data-sign="loss"]{color:#ff8497}.ra-wl{display:flex;height:4px;background:var(--border);border-radius:4px;overflow:hidden}.ra-wl i:first-child{background:#55cc93}.ra-wl i:last-child{background:#ee7489}
  .ra-details{padding:9px 11px;border:1px solid var(--border);border-radius:9px;font-size:11px;color:var(--muted)}.ra-details summary{cursor:pointer}.ra-details summary span{margin-left:6px}.ra-details>small{display:block;margin-top:6px}.ra-details #raCoverage{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.ra-details #raCoverage span{border:1px solid var(--border);border-radius:6px;padding:4px 7px}
@@ -4113,27 +4113,27 @@ function initRecordedHistory(){
  function raBuild(){
   const chart=$("raGraph");chart.replaceChildren();raParts=null;
   if(!raPoints.length){node("text",{x:330,y:115,"text-anchor":"middle",fill:"var(--muted)","font-size":14},chart).textContent="No recorded MMR in this interval";return;}
-  const l=48,r=646,t=15,b=190,{lo,hi,step}=peakAxisBounds(raPoints.map(p=>p.mmr),false,NaN),x=i=>l+(r-l)*raFractions[i],y=v=>b-(b-t)*(v-lo)/(hi-lo);
+  const l=48,r=646,t=15,b=190,{lo,hi,step}=peakAxisBounds(raPoints.map(p=>p.mmr),false,NaN),x=i=>l+(r-l)*raFractions[i],y=v=>b-(b-t)*(v-lo)/Math.max(1,hi-lo);
   for(let v=lo;v<=hi;v+=step){node("line",{x1:l,x2:r,y1:y(v),y2:y(v),stroke:"var(--border)","stroke-opacity":.7},chart);node("text",{x:l-7,y:y(v)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},chart).textContent=number(v);}
   const shade=node("rect",{x:l,y:t,width:r-l,height:b-t,fill:"var(--control-accent)","fill-opacity":.10},chart);
   const segments=[];for(let i=1;i<raPoints.length;i++){const p=raPoints[i-1],q=raPoints[i];if(crossedReset(p,q))continue;const line=node("line",{x1:x(i-1),x2:x(i),y1:y(p.mmr),y2:y(q.mmr),stroke:"var(--history-line)","stroke-width":2.3,"stroke-linecap":"round",...(q.t-p.t>45*60000?{"stroke-dasharray":"4 4"}:{})},chart);segments.push({i,line});}
-  if(raPoints.length===1)node("circle",{cx:x(0),cy:y(raPoints[0].mmr),r:4,fill:"var(--history-line)"},chart);
+  const dots=raPoints.map((p,i)=>node("circle",{cx:x(i),cy:y(p.mmr),r:raPoints.length>150?1.3:2.1,fill:"var(--history-line)","pointer-events":"none"},chart));
   const [from,to]=raWindow;for(const reset of resetMarkers())if(reset.t>=from&&reset.t<=to){const xx=l+(r-l)*raAxis(reset.t);node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"#ff7385","stroke-dasharray":"4 4"},chart);node("text",{x:xx>r-90?xx-4:xx+4,y:t+10,"text-anchor":xx>r-90?"end":"start",fill:"#ff7385","font-size":10},chart).textContent=reset.name+" reset";}
   for(let k=0;k<=3;k++){const xx=l+(r-l)*k/3,at=raAxis.time(k/3),d=new Date(at);node("text",{x:xx,y:207,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=d.toLocaleDateString(undefined,{month:"short",day:"numeric"});node("text",{x:xx,y:220,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":10},chart).textContent=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:true});}
   const handles=["start","end"].map(kind=>{const g=node("g",{"data-ra-handle":kind},chart);node("line",{x1:0,x2:0,y1:t,y2:b,stroke:"var(--control-accent)","stroke-width":1.5},g);node("rect",{x:-6,y:88,width:12,height:28,rx:5,fill:"var(--control-accent)"},g);node("path",{d:"M-2 96v12 m4 -12v12",stroke:"var(--control-ink,var(--bg))","stroke-width":1.2,fill:"none","pointer-events":"none"},g);return g;});
-  raParts={x,shade,segments,handles};
+  raParts={x,shade,segments,handles,dots};
  }
  function updateSelection(){
   $("historySelection").hidden=true;svg.querySelector("#liveSelection")?.remove();if(!ra.open)return;
   const max=Math.max(0,raPoints.length-1);selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));
-  $("raStart").max=$("raEnd").max=String(max);$("raStart").value=String(selectionStart);$("raEnd").value=String(selectionEnd);$("raStart").disabled=$("raEnd").disabled=max===0;$("raZoom").disabled=max===0||selectionStart===selectionEnd;
+  for(const [id,value] of [["raStart",selectionStart],["raEnd",selectionEnd]]){const input=$(id);if(input.max!==String(max))input.max=String(max);if(input.value!==String(value))input.value=String(value);input.disabled=max===0;input.setAttribute("aria-valuetext",raPoints[value]?fmtDate(raPoints[value].t):"No data");}$("raZoom").disabled=max===0||selectionStart===selectionEnd;
   const subset=raPoints.slice(selectionStart,selectionEnd+1),m=rangeSummary(subset);
   if(!m){for(const id of ["raDates","raNet","raCount","raWR","raWL","raChange","raRatings","raPeak","raLow"])set(id,"—");set("raCoverageShort","No data");$("raCoverage").replaceChildren();$("raWin").style.width=$("raLoss").style.width="0%";return;}
   const {first,last,result,wins,losses,rate,peak,low,unknown}=m,change=last.mmr-first.mmr,sign=v=>v>0?"gain":v<0?"loss":"neutral";
   set("raDates",fmtDate(first.t)+" – "+fmtDate(last.t));set("raNet",result.matches?deltaText(result.net):"—");$("raNet").dataset.sign=sign(result.net);set("raCount",number(result.matches));set("raCountNote",wins+losses<result.matches?(wins+losses)+" classified":"Recorded");
   set("raWR",Number.isFinite(rate)?(rate*100).toFixed(1)+"%":"—");set("raWL",wins+"W · "+losses+"L");$("raWin").style.width=(Number.isFinite(rate)?100*rate:0)+"%";$("raLoss").style.width=(Number.isFinite(rate)?100*(1-rate):0)+"%";
   set("raChange",deltaText(change));$("raChange").dataset.sign=sign(change);set("raRatings",number(first.mmr)+" → "+number(last.mmr));set("raPeak",number(peak));set("raLow",number(low));set("raCoverageShort",subset.length+" snapshots");$("raCoverage").replaceChildren(...[result.resetIntervals+" reset intervals",unknown+" uncertain / boundary",Math.max(0,result.matches-wins-losses)+" unclassified matches"].map(v=>hx("span","",v)));
-  if(raParts){const {x,shade,segments,handles}=raParts;shade.setAttribute("x",x(selectionStart));shade.setAttribute("width",Math.max(2,x(selectionEnd)-x(selectionStart)));for(const {i,line} of segments){const on=i>selectionStart&&i<=selectionEnd;line.setAttribute("stroke-opacity",on?"1":".27");line.setAttribute("stroke",on?"var(--history-line)":"var(--muted)");}handles[0].setAttribute("transform","translate("+x(selectionStart)+" 0)");handles[1].setAttribute("transform","translate("+x(selectionEnd)+" 0)");}
+  if(raParts){const {x,shade,segments,handles,dots}=raParts;shade.setAttribute("x",x(selectionStart));shade.setAttribute("width",Math.max(2,x(selectionEnd)-x(selectionStart)));for(const {i,line} of segments){const on=i>selectionStart&&i<=selectionEnd;line.setAttribute("stroke-opacity",on?"1":".65");line.setAttribute("stroke","var(--history-line)");}dots.forEach((dot,i)=>{const boundary=i===selectionStart||i===selectionEnd;dot.setAttribute("opacity",i>=selectionStart&&i<=selectionEnd?"1":".65");dot.setAttribute("r",boundary?"4":raPoints.length>150?"1.3":"2.1");});handles[0].setAttribute("transform","translate("+x(selectionStart)+" 0)");handles[1].setAttribute("transform","translate("+x(selectionEnd)+" 0)");}
  }
  function openRangeAnalysis(){
   stopEntrance();stop();clearReplay();raPoints=visible.slice();raWindow=windowFor();
@@ -4144,11 +4144,17 @@ function initRecordedHistory(){
  $("raClose").addEventListener("click",()=>ra.close());ra.addEventListener("close",()=>{selecting=false;raDrag=null;$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;});
  ra.addEventListener("click",e=>{if(e.target===ra){const r=ra.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)ra.close();}});
  $("raReset").addEventListener("click",()=>{selectionStart=0;selectionEnd=Math.max(0,raPoints.length-1);updateSelection();});
- $("raStart").addEventListener("input",e=>{selectionStart=Math.min(Number(e.target.value),selectionEnd);updateSelection();});
- $("raEnd").addEventListener("input",e=>{selectionEnd=Math.max(Number(e.target.value),selectionStart);updateSelection();});
- const raGraph=$("raGraph");function raNearest(e){const r=raGraph.getBoundingClientRect(),f=((e.clientX-r.left)*660/Math.max(1,r.width)-48)/598;let best=0;for(let i=1;i<raFractions.length;i++)if(Math.abs(raFractions[i]-f)<Math.abs(raFractions[best]-f))best=i;return best;}
- function raMove(e){const n=raNearest(e);if(raDrag==="start")selectionStart=Math.min(n,selectionEnd);else if(raDrag==="end")selectionEnd=Math.max(n,selectionStart);updateSelection();}
- raGraph.addEventListener("pointerdown",e=>{if(!raPoints.length)return;e.preventDefault();const n=raNearest(e);raDrag=e.target.closest("[data-ra-handle]")?.dataset.raHandle||(Math.abs(n-selectionStart)<Math.abs(n-selectionEnd)?"start":"end");raGraph.setPointerCapture?.(e.pointerId);raMove(e);});
+ function rangeEndpoints(start,end,index,which,max){
+  const n=Math.max(0,Math.min(max,Math.round(index)));
+  if(which==="start"){start=n;if(start>end)end=start;}else{end=n;if(end<start)start=end;}
+  return [start,end];
+ }
+ function setRaEndpoint(which,index){[selectionStart,selectionEnd]=rangeEndpoints(selectionStart,selectionEnd,index,which,Math.max(0,raPoints.length-1));updateSelection();}
+ $("raStart").addEventListener("input",e=>setRaEndpoint("start",Number(e.target.value)));
+ $("raEnd").addEventListener("input",e=>setRaEndpoint("end",Number(e.target.value)));
+ const raGraph=$("raGraph");function raNearest(e){let xx;const matrix=raGraph.getScreenCTM?.();if(matrix){const p=raGraph.createSVGPoint();p.x=e.clientX;p.y=e.clientY;xx=p.matrixTransform(matrix.inverse()).x;}else{const r=raGraph.getBoundingClientRect();xx=(e.clientX-r.left)*660/Math.max(1,r.width);}const f=(xx-48)/598;let best=0;for(let i=1;i<raFractions.length;i++)if(Math.abs(raFractions[i]-f)<Math.abs(raFractions[best]-f))best=i;return best;}
+ function raMove(e){if(raDrag)setRaEndpoint(raDrag,raNearest(e));}
+ raGraph.addEventListener("pointerdown",e=>{if(!raPoints.length)return;e.preventDefault();const n=raNearest(e);raDrag=selectionStart===selectionEnd?(n<selectionStart?"start":"end"):e.target.closest("[data-ra-handle]")?.dataset.raHandle||(Math.abs(n-selectionStart)<Math.abs(n-selectionEnd)?"start":"end");raGraph.setPointerCapture?.(e.pointerId);raMove(e);});
  raGraph.addEventListener("pointermove",e=>{if(raDrag)raMove(e);});for(const ev of ["pointerup","pointercancel","lostpointercapture"])raGraph.addEventListener(ev,()=>{raDrag=null;});
  $("raZoom").addEventListener("click",()=>{const a=raPoints[selectionStart],b=raPoints[selectionEnd];if(!a||!b||a===b)return;const axis=navigatorScale(),left=axis.fraction(a.t),right=axis.fraction(b.t),width=Math.max(1/4096,(right-left)*1.12);ra.close();applyViewport((left+right-width)/2,width);render();});
  document.addEventListener("rl:dashboard-before-view",()=>{if(ra.open)ra.close();});
