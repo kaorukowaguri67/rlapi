@@ -4075,23 +4075,83 @@ function initRecordedHistory(){
  root.querySelectorAll("[data-history-range]").forEach(b=>b.addEventListener("click",()=>closeRange()));
  rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
  pickDays(7);
- function updateSelection(){
-  const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
-  panel.hidden=!selecting;svg.querySelector("#liveSelection")?.remove();
-  if(!selecting)return;
-  const max=Math.max(0,visible.length-1);a.max=b.max=max;
-  selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));a.value=selectionStart;b.value=selectionEnd;
-  const subset=visible.slice(selectionStart,selectionEnd+1),first=subset[0],last=subset.at(-1);
-  if(!first||!last){set("historySelectionStats","No observations in range");return;}
-  const result=periodMatchStats(subset,first.t,last.t),single=subset.slice(1).filter((p,i)=>p.event==="single_match"&&!crossedReset(subset[i],p)).length,unknown=Math.max(0,result.unknownIntervals-1)+result.boundaryIntervals;
-  set("historySelectionStats",fmtDate(first.t)+" – "+fmtDate(last.t)+" · "+deltaText(last.mmr-first.mmr)+" MMR total change · "+(result.matches?deltaText(result.net)+" MMR from "+result.matches+" observed matches":"No attributable match MMR")+" · "+subset.length+" snapshots · "+single+" single-match intervals · "+result.resetIntervals+" reset intervals · "+unknown+" uncertain intervals");
-  const x1=coords[selectionStart]?.x,x2=coords[selectionEnd]?.x;if(Number.isFinite(x1)&&Number.isFinite(x2)){const rect=node("rect",{id:"liveSelection",x:x1,y:12,width:Math.max(2,x2-x1),height:Math.max(1,svg.viewBox.baseVal.height-39),fill:"var(--history-line)",opacity:.14,"pointer-events":"none"});}
+
+ const ra=document.createElement("dialog");ra.id="rangeAnalysisDialog";ra.setAttribute("aria-labelledby","raTitle");
+ ra.innerHTML=`<header class="ra-head"><div><h2 id="raTitle">Range analysis</h2><small id="raScope"></small></div><button id="raClose" type="button" aria-label="Close">×</button></header>
+ <div class="ra-body"><section class="ra-card"><div class="ra-chart-head"><div><small>Selected period</small><strong id="raDates">—</strong></div><button id="raReset" type="button">Reset range</button></div><svg id="raGraph" viewBox="0 0 660 230" role="img" aria-label="MMR progression and selected range"></svg><div class="ra-sliders"><label>Start <input id="raStart" type="range" min="0" max="0" value="0" aria-label="Range start"></label><label>End <input id="raEnd" type="range" min="0" max="0" value="0" aria-label="Range end"></label></div></section>
+ <div class="ra-metrics"><article class="ra-primary"><small>Match MMR</small><strong id="raNet">—</strong><small>Excludes resets</small></article><article><small>Matches</small><strong id="raCount">—</strong><small id="raCountNote">Recorded</small></article><article><small>Win rate</small><strong id="raWR">—</strong><div class="ra-wl"><i id="raWin"></i><i id="raLoss"></i></div><small id="raWL">—</small></article><article><small>Rating change</small><strong id="raChange">—</strong><small id="raRatings">—</small></article><article><small>Peak MMR</small><strong id="raPeak">—</strong></article><article><small>Lowest MMR</small><strong id="raLow">—</strong></article></div>
+ <details class="ra-details"><summary>Data coverage <span id="raCoverageShort"></span></summary><div id="raCoverage"></div><small>Match results are inferred from recorded snapshots, not replays.</small></details></div>
+ <footer class="ra-footer"><small>Drag the handles on the graph.</small><button type="button" id="raZoom">Zoom to range ↗</button></footer>`;
+ document.body.append(ra);
+ const raCSS=document.createElement("style");raCSS.textContent=`
+ #rangeAnalysisDialog{color:var(--text);background:color-mix(in srgb,var(--bg) 94%,var(--control-accent) 6%);border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);margin:auto;overflow:auto;box-sizing:border-box;box-shadow:0 24px 90px #0009;overscroll-behavior:contain}
+ #rangeAnalysisDialog::backdrop{background:#0009;backdrop-filter:blur(5px)}
+ #rangeAnalysisDialog[open]{animation:raIn .18s ease-out}@keyframes raIn{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+ .ra-head,.ra-footer,.ra-chart-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+ .ra-head,.ra-footer{padding:12px 16px}.ra-head{border-bottom:1px solid var(--border)}.ra-head h2{margin:0 0 4px;font-size:19px;line-height:1.2;letter-spacing:-.025em}
+ #rangeAnalysisDialog small{color:var(--muted);font-size:11px;line-height:1.35}
+ #rangeAnalysisDialog button{font:inherit;font-size:12px;font-weight:600;color:var(--text);border:1px solid var(--border);border-radius:8px;background:var(--panel2);padding:8px 11px;cursor:pointer;white-space:nowrap}
+ #rangeAnalysisDialog button:disabled{opacity:.4;cursor:default}#rangeAnalysisDialog #raClose{font-size:23px;width:34px;height:34px;padding:0;line-height:1;flex-shrink:0}
+ .ra-body{display:grid;gap:10px;padding:12px 16px}.ra-card{border:1px solid var(--border);border-radius:11px;background:var(--panel);padding:10px;min-width:0}.ra-chart-head>div{display:grid;gap:4px;min-width:0}.ra-chart-head strong{font-size:13px;line-height:1.3;font-variant-numeric:tabular-nums}
+ #raGraph{display:block;width:100%;height:auto;max-height:235px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ew-resize}
+ .ra-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ra-sliders label{display:grid;gap:4px;font-size:11px;color:var(--muted)}.ra-sliders input{width:100%;min-width:0;margin:0;accent-color:var(--control-accent)}
+ .ra-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ra-metrics article{display:flex;flex-direction:column;gap:5px;min-width:0;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.ra-metrics article.ra-primary{border-color:color-mix(in srgb,var(--control-accent) 45%,var(--border));background:color-mix(in srgb,var(--control-accent) 8%,var(--panel))}
+ .ra-metrics strong{font-size:clamp(20px,4vw,29px);letter-spacing:-.035em;line-height:1.12;font-variant-numeric:tabular-nums}.ra-metrics [data-sign="gain"]{color:#69d9a2}.ra-metrics [data-sign="loss"]{color:#ff8497}.ra-wl{display:flex;height:4px;background:var(--border);border-radius:4px;overflow:hidden}.ra-wl i:first-child{background:#55cc93}.ra-wl i:last-child{background:#ee7489}
+ .ra-details{padding:9px 11px;border:1px solid var(--border);border-radius:9px;font-size:11px;color:var(--muted)}.ra-details summary{cursor:pointer}.ra-details summary span{margin-left:6px}.ra-details>small{display:block;margin-top:6px}.ra-details #raCoverage{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.ra-details #raCoverage span{border:1px solid var(--border);border-radius:6px;padding:4px 7px}
+ .ra-footer{border-top:1px solid var(--border)}#rangeAnalysisDialog #raZoom{border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 15%,var(--panel))}
+ @media(max-width:480px){#rangeAnalysisDialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:12px}.ra-head,.ra-footer{padding:10px 12px}.ra-body{padding:10px 12px;gap:8px}.ra-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ra-metrics article{padding:9px}.ra-chart-head strong{font-size:11px}}
+ @media(prefers-reduced-motion:reduce){#rangeAnalysisDialog[open]{animation:none}}
+ `;document.head.append(raCSS);
+ let raPoints=[],raFractions=[],raAxis=null,raWindow=[],raParts=null,raDrag=null;
+ function rangeSummary(points){
+  const first=points[0],last=points.at(-1);if(!first||!last)return null;
+  const result=periodMatchStats(points,first.t,last.t);
+  const classified=recordedIntervals(points).filter(m=>m.start>=first.t&&m.p.t<=last.t&&m.count===1&&["Win","Loss"].includes(m.outcome));
+  const wins=classified.filter(m=>m.outcome==="Win").length,losses=classified.length-wins;
+  return {first,last,result,wins,losses,rate:classified.length?wins/classified.length:NaN,peak:Math.max(...points.map(p=>p.mmr)),low:Math.min(...points.map(p=>p.mmr)),unknown:Math.max(0,result.unknownIntervals-1)+result.boundaryIntervals};
  }
- $("historySelectRange").addEventListener("click",e=>{selecting=!selecting;selectionStart=0;selectionEnd=Math.max(0,visible.length-1);e.currentTarget.setAttribute("aria-pressed",String(selecting));updateSelection();});
- $("historySelectionStart").addEventListener("input",e=>{selectionStart=Math.min(Number(e.target.value),selectionEnd);updateSelection();});
- $("historySelectionEnd").addEventListener("input",e=>{selectionEnd=Math.max(Number(e.target.value),selectionStart);updateSelection();});
- $("historySelectionClear").addEventListener("click",()=>{selecting=false;$("historySelectRange").setAttribute("aria-pressed","false");updateSelection();});
- $("historySelectionZoom").addEventListener("click",()=>{const a=visible[selectionStart],b=visible[selectionEnd];if(!a||!b)return;const axis=navigatorScale(),left=axis.fraction(a.t),right=axis.fraction(b.t),width=Math.max(1/4096,(right-left)*1.12);applyViewport((left+right-width)/2,width);selecting=false;$("historySelectRange").setAttribute("aria-pressed","false");render();});
+ function raBuild(){
+  const chart=$("raGraph");chart.replaceChildren();raParts=null;
+  if(!raPoints.length){node("text",{x:330,y:115,"text-anchor":"middle",fill:"var(--muted)","font-size":14},chart).textContent="No recorded MMR in this interval";return;}
+  const l=48,r=646,t=15,b=190,{lo,hi,step}=peakAxisBounds(raPoints.map(p=>p.mmr),false,NaN),x=i=>l+(r-l)*raFractions[i],y=v=>b-(b-t)*(v-lo)/(hi-lo);
+  for(let v=lo;v<=hi;v+=step){node("line",{x1:l,x2:r,y1:y(v),y2:y(v),stroke:"var(--border)","stroke-opacity":.7},chart);node("text",{x:l-7,y:y(v)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},chart).textContent=number(v);}
+  const shade=node("rect",{x:l,y:t,width:r-l,height:b-t,fill:"var(--control-accent)","fill-opacity":.10},chart);
+  const segments=[];for(let i=1;i<raPoints.length;i++){const p=raPoints[i-1],q=raPoints[i];if(crossedReset(p,q))continue;const line=node("line",{x1:x(i-1),x2:x(i),y1:y(p.mmr),y2:y(q.mmr),stroke:"var(--history-line)","stroke-width":2.3,"stroke-linecap":"round",...(q.t-p.t>45*60000?{"stroke-dasharray":"4 4"}:{})},chart);segments.push({i,line});}
+  if(raPoints.length===1)node("circle",{cx:x(0),cy:y(raPoints[0].mmr),r:4,fill:"var(--history-line)"},chart);
+  const [from,to]=raWindow;for(const reset of resetMarkers())if(reset.t>=from&&reset.t<=to){const xx=l+(r-l)*raAxis(reset.t);node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"#ff7385","stroke-dasharray":"4 4"},chart);node("text",{x:xx>r-90?xx-4:xx+4,y:t+10,"text-anchor":xx>r-90?"end":"start",fill:"#ff7385","font-size":10},chart).textContent=reset.name+" reset";}
+  for(let k=0;k<=3;k++){const xx=l+(r-l)*k/3,at=raAxis.time(k/3),d=new Date(at);node("text",{x:xx,y:207,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=d.toLocaleDateString(undefined,{month:"short",day:"numeric"});node("text",{x:xx,y:220,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":10},chart).textContent=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:true});}
+  const handles=["start","end"].map(kind=>{const g=node("g",{"data-ra-handle":kind},chart);node("line",{x1:0,x2:0,y1:t,y2:b,stroke:"var(--control-accent)","stroke-width":1.5},g);node("rect",{x:-6,y:88,width:12,height:28,rx:5,fill:"var(--control-accent)"},g);node("path",{d:"M-2 96v12 m4 -12v12",stroke:"var(--control-ink,var(--bg))","stroke-width":1.2,fill:"none","pointer-events":"none"},g);return g;});
+  raParts={x,shade,segments,handles};
+ }
+ function updateSelection(){
+  $("historySelection").hidden=true;svg.querySelector("#liveSelection")?.remove();if(!ra.open)return;
+  const max=Math.max(0,raPoints.length-1);selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));
+  $("raStart").max=$("raEnd").max=String(max);$("raStart").value=String(selectionStart);$("raEnd").value=String(selectionEnd);$("raStart").disabled=$("raEnd").disabled=max===0;$("raZoom").disabled=max===0||selectionStart===selectionEnd;
+  const subset=raPoints.slice(selectionStart,selectionEnd+1),m=rangeSummary(subset);
+  if(!m){for(const id of ["raDates","raNet","raCount","raWR","raWL","raChange","raRatings","raPeak","raLow"])set(id,"—");set("raCoverageShort","No data");$("raCoverage").replaceChildren();$("raWin").style.width=$("raLoss").style.width="0%";return;}
+  const {first,last,result,wins,losses,rate,peak,low,unknown}=m,change=last.mmr-first.mmr,sign=v=>v>0?"gain":v<0?"loss":"neutral";
+  set("raDates",fmtDate(first.t)+" – "+fmtDate(last.t));set("raNet",result.matches?deltaText(result.net):"—");$("raNet").dataset.sign=sign(result.net);set("raCount",number(result.matches));set("raCountNote",wins+losses<result.matches?(wins+losses)+" classified":"Recorded");
+  set("raWR",Number.isFinite(rate)?(rate*100).toFixed(1)+"%":"—");set("raWL",wins+"W · "+losses+"L");$("raWin").style.width=(Number.isFinite(rate)?100*rate:0)+"%";$("raLoss").style.width=(Number.isFinite(rate)?100*(1-rate):0)+"%";
+  set("raChange",deltaText(change));$("raChange").dataset.sign=sign(change);set("raRatings",number(first.mmr)+" → "+number(last.mmr));set("raPeak",number(peak));set("raLow",number(low));set("raCoverageShort",subset.length+" snapshots");$("raCoverage").replaceChildren(...[result.resetIntervals+" reset intervals",unknown+" uncertain / boundary",Math.max(0,result.matches-wins-losses)+" unclassified matches"].map(v=>hx("span","",v)));
+  if(raParts){const {x,shade,segments,handles}=raParts;shade.setAttribute("x",x(selectionStart));shade.setAttribute("width",Math.max(2,x(selectionEnd)-x(selectionStart)));for(const {i,line} of segments){const on=i>selectionStart&&i<=selectionEnd;line.setAttribute("stroke-opacity",on?"1":".27");line.setAttribute("stroke",on?"var(--history-line)":"var(--muted)");}handles[0].setAttribute("transform","translate("+x(selectionStart)+" 0)");handles[1].setAttribute("transform","translate("+x(selectionEnd)+" 0)");}
+ }
+ function openRangeAnalysis(){
+  stopEntrance();stop();clearReplay();raPoints=visible.slice();raWindow=windowFor();
+  const axis=navigatorScale(),[a,b]=viewportFractions();raAxis=at=>Math.max(0,Math.min(1,(axis.fraction(at)-a)/Math.max(1e-9,b-a)));raAxis.time=f=>axis.time(a+(b-a)*f);raFractions=raPoints.map(p=>raAxis(p.t));
+  selecting=true;selectionStart=0;selectionEnd=Math.max(0,raPoints.length-1);set("raScope",({10:"1v1",11:"2v2",13:"3v3"})[mode]+" · "+(activeSeason()||"All seasons")+(smartFit&&!compare?" · Smart Fit":""));$("historySelectRange").setAttribute("aria-pressed","true");if(!ra.open)ra.showModal();raBuild();updateSelection();
+ }
+ $("historySelectRange").setAttribute("aria-haspopup","dialog");$("historySelectRange").addEventListener("click",openRangeAnalysis);
+ $("raClose").addEventListener("click",()=>ra.close());ra.addEventListener("close",()=>{selecting=false;raDrag=null;$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;});
+ ra.addEventListener("click",e=>{if(e.target===ra){const r=ra.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)ra.close();}});
+ $("raReset").addEventListener("click",()=>{selectionStart=0;selectionEnd=Math.max(0,raPoints.length-1);updateSelection();});
+ $("raStart").addEventListener("input",e=>{selectionStart=Math.min(Number(e.target.value),selectionEnd);updateSelection();});
+ $("raEnd").addEventListener("input",e=>{selectionEnd=Math.max(Number(e.target.value),selectionStart);updateSelection();});
+ const raGraph=$("raGraph");function raNearest(e){const r=raGraph.getBoundingClientRect(),f=((e.clientX-r.left)*660/Math.max(1,r.width)-48)/598;let best=0;for(let i=1;i<raFractions.length;i++)if(Math.abs(raFractions[i]-f)<Math.abs(raFractions[best]-f))best=i;return best;}
+ function raMove(e){const n=raNearest(e);if(raDrag==="start")selectionStart=Math.min(n,selectionEnd);else if(raDrag==="end")selectionEnd=Math.max(n,selectionStart);updateSelection();}
+ raGraph.addEventListener("pointerdown",e=>{if(!raPoints.length)return;e.preventDefault();const n=raNearest(e);raDrag=e.target.closest("[data-ra-handle]")?.dataset.raHandle||(Math.abs(n-selectionStart)<Math.abs(n-selectionEnd)?"start":"end");raGraph.setPointerCapture?.(e.pointerId);raMove(e);});
+ raGraph.addEventListener("pointermove",e=>{if(raDrag)raMove(e);});for(const ev of ["pointerup","pointercancel","lostpointercapture"])raGraph.addEventListener(ev,()=>{raDrag=null;});
+ $("raZoom").addEventListener("click",()=>{const a=raPoints[selectionStart],b=raPoints[selectionEnd];if(!a||!b||a===b)return;const axis=navigatorScale(),left=axis.fraction(a.t),right=axis.fraction(b.t),width=Math.max(1/4096,(right-left)*1.12);ra.close();applyViewport((left+right-width)/2,width);render();});
+ document.addEventListener("rl:dashboard-before-view",()=>{if(ra.open)ra.close();});
  const speedToggle=$("historySpeedToggle"),speedOptions=$("historySpeedOptions");
  speedToggle.addEventListener("click",()=>{const expanded=speedToggle.getAttribute("aria-expanded")==="true";speedToggle.setAttribute("aria-expanded",String(!expanded));speedToggle.classList.toggle("expanded",!expanded);});
  speedOptions.querySelectorAll("[data-speed]").forEach(btn=>btn.addEventListener("click",()=>{speed=Number(btn.dataset.speed)||1;$("historySpeed").value=String(speed);speedToggle.firstChild.textContent=btn.textContent+" ";speedOptions.querySelectorAll("[data-speed]").forEach(b=>{b.classList.toggle("selected",b===btn);b.setAttribute("aria-pressed",String(b===btn));});speedToggle.setAttribute("aria-expanded","false");speedToggle.classList.remove("expanded");if(playTimer!==null){stop();play(false);}}));
