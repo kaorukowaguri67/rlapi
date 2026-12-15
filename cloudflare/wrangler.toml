@@ -4,6 +4,9 @@ compatibility_date = "2026-12-08"
 workers_dev = true
 keep_vars = true
 
+[vars]
+TRACKER_DISTRIBUTION_ENABLED = "1"
+
 [observability]
 enabled = true
 
