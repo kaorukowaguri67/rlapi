@@ -2480,29 +2480,34 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
 
 /* History: keep artwork and activity metrics inside their own reserved space. */
 #personalDashboard[data-view="history"] #historySessionCard{container-type:inline-size;container-name:session-activity;min-width:0;min-height:min-content;box-sizing:border-box}
-#personalDashboard[data-view="history"] #historySessionCard .history-session-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,43%);gap:10px;align-items:stretch;flex:1 1 auto;min-width:0;min-height:0}
+#personalDashboard[data-view="history"] #historySessionCard .history-session-body{display:grid;grid-template-columns:minmax(0,1fr) fit-content(43%);gap:10px;align-items:center;flex:1 1 auto;min-width:0;min-height:0}
 #historySessionCard #historyActivityBars{min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #historySessionCard #historyActivityBars svg{display:block;width:100%;height:auto;max-width:100%;max-height:100%;flex:0 1 auto}
-#personalDashboard[data-view="history"] #historyActivitySummary{display:grid;grid-template-rows:repeat(3,minmax(34px,1fr));align-items:stretch;min-width:0;max-width:100%;min-height:104px;padding:0;gap:0;box-sizing:border-box;align-self:stretch;border-radius:8px;overflow:visible}
-#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{display:grid;grid-template-columns:15px minmax(0,1fr);align-content:center;align-items:center;gap:6px;min-height:34px;min-width:0;max-width:100%;padding:4px 6px;box-sizing:border-box;border-radius:0}
+#personalDashboard[data-view="history"] #historyActivitySummary{display:grid;grid-template-rows:repeat(3,auto);align-items:stretch;min-width:0;max-width:100%;min-height:0;padding:0;gap:0;box-sizing:border-box;align-self:center;border-radius:8px;overflow:visible}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{display:grid;grid-template-columns:15px minmax(0,1fr);align-content:center;align-items:center;gap:6px;min-height:0;min-width:0;max-width:100%;padding:5px 7px;box-sizing:border-box;border-radius:0}
 #historyActivitySummary .history-activity-stat:first-child{border-radius:7px 7px 0 0}
 #historyActivitySummary .history-activity-stat:last-child{border-radius:0 0 7px 7px}
 #personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon{width:15px;height:15px;min-width:0;display:grid;place-items:center;align-self:center;justify-self:center}
 #historyActivitySummary .history-feature-icon svg{display:block;width:15px;height:15px}
 #personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;width:100%;min-width:0;max-width:100%;overflow-wrap:normal}
-#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy strong{font-size:clamp(13px,4.6cqw,19px);line-height:1.12;max-width:100%;white-space:nowrap;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
-#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy small{font-size:clamp(10px,3.05cqw,12px);line-height:1.15;max-width:100%;white-space:normal;overflow-wrap:normal;word-break:normal;letter-spacing:0}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy strong{font-size:clamp(13px,4.6cqw,19px);line-height:1.12;max-width:100%;white-space:normal;overflow-wrap:normal;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy small{font-size:clamp(10px,3.05cqw,12px);line-height:1.15;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal;letter-spacing:0}
 #personalDashboard[data-view="history"] #historyActivityNote{flex:0 0 auto;min-width:0;max-width:100%;margin:6px 0 0;white-space:normal;overflow-wrap:normal;line-height:1.25}
 @container session-activity (max-width:260px){
- #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) minmax(100px,46%);gap:6px}
+ #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) fit-content(46%);gap:6px}
  #personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{grid-template-columns:12px minmax(0,1fr);gap:4px;padding:4px}
  #personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon,#historyActivitySummary .history-feature-icon svg{width:12px;height:12px}
 }
 @container session-activity (max-width:210px){
- #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) minmax(86px,48%);gap:4px}
+ #personalDashboard[data-view="history"] #historySessionCard .history-session-body{grid-template-columns:minmax(0,1fr) fit-content(48%);gap:4px}
  #personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{grid-template-columns:minmax(0,1fr);padding:4px 5px}
  #personalDashboard[data-view="history"] #historyActivitySummary .history-feature-icon{display:none}
 }
+/* Activity metrics take only the space their contents need, up to the existing column cap. */
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy{width:auto;min-width:0;max-width:100%}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy strong{overflow-wrap:anywhere}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{align-self:stretch}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-copy>small{margin:0}
 #personalDashboard[data-view="history"] #historyRankCard{container-type:inline-size;container-name:current-rank;min-width:0}
 #personalDashboard[data-view="history"] #historyRankContent{display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);gap:clamp(12px,5cqw,24px);padding:8px 6px 7px;align-items:center;justify-items:center;min-height:105px;width:100%;box-sizing:border-box}
 #personalDashboard[data-view="history"] #historyRankContent .history-rank-art{position:relative;display:grid;place-items:center;width:100%;max-width:144px;aspect-ratio:1;min-width:0;padding:8% 10%;box-sizing:border-box;isolation:isolate;align-self:center;justify-self:center}
