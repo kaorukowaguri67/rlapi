@@ -3541,6 +3541,84 @@ function initRecordedHistory(){
  .analytics-scenario-control label{display:flex;justify-content:space-between;gap:8px}.analytics-scenario-control input{width:100%;accent-color:var(--control-accent)}
  @media(max-width:550px){.analytics-detail-grid{grid-template-columns:1fr}.analytics-detail-table :is(th,td){padding:8px 5px}}
  `;
+ projectionStyle.textContent+=`
+ /* Analytics layout: explicit areas avoid implicit empty grid tracks. */
+ #personalDashboard[data-view="analytics"]{display:block;min-width:0}
+ #personalDashboard[data-view="analytics"]>.dashboard-history{width:100%;margin:0}
+ #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{--analytics-gap:10px;display:grid!important;grid-template-columns:minmax(0,1fr);grid-template-areas:"nav" "graph" "side" "bottom";gap:var(--analytics-gap);align-items:start;grid-auto-rows:auto}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsNav{grid-area:nav!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-area:graph!important;align-self:start;min-width:0;min-height:0;height:auto}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-area:side!important;align-self:start;min-width:0}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-area:bottom!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{grid-area:detail!important;min-height:0;height:auto;align-self:start;padding:14px}
+ #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]){grid-template-areas:"nav" "detail";grid-template-columns:minmax(0,1fr)}
+ #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]){grid-template-areas:"nav" "side" "detail"}
+ #personalDashboard[data-view="analytics"] #analyticsNav{display:flex;justify-content:flex-start;gap:4px;padding:4px;min-height:0}
+ #personalDashboard[data-view="analytics"] #analyticsNav button{flex:0 0 auto;padding:8px clamp(9px,1.25vw,18px);font-size:12px;line-height:1.25;min-height:32px}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:12px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{flex:none}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(225px,29vh,335px);min-height:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-overview-head{margin:3px 0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{margin:4px 0;gap:5px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{order:3;flex:1 1 auto;text-align:right;min-width:0;margin-left:auto}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-minimap{height:42px}
+ #personalDashboard[data-view="analytics"] .analytics-status,#personalDashboard[data-view="analytics"] .analytics-target{padding:12px}
+ #personalDashboard[data-view="analytics"] #historyProjection{gap:var(--analytics-gap)}
+ #personalDashboard[data-view="analytics"] .analytics-rank{min-height:0;padding:8px}
+ #personalDashboard[data-view="analytics"] .analytics-rank strong{font-size:16px}
+ #personalDashboard[data-view="analytics"] .analytics-status-grid strong{font-size:20px}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{min-height:0;padding:8px}
+ #personalDashboard[data-view="analytics"] #analyticsBottom{gap:var(--analytics-gap);align-items:stretch}
+ #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini{min-height:0;gap:6px;padding:12px;justify-content:flex-start}
+ #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini h3{font-size:14px;margin:0 0 3px}
+ #personalDashboard[data-view="analytics"] #analyticsBottom .analytics-mini-footer{margin-top:auto}
+ .analytics-detail-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+ .analytics-detail-summary,.analytics-detail-content{min-width:0;display:flex;flex-direction:column;gap:10px}
+ .analytics-detail-content:empty{display:none}
+ .analytics-detail-head{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border)}
+ .analytics-detail-summary h4,.analytics-detail-content h4{margin:0;font-size:14px;line-height:1.3}
+ .analytics-detail-summary .analytics-detail-note,.analytics-detail-content .analytics-detail-note{margin:0}
+ .analytics-detail-grid{gap:7px;margin:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .analytics-detail-metric{padding:9px;gap:4px;background:color-mix(in srgb,var(--control-accent) 4%,var(--panel));min-height:0}
+ .analytics-detail-metric strong{font-size:clamp(16px,1.7vw,22px);line-height:1.2}
+ .analytics-detail-metric small{font-size:11px;line-height:1.35}
+ .analytics-detail-table-wrap{margin:0;border:1px solid var(--border);border-radius:9px}
+ .analytics-detail-table :is(th,td){padding:9px 10px}
+ .analytics-detail-table tbody tr:last-child td{border-bottom:0}
+ .analytics-detail-table tbody tr:nth-child(2n){background:color-mix(in srgb,var(--control-accent) 3%,transparent)}
+ .analytics-detail-bars{display:grid;gap:9px;padding:11px;border:1px solid var(--border);border-radius:9px}
+ .analytics-detail-bar-row{display:grid;grid-template-columns:minmax(65px,105px) minmax(0,1fr) 44px;align-items:center;gap:8px;font-size:12px}
+ .analytics-detail-bar-row>small{color:var(--muted);font-size:11px}
+ .analytics-detail-bar-row>strong{text-align:right;font-variant-numeric:tabular-nums}
+ .analytics-detail-bar-track{height:10px;background:var(--border);border-radius:4px;overflow:hidden}
+ .analytics-detail-bar-track i{display:block;height:100%;border-radius:4px}
+ .analytics-detail-bar-track i[data-sign="gain"],.analytics-detail-form-strip i[data-sign="gain"]{background:#45ca86}
+ .analytics-detail-bar-track i[data-sign="loss"],.analytics-detail-form-strip i[data-sign="loss"]{background:#f06478}
+ .analytics-detail-form-strip{display:flex;gap:4px;padding:12px;border:1px solid var(--border);border-radius:9px}
+ .analytics-detail-form-strip i{height:24px;flex:1;min-width:0;background:var(--muted);border-radius:3px}
+ #analyticsDetail .analytics-scenario-control{padding:10px}
+ @media(min-width:760px) and (max-width:979px){
+ #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-template-columns:repeat(2,minmax(0,1fr))}
+ }
+ @media(min-width:980px){
+ #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,2.35fr) minmax(275px,1fr);grid-template-areas:"nav nav" "graph side" "bottom bottom"}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{align-self:stretch;display:flex;flex-direction:column}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-graph-layout{flex:1 1 auto;display:flex;flex-direction:column;min-height:225px}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-plot{flex:1 1 auto;display:flex;min-height:0}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart #historySvg{flex:1 1 auto;min-height:225px}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{align-self:stretch;grid-template-rows:auto 1fr}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart .history-compact-stats{display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #personalDashboard[data-view="analytics"] #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]){grid-template-columns:minmax(0,2.35fr) minmax(275px,1fr);grid-template-areas:"nav nav" "detail side"}
+ #personalDashboard[data-view="analytics"] #mmrPreview[data-analytics-tab]:not([data-analytics-tab="mmrPreview"]):not([data-analytics-tab="historyProjection"]):not([data-analytics-tab="analyticsForecast"]){grid-template-columns:minmax(0,1fr);grid-template-areas:"nav" "detail"}
+ .analytics-detail-body{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
+ #mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-body{grid-template-columns:minmax(0,1fr)}
+ #mmrPreview:is([data-analytics-tab="analyticsVolatility"],[data-analytics-tab="analyticsHours"],[data-analytics-tab="analyticsForm"]) .analytics-detail-summary .analytics-detail-grid{grid-template-columns:1fr}
+ }
+ @media(min-width:1350px){#mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-body{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}#mmrPreview:is([data-analytics-tab="historyProjection"],[data-analytics-tab="analyticsForecast"]) .analytics-detail-summary .analytics-detail-grid{grid-template-columns:1fr} }
+ @media(max-width:560px){#personalDashboard[data-view="analytics"] #analyticsNav button{font-size:11px;padding:7px 10px}#personalDashboard[data-view="analytics"] #mmrPreview>#analyticsDetail{padding:10px}.analytics-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-detail-grid>.analytics-detail-metric:last-child:nth-child(odd){grid-column:1/-1}.analytics-detail-table :is(th,td){font-size:11px;padding:7px 6px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:240px}#personalDashboard[data-view="analytics"] .dashboard-chart #historyNavDates{flex-basis:100%}}
+ `;
  document.head.append(projectionStyle);
  root.querySelector(".dashboard-chart").after(projectionPanel);
  const playback=root.querySelector(".history-playback-pill"),navigator=root.querySelector(".history-navigator-controls");
@@ -3579,37 +3657,48 @@ function initRecordedHistory(){
   for(const [id,label] of [[10,"1v1"],[11,"2v2"],[13,"3v3"]]){const o=hx("option","",label);o.value=String(id);playlist.append(o);}
   playlist.value=String(mode);playlist.addEventListener("change",()=>{root.querySelector('[data-history-mode="'+playlist.value+'"]')?.click();});
   header.append(copy,playlist);analyticsDetail.append(header);
+  const detailBody=hx("div","analytics-detail-body"),detailSummary=hx("div","analytics-detail-summary"),detailContent=hx("div","analytics-detail-content");detailBody.append(detailSummary,detailContent);analyticsDetail.append(detailBody);
   const metric=(label,value,note)=>{const e=hx("div","analytics-detail-metric");e.append(hx("small","",label),hx("strong","",value),hx("small","",note));return e;};
-  const metrics=(...items)=>{const e=hx("div","analytics-detail-grid");e.append(...items);analyticsDetail.append(e);};
+  const metrics=(...items)=>{const e=hx("div","analytics-detail-grid");e.append(...items);detailSummary.append(e);};
   const pct=x=>Number.isFinite(x)?(100*x).toFixed(1)+"%":"—";
-  const table=(headers,records)=>{const wrap=hx("div","analytics-detail-table-wrap"),t=hx("table","analytics-detail-table"),head=hx("thead",""),hr=hx("tr","");for(const h of headers)hr.append(hx("th","",h));head.append(hr);t.append(head);const body=hx("tbody","");for(const row of records){const tr=hx("tr","");for(const v of row)tr.append(hx("td","",String(v)));body.append(tr);}t.append(body);wrap.append(t);analyticsDetail.append(wrap);};
+  const table=(headers,records)=>{const wrap=hx("div","analytics-detail-table-wrap"),t=hx("table","analytics-detail-table"),head=hx("thead",""),hr=hx("tr","");for(const h of headers)hr.append(hx("th","",h));head.append(hr);t.append(head);const body=hx("tbody","");for(const row of records){const tr=hx("tr","");for(const v of row)tr.append(hx("td","",String(v)));body.append(tr);}t.append(body);wrap.append(t);detailContent.append(wrap);};
   const currentScope=!!scope&&scope===confirmedSeason&&seasonVerified;
   if(["historyProjection","analyticsForecast"].includes(analyticsTab)){
    const gap=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.ceil(targetMMR-current)):NaN;
    metrics(metric("MMR remaining",number(gap),"Approximate rank threshold"),metric("Current win rate",pct(result.rate),result.n+" eligible matches"),metric("Break-even win rate",pct(result.breakEven),"Required to maintain MMR"));
-   analyticsDetail.append(hx("h4","","What-if projection"));
+   detailSummary.append(hx("h4","","What-if projection"));
    const note=hx("p","analytics-detail-note",!currentScope?"Select the current season to forecast.":!result.ready?"At least 10 eligible single matches, including 3 wins and 3 losses, are needed.":"Assumes your observed average win and loss MMR remain unchanged. These are scenarios, not predictions.");
-   analyticsDetail.append(note);
+   detailSummary.append(note);
    if(!currentScope||!result.ready||!Number.isFinite(gap))return;
-   const controls=hx("div","analytics-scenario-control"),lab=hx("label","","Assumed win rate"),slider=document.createElement("input"),val=hx("strong","",scenarioRate+"%");slider.type="range";slider.min="50";slider.max="100";slider.step="1";slider.value=String(scenarioRate);slider.setAttribute("aria-label","Assumed win rate");lab.append(val);controls.append(lab,slider);analyticsDetail.append(controls);
-   const answer=hx("div","analytics-detail-grid");analyticsDetail.append(answer);
+   const controls=hx("div","analytics-scenario-control"),lab=hx("label","","Assumed win rate"),slider=document.createElement("input"),val=hx("strong","",scenarioRate+"%");slider.type="range";slider.min="50";slider.max="100";slider.step="1";slider.value=String(scenarioRate);slider.setAttribute("aria-label","Assumed win rate");lab.append(val);controls.append(lab,slider);detailSummary.append(controls);
+   const answer=hx("div","analytics-detail-grid analytics-scenario-results");detailSummary.append(answer);
    const scenario=p=>{const drift=p*result.gain-(1-p)*result.loss,n=gap===0?0:drift>0?Math.ceil(gap/drift):null;return {drift,n};};
    function updateScenario(){const q=scenario(scenarioRate/100);val.textContent=scenarioRate+"%";answer.replaceChildren(metric("Estimated matches",q.n===null?"—":number(q.n),q.n===null?"No positive expected gain":"Expected-value estimate"),metric("Estimated playtime",q.n===null?"—":estimatedPlaytime(q.n),"5 min/match; excludes queue"),metric("Expected MMR / match",deltaText(q.drift), "At chosen win rate"));}
    slider.addEventListener("input",()=>{scenarioRate=Number(slider.value);updateScenario();});updateScenario();
+   detailContent.append(hx("h4","","Win-rate scenarios"));
    table(["Win rate","MMR / match","Matches to target","Playtime"],[.55,.60,.65,.70,.75,.80,1].map(p=>{const q=scenario(p);return [pct(p),q.drift.toFixed(2),q.n===null?"No positive pace":number(q.n),q.n===null?"—":estimatedPlaytime(q.n)];}));
   }else if(analyticsTab==="analyticsVolatility"){
    const d=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)).map(m=>m.delta),mean=d.length?d.reduce((a,b)=>a+b,0)/d.length:NaN,sd=d.length>=2?Math.sqrt(d.reduce((a,b)=>a+(b-mean)**2,0)/d.length):NaN;
    metrics(metric("MMR volatility",Number.isFinite(sd)?sd.toFixed(1):"—","Standard deviation"),metric("Average change",Number.isFinite(mean)?mean.toFixed(1):"—","Per single match"),metric("Sample",String(d.length),"Grouped intervals excluded"));
    const groups=[[-Infinity,-15,"−15 or less"],[-15,-5,"−15 to −5"],[-5,0,"−5 to 0"],[0,5,"0 to +5"],[5,15,"+5 to +15"],[15,Infinity,"+15 or more"]];
-   table(["MMR change","Matches","Share"],groups.map(([lo,hi,label])=>{const n=d.filter(v=>v>=lo&&v<hi).length;return [label,n,d.length?pct(n/d.length):"—"];}));
+   detailContent.append(hx("h4","","Match MMR distribution"));
+   const distribution=groups.map(([lo,hi,label])=>({label,n:d.filter(v=>v>=lo&&v<hi).length,sign:hi<=0?"loss":"gain"}));
+   const bars=hx("div","analytics-detail-bars");for(const g of distribution){const row=hx("div","analytics-detail-bar-row"),track=hx("div","analytics-detail-bar-track"),fill=hx("i","");fill.dataset.sign=g.sign;fill.style.width=(d.length?g.n/d.length*100:0)+"%";track.append(fill);row.append(hx("small","",g.label),track,hx("strong","",String(g.n)));bars.append(row);}detailContent.append(bars);
+   table(["MMR change","Matches","Share"],distribution.map(g=>[g.label,g.n,d.length?pct(g.n/d.length):"—"]));
   }else if(analyticsTab==="analyticsHours"){
    const [from,to]=baseWindow(),stats=timeOfDayStats(rows,from,to),names=["Late night (12–6 AM)","Morning (6 AM–12 PM)","Afternoon (12–6 PM)","Evening (6 PM–12 AM)"];
-   analyticsDetail.append(hx("p","analytics-detail-note","Selected graph period · "+fmtDate(from)+" – "+fmtDate(to)+". Only reliably assigned intervals are included."));
+   const eligible=stats.buckets.filter(g=>g.count>0),best=eligible.slice().sort((a,b)=>b.net/b.count-a.net/a.count)[0];
+   metrics(metric("Best recorded window",best?names[best.hour/6].split(" (")[0]:"—",best?(best.net/best.count).toFixed(2)+" MMR / match":"No timed matches"),metric("Assigned matches",String(eligible.reduce((n,g)=>n+g.count,0)),"Selected period"),metric("Unassigned matches",String(stats.excluded),"Excluded from time comparison"));
+   detailSummary.append(hx("p","analytics-detail-note",fmtDate(from)+" – "+fmtDate(to)+". Only reliably assigned intervals are included."));
+   const periodPicker=document.createElement("select");periodPicker.className="dashboard-playlist";periodPicker.setAttribute("aria-label","Peak hours period");for(const [v,l] of [[1,"Last 24 hours"],[7,"Last 7 days"],[30,"Last 30 days"],[90,"Last 90 days"]]){const o=hx("option","",l);o.value=String(v);periodPicker.append(o);}if(custom){const o=hx("option","","Custom graph range");o.value="custom";periodPicker.append(o);}periodPicker.value=custom?"custom":String(days);periodPicker.addEventListener("change",()=>{if(periodPicker.value!=="custom"){const v=periodPicker.value;root.querySelector('[data-history-range="'+(v==="90"?"all":v)+'"]')?.click();}});detailSummary.append(periodPicker);
+   detailContent.append(hx("h4","","Performance by time window"));
+   const bars=hx("div","analytics-detail-bars"),max=Math.max(1,...eligible.map(g=>Math.abs(g.net/g.count)));for(const g of stats.buckets){const row=hx("div","analytics-detail-bar-row"),track=hx("div","analytics-detail-bar-track"),fill=hx("i",""),mean=g.count?g.net/g.count:0;fill.dataset.sign=mean<0?"loss":"gain";fill.style.width=(g.count?Math.abs(mean)/max*100:0)+"%";track.append(fill);row.append(hx("small","",names[g.hour/6].split(" (")[0]),track,hx("strong","",g.count?mean.toFixed(1):"—"));bars.append(row);}detailContent.append(bars);
    table(["Time window","Matches","Net MMR","MMR / match"],stats.buckets.map((g,i)=>[names[i],g.count,g.count?deltaText(g.net):"—",g.count?(g.net/g.count).toFixed(2):"—"]));
-   analyticsDetail.append(hx("small","analytics-detail-note",stats.excluded+" matches could not be reliably assigned to a time window. Local time."));
+   detailContent.append(hx("small","analytics-detail-note","Local time · MMR per observed match, not replay statistics."));
   }else if(analyticsTab==="analyticsForm"){
    const tail=recent.slice(-20),single=tail.filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)),w=single.filter(m=>m.outcome==="Win").length,n=tail.reduce((a,m)=>a+m.count,0),net=tail.reduce((a,m)=>a+m.delta,0);
    metrics(metric("Classified win rate",single.length?pct(w/single.length):"—",w+" wins / "+(single.length-w)+" losses"),metric("Net MMR",n?deltaText(net):"—",n+" recorded matches"),metric("Average MMR",n?(net/n).toFixed(2):"—","Per observed match"));
+   const strip=hx("div","analytics-detail-form-strip");for(const m of tail){const bar=hx("i","");bar.dataset.sign=m.count===1&&m.outcome==="Win"?"gain":m.count===1&&m.outcome==="Loss"?"loss":"unknown";bar.title=m.outcome+" · "+deltaText(m.delta);strip.append(bar);}detailSummary.append(hx("h4","","Recent results"),strip,hx("small","analytics-detail-note","Oldest → newest · green win, red loss, gray grouped or unknown."));detailContent.append(hx("h4","","Recorded match intervals"));
    table(["Result","MMR change","Rating","Observed"],tail.slice().reverse().map(m=>[m.count>1?m.count+" grouped":m.outcome+(m.confirmed?"":" (inferred)"),deltaText(m.delta),number(m.p.mmr),fmtDate(m.p.t)]));
   }
  }
@@ -3670,7 +3759,7 @@ function initRecordedHistory(){
   set("projectionGap",Number.isFinite(gap)?gap?number(gap)+" MMR to target":"MMR target reached":"No recorded MMR");
   const lower=targets.filter(([mmr])=>mmr<targetMMR).at(-1)?.[0]??0;
   $("projectionProgress").style.width=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
-  const allIntervals=scope?recordedIntervals(rows):[],recent=allIntervals.slice(-50);
+  const allIntervals=recordedIntervals(rows),recent=allIntervals.slice(-50);
   const usable=recent.filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0)));
   const verified=usable.filter(m=>m.confirmed),strict=verified.length>=10&&verified.filter(m=>m.outcome==="Win").length>=3&&verified.filter(m=>m.outcome==="Loss").length>=3;
   const sample=strict?verified:usable;
