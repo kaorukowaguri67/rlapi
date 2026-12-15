@@ -417,9 +417,11 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   </div>
   <div class="history-lifetime" id="historyLifetime" aria-live="polite"><span>🏆 Historical peak <strong id="historyLifetimeValue">—</strong></span><span class="history-lifetime-meta"><span id="historyLifetimeRange" class="history-peak-range">—</span><span id="historyLifetimeGap">—</span></span></div>
   <div class="history-recovery" id="historyRecovery" aria-live="polite">Recovery: —</div>
+  <small id="historyCoverage" class="history-coverage" hidden></small>
   <div class="history-graph-layout"><div class="history-plot" id="historyPlot"><svg id="historySvg" role="img" aria-label="Recorded MMR progression"></svg>
     <div id="historyTooltip" class="history-tooltip" hidden></div>
   </div>
+  <aside class="history-compact-stats" aria-label="Visible graph statistics"><div><small>MMR Change</small><strong id="historyCompactChange">—</strong></div><div><small>Peak MMR</small><strong id="historyCompactPeak">—</strong></div><div><small>Lowest MMR</small><strong id="historyCompactLow">—</strong></div></aside>
     </div>
   <section id="historySelection" class="history-selection" hidden aria-label="Selected match interval">
     <div class="history-selection-head"><strong>Range analysis</strong><small>Recorded history</small><button type="button" id="historySelectionClear">Clear</button></div>
