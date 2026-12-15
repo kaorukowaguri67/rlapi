@@ -1268,7 +1268,7 @@ main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
 .personal-dashboard[data-view="overview"] .dashboard-ranks .mode-emblem{width:64px;height:64px}
 .personal-dashboard[data-view="overview"] .dashboard-ranks .mode-mmr{margin-top:6px}
 @media(min-width:1400px){
- main:has(.personal-dashboard){width:min(1800px,100%);padding:14px 20px 32px clamp(100px,12vw,215px)}
+ main:has(.personal-dashboard){width:min(1800px,100%);padding:14px 20px 32px}
  .personal-dashboard[data-view="overview"] .dashboard-peak{grid-column:span 4}
  .personal-dashboard[data-view="overview"] .dashboard-ranks{grid-column:span 5}
  .personal-dashboard[data-view="overview"] .dashboard-rewards{grid-column:span 3}
@@ -1409,7 +1409,7 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 .personal-dashboard[data-view="overview"] .dashboard-season-rows{min-height:110px}
 .personal-dashboard[data-view="overview"] .dashboard-season-track{min-height:54px}
 @media(min-width:1000px){
- main:has(.personal-dashboard){width:min(1720px,100%);padding:10px 12px 20px clamp(96px,12.5vw,198px)}
+ main:has(.personal-dashboard){width:min(1720px,100%);padding:10px clamp(12px,2vw,24px) 20px}
  .personal-header .dashboard-topbar h1{font-size:24px}
  .personal-header .dashboard-nav{gap:8px}
  .personal-header .dashboard-nav button{font-size:13px;padding:7px 12px}
@@ -1495,3 +1495,34 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 .personal-dashboard[data-view="overview"] .dashboard-rewards #rewardLevel{font-size:15px}
 .personal-dashboard[data-view="overview"] .dashboard-rewards #rewardLevel .reward-rank-badge{width:53px;height:53px}
 .personal-dashboard[data-view="overview"] .dashboard-rewards #rewards>.reward-box:first-child>.stat-label{display:none}
+
+
+/* Center the actual dashboard on every theme and keep the three reference rows proportional. */
+@media(min-width:1000px){
+ main:has(.personal-dashboard){width:min(1460px,100%);margin-inline:auto;padding-inline:clamp(12px,2vw,26px)}
+ .personal-header .dashboard-topbar{display:grid;grid-template-columns:minmax(100px,1fr) auto minmax(130px,1fr);gap:10px;align-items:center}
+ .personal-header .dashboard-tools{justify-content:flex-end}
+ .personal-header .dashboard-topbar h1{font-size:20px}
+ .personal-header .dashboard-profilebar{min-height:0}
+ .personal-dashboard[data-view="overview"]{grid-template-columns:repeat(100,minmax(0,1fr));column-gap:0;row-gap:10px}
+ .personal-dashboard[data-view="overview"] .dashboard-peak{grid-column:1/37;margin-right:10px}
+ .personal-dashboard[data-view="overview"] .dashboard-ranks{grid-column:37/75;margin-right:10px}
+ .personal-dashboard[data-view="overview"] .dashboard-rewards{grid-column:75/101}
+ .personal-dashboard[data-view="overview"] .dashboard-history{grid-column:1/-1}
+ .personal-dashboard[data-view="overview"] .dashboard-recent{grid-column:1/34;margin-right:10px}
+ .personal-dashboard[data-view="overview"] .dashboard-seasons{grid-column:34/69;margin-right:10px}
+ .personal-dashboard[data-view="overview"] .dashboard-board{grid-column:69/101}
+ .personal-dashboard[data-view="overview"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,1fr)}
+ .personal-dashboard[data-view="overview"] #featured{display:flex;flex-direction:column;justify-content:center;min-height:0}
+ .personal-dashboard[data-view="overview"] #featured .featured-content{margin-block:8px 0}
+ .personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-card{padding:7px 4px}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-sync{margin-top:0}
+ .personal-dashboard[data-view="overview"] .dashboard-board #liveLeaderboard{height:100%;display:flex;flex-direction:column}
+ .personal-dashboard[data-view="overview"] .dashboard-recent-rows{display:grid;gap:0}
+}
+@media(min-width:1000px) and (max-width:1199px){
+ .personal-header .dashboard-topbar{grid-template-columns:auto 1fr auto}
+ .personal-header .dashboard-nav{gap:2px}
+ .personal-header .dashboard-nav button{padding:6px 8px;font-size:12px}
+ .personal-header .dashboard-tools{gap:4px}
+}
