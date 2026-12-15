@@ -2936,7 +2936,7 @@ function initRecordedHistory(){
   }
   const width=1/zoom,left=(1-width)*pan;return [left,left+width];
  }
- function windowFor(){const axis=navigatorScale(),[a,b]=viewportFractions();return [axis.time(a),axis.time(b)];}
+ function windowFor(){const axis=navigatorScale(),[a,b]=viewportFractions(),[start,end]=baseWindow();return [Math.max(start,Math.min(end,axis.time(a))),Math.max(start,Math.min(end,axis.time(b)))];}
  function setSmart(on){smartFit=on;autoFit=on;zoom=1;pan=1;}
  const smartButton=$("historySmartFit")||(()=>{const el=document.createElement("button");el.type="button";el.id="historySmartFit";root.querySelector(".history-options").prepend(el);return el;})();
  smartButton.textContent="Smart Fit";smartButton.title="Compress inactive time consistently in the graph and navigator; keep all observations and season resets";smartButton.setAttribute("aria-pressed","true");
@@ -2963,7 +2963,7 @@ function initRecordedHistory(){
   const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=filtered(mode).filter(a=>a.t>=start&&a.t<=end);
   mini.replaceChildren();mini.setAttribute("viewBox","0 0 300 56");mini.setAttribute("preserveAspectRatio","none");
   const ruler=$("historyMiniRuler");
-  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<DAY?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric"});});
+  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric"});});
   const x=t=>300*axis.fraction(t);
   for(const reset of resetMarkers())if(reset.t>=start&&reset.t<=end)node("line",{x1:x(reset.t),x2:x(reset.t),y1:2,y2:54,stroke:"#ff626b","stroke-width":1.3,"stroke-dasharray":"3 3","vector-effect":"non-scaling-stroke"},mini);
   if(!p.length)return;
@@ -2975,7 +2975,7 @@ function initRecordedHistory(){
   if(p.length<=60)for(const a of p)node("circle",{cx:x(a.t),cy:y(a.mmr),r:1.8,fill:"var(--history-line)"},mini);
  }
 
- function points(m){const [start,end]=windowFor();return filtered(m).filter(p=>p.t>=start&&p.t<=end);}
+ function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return filtered(m).filter(p=>Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
  function deltaText(v){return Number.isFinite(v)?(v>0?"+":"")+number(v):"—";}
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
@@ -3007,7 +3007,7 @@ function initRecordedHistory(){
   if(!visible.length)return;selected=Math.max(0,Math.min(visible.length-1,i));const p=visible[selected],q=coords[selected];if(!q)return;const isPeak=rangePeakPoint===p;
   if(!cursorGroup){cursorGroup=node("g",{id:"liveCursor","pointer-events":"none"});cursorLine=node("line",{x1:0,x2:0,stroke:"var(--muted)","stroke-dasharray":"4 4"},cursorGroup);cursorDot=node("circle",{cx:0,cy:0,r:5,stroke:"white","stroke-width":1},cursorGroup);}
   scrub.value=selected;cursorDot.setAttribute("fill",isPeak?"#e8b94f":"var(--history-line)");
-  tip.hidden=false;tip.textContent=fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(isPeak?" · Range peak":"")+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left="0";tip.style.top="0";if(playTimer===null)moveCursor(q.x,q.y);set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
+  tip.hidden=false;tip.textContent="Recorded "+fmtDate(p.t)+" · "+number(p.mmr)+" MMR"+(isPeak?" · Range peak":"")+(p.season?" · "+p.season:"")+(p.event==="multiple_matches"?" · Multiple matches between snapshots":"");tip.style.left="0";tip.style.top="0";if(playTimer===null)moveCursor(q.x,q.y);set("historyDetail",fmtDate(p.t)+" · "+number(p.mmr)+" MMR");
  }
  function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}
  function peakAxisBounds(values,full,reference){
@@ -3077,7 +3077,7 @@ function initRecordedHistory(){
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
-  const short=end-start<DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
+  const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
   const ticks=w>600?4:2;for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks);label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare){
    let lastY=-Infinity;
@@ -3113,7 +3113,7 @@ function initRecordedHistory(){
     const tag=node("text",{x:tx,y:py<t+19?py+16:py-10,"text-anchor":anchor,fill:"#e8b94f","font-size":10,"font-weight":650,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},marker);tag.textContent="Range peak";
    }
   }
-  set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(smartFit&&!compare?"Smart Fit · idle gaps compressed · ":"")+visible.length+" observed snapshots · "+(end-start<DAY?fmtDate(start)+" – "+fmtDate(end):"select a point for details"));
+  const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" recorded points");$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+(smartFit&&!compare?" · Idle gaps compressed":"");
   replayDistances=playbackDistances(coords);updateSelection();maybeEntrance();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
@@ -3228,7 +3228,7 @@ function initRecordedHistory(){
  $("historyPlayPause").addEventListener("click",()=>play(false));$("historyReplay").addEventListener("click",()=>{stop();play(true);});
  if("ResizeObserver" in window){let width=plot.clientWidth,height=plot.clientHeight;new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===width&&h===height)return;width=w;height=h;if(playTimer===null&&!replayActive&&entranceFrame===null)render();}).observe(plot);}
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
- document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else maybeEntrance();});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else{if(!custom&&playTimer===null&&!replayActive&&entranceFrame===null&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
  document.addEventListener("rl:scroll-unlocked",maybeEntrance);
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
