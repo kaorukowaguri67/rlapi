@@ -3328,13 +3328,18 @@ function initRecordedHistory(){
  const rankGuides={10:[[815,"D I"],[875,"D II"],[934,"D III"],[994,"C I"],[1048,"C II"],[1107,"C III"],[1166,"GC I"],[1226,"GC II"],[1288,"GC III"],[1341,"SSL"]],11:[[835,"D I"],[914,"D II"],[994,"D III"],[1075,"C I"],[1195,"C II"],[1314,"C III"],[1435,"GC I"],[1575,"GC II"],[1715,"GC III"],[1861,"SSL"]],13:[[835,"D I"],[915,"D II"],[995,"D III"],[1075,"C I"],[1195,"C II"],[1315,"C III"],[1435,"GC I"],[1575,"GC II"],[1712,"GC III"],[1868,"SSL"]]};
 
  function calculateRankProjection(current,target,wins,losses,budget){
- const n=wins.length+losses.length,gain=wins.length?wins.reduce((a,b)=>a+b,0)/wins.length:NaN,loss=losses.length?losses.reduce((a,b)=>a+b,0)/losses.length:NaN;
- const gap=Math.max(0,Math.ceil(target-current)),rate=n?wins.length/n:NaN,ready=n>=10&&wins.length>=3&&losses.length>=3;
- if(!ready)return {n,gap,rate,gain,loss,ready,eta:null,fast:null,slow:null,required:null};
- const drift=p=>p*gain-(1-p)*loss,mean=drift(rate);
- const z=1.96,center=(rate+z*z/(2*n))/(1+z*z/n),margin=z*Math.sqrt(rate*(1-rate)/n+z*z/(4*n*n))/(1+z*z/n);
- const matches=d=>gap===0?0:d>0?Math.ceil(gap/d):null;
- return {n,gap,rate,gain,loss,ready,eta:matches(mean),fast:matches(drift(Math.min(1,center+margin))),slow:matches(drift(Math.max(0,center-margin))),required:gap===0?0:(gap/budget+loss)/(gain+loss),breakEven:loss/(gain+loss),mean};
+ const n=wins.length+losses.length,avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ const gain=wins.length?avg(wins):9,loss=losses.length?avg(losses):9;
+ const fallback=!wins.length||!losses.length,lowSample=n<10||wins.length<3||losses.length<3;
+ const rate=n?wins.length/n:NaN,gap=Number.isFinite(current)&&Number.isFinite(target)?Math.max(0,Math.ceil(target-current)):NaN;
+ const ready=Number.isFinite(gap)&&gain>0&&loss>0;
+ const drift=p=>p*gain-(1-p)*loss,mean=Number.isFinite(rate)?drift(rate):NaN;
+ const matches=d=>!ready?null:gap===0?0:d>0?Math.ceil(gap/d):null;
+ return {n,gap,rate,gain,loss,ready,fallback,lowSample,eta:matches(mean),required:ready?(gap===0?0:(gap/budget+loss)/(gain+loss)):NaN,breakEven:loss/(gain+loss),mean};
+}
+ function projectionScenario(result,rate){
+ const drift=rate*result.gain-(1-rate)*result.loss;
+ return {drift,n:!result.ready?null:result.gap===0?0:drift>0?Math.ceil(result.gap/drift):null};
 }
  const projectionTargets=new Map();
  let projectionBudget=20;
@@ -3348,6 +3353,7 @@ function initRecordedHistory(){
  <section class="analytics-target">
  <div class="projection-head"><div><h3>Target &amp; Projection</h3><small>Based on your recent ranked results</small></div><label>Target rank <select id="projectionTarget" class="dashboard-playlist"></select></label></div>
  <div class="projection-rank"><div class="projection-rank-copy"><small id="projectionCurrentLabel">Current MMR</small><strong id="projectionCurrent">—</strong></div><div class="projection-track"><div class="projection-track-line"><i id="projectionProgress"></i></div><small id="projectionGap">—</small></div><div class="projection-rank-copy"><small id="projectionTargetName">Target</small><strong id="projectionTargetMMR">—</strong></div></div>
+ <label class="projection-assumption">Forecast win rate <select id="projectionRateMode" class="dashboard-playlist"><option value="auto">Auto (recent / improved)</option><option value="recent">Recent win rate</option><option value="55">55%</option><option value="60">60%</option><option value="65">65%</option><option value="70">70%</option><option value="75">75%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="custom">Custom scenario</option></select></label>
  <div class="projection-metrics">
  <div><small>Estimated matches</small><strong id="projectionMatches">—</strong><small id="projectionRange">Insufficient data</small></div>
  <div><small>Estimated playtime</small><strong id="projectionTime">—</strong><small>5 min per match · no queue or overtime</small></div>
@@ -3638,7 +3644,9 @@ function initRecordedHistory(){
  }
  analyticsNav.firstElementChild.setAttribute("aria-current","true");root.prepend(analyticsNav);
  const analyticsDetail=document.createElement("section");analyticsDetail.id="analyticsDetail";analyticsDetail.className="card";analyticsDetail.hidden=true;root.append(analyticsDetail);
- let analyticsTab="mmrPreview",analyticsModel=null,scenarioRate=65;
+ let analyticsTab="mmrPreview",analyticsModel=null,scenarioRate=65,projectionRateMode="auto";
+ function chosenProjectionRate(result){if(projectionRateMode==="recent")return Number.isFinite(result.rate)?result.rate:.65;if(projectionRateMode==="custom")return scenarioRate/100;if(projectionRateMode!=="auto")return Number(projectionRateMode)/100;return result.mean>0?result.rate:Math.min(1,Math.max(.65,Math.ceil((result.breakEven+.10)*100)/100));}
+ function projectionBasis(result){return result.fallback?"Missing win/loss average assumed 9 MMR":result.lowSample?"Small recorded sample":"Recorded MMR averages";}
  function setAnalyticsTab(id){
   analyticsTab=id;root.dataset.analyticsTab=id;
   for(const b of analyticsNav.querySelectorAll("button")){if(b.dataset.section===id)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current");}
@@ -3667,14 +3675,14 @@ function initRecordedHistory(){
    const gap=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.ceil(targetMMR-current)):NaN;
    metrics(metric("MMR remaining",number(gap),"Approximate rank threshold"),metric("Current win rate",pct(result.rate),result.n+" eligible matches"),metric("Break-even win rate",pct(result.breakEven),"Required to maintain MMR"));
    detailSummary.append(hx("h4","","What-if projection"));
-   const note=hx("p","analytics-detail-note",!currentScope?"Select the current season to forecast.":!result.ready?"At least 10 eligible single matches, including 3 wins and 3 losses, are needed.":"Assumes your observed average win and loss MMR remain unchanged. These are scenarios, not predictions.");
+   const note=hx("p","analytics-detail-note",projectionBasis(result)+(currentScope?"":" · From selected recorded rating")+" · Estimated, not guaranteed.");
    detailSummary.append(note);
-   if(!currentScope||!result.ready||!Number.isFinite(gap))return;
-   const controls=hx("div","analytics-scenario-control"),lab=hx("label","","Assumed win rate"),slider=document.createElement("input"),val=hx("strong","",scenarioRate+"%");slider.type="range";slider.min="50";slider.max="100";slider.step="1";slider.value=String(scenarioRate);slider.setAttribute("aria-label","Assumed win rate");lab.append(val);controls.append(lab,slider);detailSummary.append(controls);
+   if(!result.ready||!Number.isFinite(gap))return;
+   const controls=hx("div","analytics-scenario-control"),lab=hx("label","","Assumed win rate"),slider=document.createElement("input"),val=hx("strong","",Math.round(chosenProjectionRate(result)*100)+"%");slider.type="range";slider.min="0";slider.max="100";slider.step="1";slider.value=String(Math.round(chosenProjectionRate(result)*100));slider.setAttribute("aria-label","Assumed win rate");lab.append(val);controls.append(lab,slider);detailSummary.append(controls);
    const answer=hx("div","analytics-detail-grid analytics-scenario-results");detailSummary.append(answer);
-   const scenario=p=>{const drift=p*result.gain-(1-p)*result.loss,n=gap===0?0:drift>0?Math.ceil(gap/drift):null;return {drift,n};};
-   function updateScenario(){const q=scenario(scenarioRate/100);val.textContent=scenarioRate+"%";answer.replaceChildren(metric("Estimated matches",q.n===null?"—":number(q.n),q.n===null?"No positive expected gain":"Expected-value estimate"),metric("Estimated playtime",q.n===null?"—":estimatedPlaytime(q.n),"5 min/match; excludes queue"),metric("Expected MMR / match",deltaText(q.drift), "At chosen win rate"));}
-   slider.addEventListener("input",()=>{scenarioRate=Number(slider.value);updateScenario();});updateScenario();
+   const scenario=p=>projectionScenario(result,p);
+   function updateScenario(){const p=Number(slider.value)/100,q=scenario(p);val.textContent=slider.value+"%";answer.replaceChildren(metric("Estimated matches",q.n===null?"—":number(q.n),q.n===null?"No positive expected gain":"Expected-value estimate"),metric("Estimated playtime",q.n===null?"—":estimatedPlaytime(q.n),"5 min/match; excludes queue"),metric("Expected MMR / match",deltaText(q.drift), "At chosen win rate"));}
+   slider.addEventListener("input",()=>{scenarioRate=Number(slider.value);projectionRateMode="custom";$("projectionRateMode").value="custom";updateScenario();paintProjection(result,current,targetMMR,scope);});updateScenario();
    detailContent.append(hx("h4","","Win-rate scenarios"));
    table(["Win rate","MMR / match","Matches to target","Playtime"],[.55,.60,.65,.70,.75,.80,1].map(p=>{const q=scenario(p);return [pct(p),q.drift.toFixed(2),q.n===null?"No positive pace":number(q.n),q.n===null?"—":estimatedPlaytime(q.n)];}));
   }else if(analyticsTab==="analyticsVolatility"){
@@ -3703,6 +3711,27 @@ function initRecordedHistory(){
   }
  }
 
+ function paintProjection(result,current,targetMMR,scope){
+  const rate=chosenProjectionRate(result),q=projectionScenario(result,rate),pct=(rate*100).toFixed(1).replace(/\.0$/,"")+"%",chart=$("analyticsForecastSvg");
+  const basis=projectionBasis(result);
+  set("projectionMatches",q.n===null?"—":"~"+number(q.n));
+  set("projectionTime",q.n===null?"—":"~"+estimatedPlaytime(q.n));
+  set("projectionRequired",!Number.isFinite(result.required)?"—":result.required>1?">100%":(result.required*100).toFixed(1)+"%");
+  set("projectionRange",!result.ready?"Waiting for MMR":q.n===null?"No climb at "+pct:q.n===0?"MMR target reached":"At "+pct+" win rate");
+  set("projectionNote",basis+" · "+result.n+" eligible matches · Rank threshold approximate."+(!scope||scope!==confirmedSeason?" Scenario from selected recorded MMR.":""));
+  chart.replaceChildren();
+  if(!result.ready){const t=node("text",{x:120,y:35,"text-anchor":"middle",fill:"var(--muted)","font-size":11},chart);t.textContent="Waiting for recorded MMR";set("analyticsForecastCaption","No MMR available");return;}
+  const horizon=q.n!==null&&q.n>0?q.n:projectionBudget,forecast=current+q.drift*horizon;
+  const endMMR=q.n===0?current:q.n!==null?targetMMR:forecast;
+  const lo=Math.min(current,targetMMR,endMMR),hi=Math.max(current,targetMMR,endMMR),span=Math.max(1,hi-lo);
+  const y=v=>58-(v-lo)/span*43;
+  node("line",{x1:9,x2:231,y1:y(targetMMR),y2:y(targetMMR),stroke:"#e6bd62","stroke-dasharray":"3 4","stroke-opacity":.75},chart);
+  node("path",{d:"M10 "+y(current)+" L230 "+y(endMMR),stroke:q.drift<0?"#f06478":"var(--control-accent)","stroke-width":2.4,"stroke-dasharray":"5 4",fill:"none"},chart);
+  node("circle",{cx:10,cy:y(current),r:3.5,fill:"var(--control-accent)"},chart);
+  node("circle",{cx:230,cy:y(endMMR),r:4,fill:q.n!==null?"#e6bd62":q.drift<0?"#f06478":"var(--control-accent)"},chart);
+  set("analyticsForecastCaption",q.n===0?"MMR target reached":q.n!==null?"~"+number(q.n)+" matches · "+pct+" WR":number(endMMR)+" MMR after "+horizon+" matches · "+pct+" WR");
+  chart.setAttribute("aria-label","Estimated MMR from "+number(current)+" to "+number(endMMR)+" at "+pct+" win rate");
+ }
  function renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope){
   const rank=$("analyticsRank"),tier=useLive?live.tier:latest?.tier,modeName=({10:"1v1",11:"2v2",13:"3v3"})[mode];
   rank.replaceChildren();
@@ -3716,20 +3745,7 @@ function initRecordedHistory(){
   const seasonStats=periodMatchStats(rows,rows[0]?.t??0,rows.at(-1)?.t??0);
   set("analyticsSeasonChange",seasonStats.matches?deltaText(seasonStats.net):"—");historySign($("analyticsSeasonChange"),seasonStats.net);
   set("analyticsForecastCurrent",number(current));set("analyticsForecastTarget",number(targetMMR));
-  const chart=$("analyticsForecastSvg");chart.replaceChildren();
-  const forecastAllowed=scope&&scope===confirmedSeason&&seasonVerified&&Number.isFinite(current)&&Number.isFinite(targetMMR)&&targetMMR>current&&result.ready&&Number.isFinite(result.eta)&&result.eta>0;
-  if(forecastAllowed){
-   node("path",{d:"M10 58 H230",stroke:"var(--border)","stroke-dasharray":"3 4",fill:"none"},chart);
-   node("path",{d:"M10 58 L230 12 L230 62 L10 62 Z",fill:"var(--control-accent)","fill-opacity":.12},chart);
-   node("path",{d:"M10 58 L230 12",stroke:"var(--control-accent)","stroke-width":2.5,"stroke-dasharray":"5 4",fill:"none"},chart);
-   node("circle",{cx:10,cy:58,r:4,fill:"var(--control-accent)"},chart);node("circle",{cx:230,cy:12,r:5,fill:"#e6bd62"},chart);
-   set("analyticsForecastCaption","Now → ~"+number(result.eta)+" matches · "+estimatedPlaytime(result.eta));
-  }else{
-   node("path",{d:"M10 58 H230",stroke:"var(--border)","stroke-dasharray":"4 5",fill:"none"},chart);
-   const message=node("text",{x:120,y:32,"text-anchor":"middle",fill:"var(--muted)","font-size":11},chart);
-   message.textContent=!scope||scope!==confirmedSeason||!seasonVerified?"Current season only":Number.isFinite(current)&&Number.isFinite(targetMMR)&&current>=targetMMR?"MMR target reached":result.ready?"No positive pace":"Insufficient data";
-   set("analyticsForecastCaption","No forecast drawn");
-  }
+  paintProjection(result,current,targetMMR,scope);
   const singles=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)),d=singles.map(m=>m.delta),avg=d.length?d.reduce((x,y)=>x+y,0)/d.length:NaN;
   const sigma=d.length>=2?Math.sqrt(d.reduce((x,y)=>x+(y-avg)**2,0)/d.length):NaN;
   set("analyticsSwing",Number.isFinite(sigma)?"±"+sigma.toFixed(1)+" MMR":"—");$("analyticsSwingBar").style.width=Number.isFinite(sigma)?Math.min(100,sigma/25*100)+"%":"0%";set("analyticsSwingNote",d.length>=2?d.length+" single-match intervals":"Need 2 single-match intervals");
@@ -3746,6 +3762,7 @@ function initRecordedHistory(){
 
  $("projectionTarget").addEventListener("change",()=>{projectionTargets.set(mode,Number($("projectionTarget").value));renderRankProjection();});
  $("projectionBudget").addEventListener("change",()=>{projectionBudget=Number($("projectionBudget").value)||20;renderRankProjection();});
+ $("projectionRateMode").addEventListener("change",()=>{projectionRateMode=$("projectionRateMode").value;renderRankProjection();});
  function renderRankProjection(){
   const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;analyticsBottom.hidden=!active;analyticsNav.hidden=!active;analyticsDetail.hidden=!active||analyticsTab==="mmrPreview";if(!active)return;
   const rows=seasonRows(mode),scope=activeSeason(),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
@@ -3771,19 +3788,8 @@ function initRecordedHistory(){
   const form=$("projectionForm");form.replaceChildren();for(const m of recent.slice(-20)){const bar=document.createElement("i");bar.dataset.result=m.outcome;bar.dataset.inferred=String(!m.confirmed);bar.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+(m.confirmed?"Streak-supported":"Inferred or grouped");form.append(bar);}
   set("projectionFormLabel",sample.length?sample.length+" eligible intervals":"No eligible matches");
   set("projectionRates",sample.length?"Win rate "+pct(result.rate)+" · Avg win +"+(Number.isFinite(result.gain)?result.gain.toFixed(1):"—")+" · Avg loss −"+(Number.isFinite(result.loss)?result.loss.toFixed(1):"—"):"No single-match sample");
-  set("projectionMatches","—");set("projectionTime","—");set("projectionRequired","—");set("projectionRange","Insufficient data");
-  const currentScope=!!scope&&scope===confirmedSeason&&seasonVerified;
-  const inference=sample.length- sample.filter(m=>m.confirmed).length;
-  const source=sample.length+" single matches · "+inference+" MMR-inferred · "+(recent.length-sample.length)+" intervals not used.";
-  if(!currentScope){set("projectionRange","Current season only");set("projectionNote","Select the verified current season for forward projections. "+source);return;}
-  if(!Number.isFinite(gap)){set("projectionNote","Waiting for a recorded MMR and target.");return;}
-  if(gap===0){set("projectionMatches","0");set("projectionTime","0m");set("projectionRequired","—");set("projectionRange","MMR target already reached");set("projectionNote","Guide thresholds are approximate; actual promotion may differ. "+source);return;}
-  if(!result.ready){set("projectionNote","Need at least 10 eligible single matches, including 3 wins and 3 losses. Grouped matches and season resets are excluded. "+source);return;}
-  set("projectionRequired",result.required>1?"Not achievable":pct(result.required));
-  set("projectionMatches",result.eta===null?"—":"~"+number(result.eta));
-  set("projectionTime",result.eta===null?"—":"~"+duration(result.eta));
-  set("projectionRange",result.eta===null?"Current pace is not climbing":result.fast===null?"No positive pace in rate range":result.slow===null?"~"+number(result.fast)+"+ matches · no upper estimate":"~"+number(result.fast)+"–"+number(result.slow)+" matches");
-  set("projectionNote","Estimate from recent win rate and average MMR gains/losses; range varies the win rate using a 95% Wilson interval, not a guarantee. Guide cutoffs are approximate. "+source);
+  $("projectionRateMode").value=projectionRateMode;paintProjection(result,current,targetMMR,scope);
+
  }
  function latestSession(all){
   let session=null;
