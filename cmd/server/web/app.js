@@ -3012,7 +3012,7 @@ function initLiveLeaderboard(){
    const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
    for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
    renderBoardIdentity(nameCell,p,false);
-   if(p.tracked)add("span",nameCell," · YOU");if(rankingView()){if(p.position<=3)tr.dataset.podium=String(p.position);const delta=Number.isFinite(p.change_7d)?p.change_7d:null,cell=add("td",tr,delta===null?"—":(delta>0?"▲ +":delta<0?"▼ −":"")+Math.abs(delta));cell.className="ranking-delta";cell.dataset.sign=delta>0?"gain":delta<0?"loss":"neutral";}
+   if(p.tracked)add("span",nameCell," · YOU");if(rankingView()){if(p.position<=3)tr.dataset.podium=String(p.position);const delta=Number.isFinite(p.change_7d)?p.change_7d:null,cell=add("td",tr,delta===null?"—":(delta>0?"▲ +":delta<0?"▼ −":"")+fmt(Math.abs(delta)));cell.className="ranking-delta ranking-board-change";cell.dataset.sign=delta>0?"gain":delta<0?"loss":"neutral";cell.title=delta===null?"No matching same-season MMR snapshot from 7 days ago":`${delta>0?"+":""}${delta} MMR over 7 days`;}
   }
   if(pages>1){
    const nav=add("div",rows);nav.className="board-pagination";nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap";
@@ -3094,18 +3094,32 @@ function initRankingDashboard(){
   const note=estimated?(d.historical_estimate?"Historical estimate":"Current season estimate")+" · "+(d.weights?.[2]===1?"S23 baseline":"S21–23 baseline")+" · low confidence · not live":history?"Official Psyonix · "+s:valid?"Tracker Network"+(confirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No distribution for this season";
   text("rankingDistributionNote",note);
   const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
-  text("rankingPercentileValue",percent===null?"—":(estimated?"≈ ":"")+percent.toFixed(percent>99?2:1)+"th");$("rankingPercentileFill").style.width=(percent??0)+"%";
-  text("rankingPercentileCaption",top===null?"No matching distribution":(estimated?"Estimated top ":history?"Historical top ":"Top ")+fmtPct(top)+(estimated?" · historical model":history?" · end of season":" of tracked players"));
+  const pctValue=$("rankingPercentileValue"),fill=$("rankingPercentileFill"),caption=$("rankingPercentileCaption");
+  pctValue.textContent=percent===null?"—":(100-top).toFixed(top<.1?3:2).replace(/\.?0+$/,"");
+  pctValue.nextElementSibling.textContent=estimated?"Estimated percentile":history?"Historical percentile":"Percentile";
+  fill.style.width=Math.max(0,Math.min(100,percent??0))+"%";fill.hidden=percent===null||percent<=0;
+  caption.replaceChildren();
+  if(top===null){caption.textContent="No matching distribution";}else{
+   const ns="http://www.w3.org/2000/svg",icon=document.createElementNS(ns,"svg");icon.setAttribute("viewBox","0 0 24 24");icon.setAttribute("aria-hidden","true");icon.setAttribute("fill","currentColor");const path=document.createElementNS(ns,"path");path.setAttribute("d","M12 3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM5 6a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm14 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM12 12c-3.5 0-6 2-6 5v3h12v-3c0-3-2.5-5-6-5ZM5 13c-3 0-5 1.5-5 4v2h4v-2c0-1.5.5-2.7 1.5-4H5Zm14 0h-.5c1 1.3 1.5 2.5 1.5 4v2h4v-2c0-2.5-2-4-5-4Z");icon.append(path);
+   const label=createElement("span");label.append("Top ",createElement("strong","",fmtPct(top)),estimated||history?" of players":" of tracked players");caption.append(icon,label);
+  }
   $("rankingPercentile").title=top===null?"":estimated?"Low-confidence historical forecast, not current global position. Historical top-percent range: "+fmtPct(own.historical_top_low)+"–"+fmtPct(own.historical_top_high)+" (not a confidence interval).":history?"Official end-of-season rank-tier percentile, not exact individual position.":"Rank-tier estimate among Tracker accounts, not exact worldwide position.";
  }
  function renderPosition(){
-  const s=scope(),d=boards.get(selected),live=s&&s===current(),position=live&&seasonKey(d?.season)===s&&Number.isInteger(d?.listed_global_position)&&d.listed_global_position>0?d.listed_global_position:null;
-  // Listed position is not an independently verified world rank. Do not substitute it.
-  const rank=currentRank(selected,s);badge($("rankingGlobalBadge"),rank?.tier);text("rankingGlobalTier",rank?rankName(rank.tier):"—");text("rankingPosition",position===null?"—":"#"+fmt(position));
-  text("rankingPositionNote",position!==null?(d.stale?"Cached global listed position":"Global listed position · outside list unverified"):"Worldwide position unavailable");
-  const observations=(positionHistory.get(selected)||[]).filter(p=>p.scope==="global_list"&&(!s||seasonKey(p.season)===s)&&Number.isInteger(p.position)&&p.position>0&&Number.isFinite(p.observed_at)).sort((a,b)=>a.observed_at-b.observed_at);
-  const last=observations.at(-1),end=live?Date.now()/1000:last?.observed_at,base=Number.isFinite(end)?observations.filter(p=>p.observed_at<=end-7*86400&&p.observed_at>=end-8*86400).at(-1):null,now=position??(live&&last&&end-last.observed_at<86400?last.position:(!live?last?.position:null)),change=base&&now?base.position-now:null;
-  setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",now?"#"+fmt(now):"—");setDelta($("rankingCompareDelta"),change," positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,"%");
+  const s=scope(),d=boards.get(selected),live=!!s&&s===current(),matching=live&&seasonKey(d?.season)===s,position=matching&&Number.isInteger(d?.listed_global_position)&&d.listed_global_position>0?d.listed_global_position:null;
+  // Only same-season global-list observations can supply a listed rank.
+  const observations=(positionHistory.get(selected)||[]).filter(p=>!!s&&p.scope==="global_list"&&seasonKey(p.season)===s&&Number.isInteger(p.position)&&p.position>0&&Number.isFinite(p.observed_at)).sort((a,b)=>a.observed_at-b.observed_at);
+  const last=observations.at(-1),end=live?Date.now()/1000:last?.observed_at,base=Number.isFinite(end)?observations.filter(p=>p.observed_at<=end-7*86400&&p.observed_at>=end-8*86400).at(-1):null;
+  const now=position??(live&&!matching&&last&&end-last.observed_at<86400?last.position:(!live?last?.position:null)),change=base&&now?base.position-now:null;
+  const rank=currentRank(selected,s);badge($("rankingGlobalBadge"),rank?.tier);text("rankingGlobalTier",rank?rankName(rank.tier):"—");
+  const global=matching?d.groups?.find(g=>g.global&&g.conflict_count===0):null,listed=global?.players||[],cutoff=listed.filter(p=>Number.isFinite(p.mmr)&&Number.isInteger(p.position)).at(-1);
+  const below=position===null&&matching&&!d.stale&&cutoff&&Number.isFinite(d.tracked?.mmr)&&d.tracked.mmr<cutoff.mmr;
+  text("rankingPosition",now?"#"+fmt(now):below?"> #"+fmt(cutoff.position):"—");
+  text("rankingPositionNote",now?(position===null||d?.stale||!live?"Last recorded global listed position":"Global listed position"):below?"Below returned global leaderboard · exact rank unknown":!s?"Select a season":matching?"Not listed · exact global rank unavailable":"Awaiting same-season leaderboard");
+  $("rankingPosition").title=below?"Your MMR is below the last returned global leaderboard entry; this is a lower bound, not an exact rank.":"Listed positions are not independently verified worldwide ranks.";
+  setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",now?"#"+fmt(now):"—");setDelta($("rankingCompareDelta"),change,change===null?"":" positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,change===null?"":"%");
+  const comparison=$("rankingComparison");comparison.dataset.sign=change>0?"gain":change<0?"loss":"neutral";comparison.title=change===null?"Needs same-season global listed positions now and 7 days ago":"Change in global listed positions over 7 days";if(change===null)text("rankingCompareDelta","Awaiting 7-day data");else $("rankingComparePercent").textContent=(change>0?"▲ +":change<0?"▼ −":"")+Math.abs(change/base.position*100).toFixed(1)+"%";
+  comparison.querySelector(".ranking-compare-row>div:last-child small").textContent=live?"Today":"Last recorded";
   const svg=$("rankingProgressionGraph"),NS="http://www.w3.org/2000/svg";svg.replaceChildren();
   const el=(tag,attrs,value)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(value!==undefined)n.textContent=value;svg.append(n);return n;};
   const obs=observations.slice(-90);
@@ -3132,7 +3146,7 @@ function initRankingDashboard(){
    ...(s?[get("/rank-distribution/model?playlist="+id+"&season="+encodeURIComponent(s.replace("Season ",""))).then(updateIfCurrent(value=>distributionModels.set(key,value)))]:[])
   ]);
  }
- document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);render();void refresh();});
+ document.addEventListener("rl:ranking-board",e=>{const {mode,data}=e.detail;selected=mode;if(data)boards.set(mode,data);else boards.delete(mode);render();void refresh();});
  document.addEventListener("rl:dashboard-view",()=>{if(shown()){selected=Number($("overviewBoardMode").value)||11;render();void refresh();}});
  for(const event of ["rl:rank-stats-updated","rl:ranking-history-source","rl:ranking-week-updated","rl:season-label"])document.addEventListener(event,()=>{render();if(event==="rl:season-label")void refresh();});
  $("dashboardSeasonPicker")?.addEventListener("change",()=>{lastLoad=0;render();void refresh();});
