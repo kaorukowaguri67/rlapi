@@ -2770,6 +2770,7 @@ function initLiveLeaderboard(){
  select.className="board-select";select.style.cssText="max-width:100%;min-width:110px";
  select.disabled=true;const initial=add("option",select,"Loading…");initial.value="all";
  controls.insertBefore(picker,document.getElementById("boardRefresh"));
+ picker.className="board-platform-picker";
  function groupKey(g){return g.global||g.platform==="Combined returned players"?"all":String(g.platform||"unknown");}
  function platformName(g){
   if(groupKey(g)==="all")return "All platforms";
@@ -2784,12 +2785,27 @@ function initLiveLeaderboard(){
    playstation:{name:"PlayStation",color:"#8bbaff",shape:'<path d="M10 3v16l4 1V8c0-1 1-1 1.5 0v5c4 1 5-3 3-6-1-2-5-3-8.5-4ZM8 13l-5 2c-3 1-2 3 1 4l4 1v-3l-3-1 3-1Zm7 2 5-1c4 0 5 3 1 4l-6 2v-3l4-1-4 1Z" fill="currentColor"/>'},
    switch:{name:"Nintendo Switch",color:"#ff777e",shape:'<rect x="3" y="3" width="8" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="9" r="1.7" fill="currentColor"/><rect x="13" y="3" width="8" height="18" rx="4" fill="currentColor"/><circle cx="17" cy="15" r="1.7" fill="#23232b"/>'}
   };
-  const icon=icons[key];if(!icon)return false;
+  const normalized=key.replace(/[^a-z0-9]/g,"");const icon=icons[normalized]||icons[({epicgames:"epic",ps4:"playstation",ps5:"playstation",psn:"playstation",nintendoswitch:"switch",xboxone:"xbox",xboxseries:"xbox"})[normalized]];if(!icon)return false;
   const line=add("span",cell);line.style.cssText="display:inline-flex;align-items:center;gap:8px;max-width:100%;vertical-align:middle";
-  const mark=add("span",line);mark.title=icon.name;mark.setAttribute("role","img");mark.setAttribute("aria-label",icon.name);mark.style.cssText="display:inline-grid;place-items:center;width:42px;height:32px;flex:0 0 42px;border-radius:4px;background:rgba(130,145,160,.10);border:1px solid rgba(130,145,160,.25);color:"+icon.color;
+  const mark=add("span",line);mark.title=icon.name;mark.setAttribute("role","img");mark.setAttribute("aria-label",icon.name);mark.style.cssText="display:inline-grid;place-items:center;width:42px;height:32px;flex:0 0 42px;border-radius:4px;background:var(--panel2);border:1px solid var(--border);color:var(--control-accent,var(--accent))";
   const size=key==="epic"?26:20;
   mark.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="'+size+'" height="'+size+'" aria-hidden="true">'+icon.shape+'</svg>';
   const name=add("span",line,p.name||"Unknown player");name.style.overflowWrap="anywhere";return true;
+ }
+ function renderBoardIdentity(cell,p,compact){cell.classList.toggle("board-identity-compact",compact);
+  const profile=typeof p.steam_profile_url==="string"&&/^https:\/\/steamcommunity\.com\/profiles\/\d{17}$/.test(p.steam_profile_url)?p.steam_profile_url:null;
+   if(profile){
+    const link=add("a",cell);link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.className="board-player-link";
+    const tile=add("span",link);tile.className="board-steam-avatar";
+    const fallback=add("span",tile,"STEAM");fallback.className="board-avatar-fallback";
+    const avatar=add("img",tile);avatar.alt="";avatar.loading="lazy";avatar.decoding="async";avatar.referrerPolicy="no-referrer";avatar.width=32;avatar.height=32;avatar.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0";
+    avatar.addEventListener("load",()=>{avatar.style.opacity="1";fallback.style.visibility="hidden";tile.title="Open Steam profile";});
+    let retries=0;const avatarURL="/leaderboard/steam-avatar?id="+encodeURIComponent(profile.slice(-17));
+    avatar.addEventListener("error",()=>{avatar.style.opacity="0";fallback.style.visibility="visible";tile.title="Steam avatar temporarily unavailable; profile link still works";if(retries++<1)setTimeout(()=>{if(avatar.isConnected)avatar.src=avatarURL;},50000);});
+    avatar.src=avatarURL;
+    const name=add("span",link,p.name||"Steam player");name.className="board-player-name";
+   }
+   else if(!platformNameTile(cell,p))cell.textContent=p.name||"Unknown player";
  }
  function populate(groups){
   const unique=new Map();for(const g of groups){const key=groupKey(g);if(!unique.has(key)||g.global)unique.set(key,g);}
@@ -2811,7 +2827,7 @@ function initLiveLeaderboard(){
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
-  if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);const place=add("span",row,fmt(p.position));place.className="mini-board-rank";if(p.position<=3){const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 24");crown.setAttribute("aria-hidden","true");const path=document.createElementNS(crown.namespaceURI,"path");path.setAttribute("d","M3 7l5 4 4-8 4 8 5-4-3 13H6Z");path.setAttribute("fill","currentColor");crown.append(path);place.prepend(crown);}add("span",row,p.name||"Unknown player").className="mini-board-name";add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
+  if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);const place=add("span",row,fmt(p.position));place.className="mini-board-rank";if(p.position<=3){const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 24");crown.setAttribute("aria-hidden","true");const path=document.createElementNS(crown.namespaceURI,"path");path.setAttribute("d","M3 7l5 4 4-8 4 8 5-4-3 13H6Z");path.setAttribute("fill","currentColor");crown.append(path);place.prepend(crown);}const cell=add("span",row);cell.className="mini-board-name";renderBoardIdentity(cell,p,true);add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
   const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
@@ -2833,19 +2849,7 @@ function initLiveLeaderboard(){
    const tr=add("tr",body);if(p.tracked){tr.style.cssText="background:rgba(230,160,40,.14);font-weight:700;outline:1px solid #d6a348";}
    const rankCell=add("td",tr,"#"+fmt(p.position)),nameCell=add("td",tr),mmrCell=add("td",tr,fmt(p.mmr));
    for(const cell of [rankCell,nameCell,mmrCell])cell.style.padding="7px 5px";
-   const profile=typeof p.steam_profile_url==="string"&&/^https:\/\/steamcommunity\.com\/profiles\/\d{17}$/.test(p.steam_profile_url)?p.steam_profile_url:null;
-   if(profile){
-    const link=add("a",nameCell);link.href=profile;link.target="_blank";link.rel="noopener noreferrer";link.title="Open Steam profile";link.style.cssText="display:inline-flex;align-items:center;gap:8px;max-width:100%;color:inherit;text-decoration:none;vertical-align:middle";
-    const tile=add("span",link);tile.style.cssText="display:inline-grid;place-items:center;width:42px;height:32px;flex:0 0 42px;border-radius:4px;overflow:hidden;border:1px solid rgba(120,160,190,.35);background:linear-gradient(135deg,#21374a,#101b26);position:relative";
-    const fallback=add("span",tile,"STEAM");fallback.style.cssText="font-size:8px;font-weight:700;letter-spacing:.3px;color:#a9c9df";
-    const avatar=add("img",tile);avatar.alt="";avatar.loading="lazy";avatar.decoding="async";avatar.referrerPolicy="no-referrer";avatar.width=42;avatar.height=32;avatar.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0";
-    avatar.addEventListener("load",()=>{avatar.style.opacity="1";fallback.style.visibility="hidden";tile.title="Open Steam profile";});
-    let retries=0;const avatarURL="/leaderboard/steam-avatar?id="+encodeURIComponent(profile.slice(-17));
-    avatar.addEventListener("error",()=>{avatar.style.opacity="0";fallback.style.visibility="visible";tile.title="Steam avatar temporarily unavailable; profile link still works";if(retries++<1)setTimeout(()=>{if(avatar.isConnected)avatar.src=avatarURL;},50000);});
-    avatar.src=avatarURL;
-    const name=add("span",link,p.name||"Steam player");name.style.cssText="text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere";
-   }
-   else if(!platformNameTile(nameCell,p))nameCell.textContent=p.name||"Unknown player";
+   renderBoardIdentity(nameCell,p,false);
    if(p.tracked)add("span",nameCell," · YOU");
   }
   if(pages>1){
