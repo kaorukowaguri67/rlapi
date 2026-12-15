@@ -1442,3 +1442,48 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
  main:has(.personal-dashboard){padding-top:12px}
  .personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-rank{font-size:12px}
 }
+
+
+/* Overview sizing: keep detailed evidence in the expanded views, not in tall tiles. */
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-card{justify-content:flex-start;gap:2px;padding:6px}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-emblem{width:46px;height:46px}
+.personal-dashboard[data-view="overview"] .dashboard-ranks:not(.rank-details-open) .mode-mmr{font-size:18px}
+.personal-dashboard[data-view="overview"] .dashboard-panel-head .dashboard-more{min-height:30px;min-width:0;padding:4px 8px;line-height:1.2}
+.personal-dashboard[data-view="overview"] .dashboard-chart .history-switch button,.personal-dashboard[data-view="overview"] #liveLeaderboard .history-switch button{min-height:28px;padding:3px 7px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-grid>.history-metric{min-height:0;padding:8px 5px;gap:3px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-note{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;font-size:9px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metrics-heading small{display:none}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-head span{font-size:11px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-value{gap:2px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-value small{font-size:8px}
+.personal-dashboard[data-view="overview"] #mmrPreview .history-metric-value strong{font-size:19px}
+.personal-dashboard[data-view="overview"] .history-time-analysis #historyTimeBest{font-size:10px;margin:5px 0;line-height:1.25}
+.personal-dashboard[data-view="overview"] .history-time-bucket .time-bucket-head{gap:4px}
+.personal-dashboard[data-view="overview"] .time-bucket-result{margin:3px 0}
+.personal-dashboard[data-view="overview"] .time-bucket-track{height:4px;margin:4px 0}
+.personal-dashboard[data-view="overview"] .time-bucket-footer{font-size:9px;line-height:1.15}
+.personal-dashboard[data-view="overview"] .time-bucket-footer strong{font-size:9px}
+.personal-dashboard[data-view="overview"] .dashboard-season-row{max-width:76px}
+.personal-dashboard[data-view="overview"] .dashboard-season-rows{align-items:stretch;justify-content:flex-start;gap:10px;min-height:115px}
+.personal-dashboard[data-view="overview"] .dashboard-season-track{max-width:66px;width:100%;justify-self:center}
+.personal-dashboard[data-view="overview"] .dashboard-recent-row{padding:5px 2px;gap:5px}
+.personal-dashboard[data-view="overview"] .dashboard-recent-row>div>strong{padding:2px 6px;font-size:11px}
+.personal-dashboard[data-view="overview"] .dashboard-recent-row small{font-size:9px;line-height:1.2}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-board #liveLeaderboard .history-controls{display:flex!important;gap:4px;flex-wrap:wrap}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #liveLeaderboard .history-controls>.history-switch{display:flex!important;padding:2px}
+.personal-dashboard[data-view="overview"] #liveLeaderboard #boardPosition{font-size:11px;margin:6px 0}
+.personal-dashboard[data-view="overview"] #boardStatus,.personal-dashboard[data-view="overview"] .dashboard-chart .history-sync{font-size:10px;margin:4px 0;padding:4px 0}
+@media(min-width:1000px){
+ .personal-dashboard[data-view="overview"] .dashboard-chart{display:grid;grid-template-columns:minmax(0,1fr) 60px;grid-template-rows:auto auto auto auto auto;gap:4px 6px;align-content:start}
+ .personal-dashboard[data-view="overview"] .dashboard-chart>*{grid-column:1/-1}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-controls{display:contents}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:first-child{grid-column:1;grid-row:2;justify-self:end;padding:2px}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){grid-column:2;grid-row:2/span 2;display:flex;flex-direction:column;align-self:start;padding:2px;gap:2px}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{min-height:23px;font-size:10px;padding:3px}
+ .personal-dashboard[data-view="overview"] .dashboard-chart .history-graph-layout{grid-column:1;grid-row:3}
+ .personal-dashboard.dashboard-enhanced[data-view="overview"] #historySvg{height:clamp(145px,14vw,205px)}
+ .personal-dashboard[data-view="overview"] .dashboard-chart #historyCustomPanel:not([hidden]){grid-column:1/-1;grid-row:4}
+ .personal-dashboard[data-view="overview"] #featured .featured-content{margin-top:10px}
+ .personal-dashboard[data-view="overview"] #featured #peakEmblem{max-width:105px}
+ .personal-dashboard[data-view="overview"] .dashboard-ranks,.personal-dashboard[data-view="overview"] .dashboard-rewards{padding:9px}
+}
