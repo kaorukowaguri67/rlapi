@@ -2288,7 +2288,7 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 #personalDashboard[data-view="rankings"] #boardRows .board-player-name{overflow:hidden;text-overflow:ellipsis}
 #personalDashboard[data-view="rankings"] #boardRows .board-player-link{gap:5px}
 #personalDashboard[data-view="rankings"] #boardRows tr[data-podium="1"]{color:#e9c96c}#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="2"] td:first-child{color:#bfc4cc}#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="3"] td:first-child{color:#c99873}
-#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="1"] td:first-child::before,#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="2"] td:first-child::before,#personalDashboard[data-view="rankings"] #boardRows tr[data-podium="3"] td:first-child::before{content:"♛ ";font-size:14px}
+
 #personalDashboard[data-view="rankings"] #boardRows .board-pagination{margin-top:5px!important;font-size:10px;gap:3px!important}
 #personalDashboard[data-view="rankings"] #boardRows .board-pagination button,#personalDashboard[data-view="rankings"] #boardRows .board-pagination select{font-size:10px;padding:3px;min-width:0!important}
 #personalDashboard[data-view="rankings"] #boardStatus{font-size:10px;margin:2px 0 0}
@@ -2462,3 +2462,20 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
 #rangeAnalysisDialog .ra-metrics article{gap:4px}
 #rangeAnalysisDialog .ra-metrics article>small{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 #personalDashboard [data-rl-fit],#rangeAnalysisDialog [data-rl-fit],#rankDetailsDialog [data-rl-fit]{font-size:var(--rl-fit-size)!important}
+
+/* Compact numbered podium shields, independent of theme. */
+#liveLeaderboard .board-podium-badge{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:26px;height:28px;max-width:100%;flex:0 0 auto;--medal-edge:#dfbd70;--medal-fill:#473716;--medal-light:#fff0b1}
+#liveLeaderboard .board-podium-badge[data-place="2"]{--medal-edge:#aebccc;--medal-fill:#2d3744;--medal-light:#e7eef8}
+#liveLeaderboard .board-podium-badge[data-place="3"]{--medal-edge:#c38b66;--medal-fill:#492d22;--medal-light:#ffd2af}
+#liveLeaderboard .board-podium-badge svg{display:block;width:100%;height:100%;flex:none;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--medal-edge) 25%,transparent))}
+.board-medal-shell{fill:var(--medal-fill);stroke:var(--medal-edge);stroke-width:1.2}
+.board-medal-inset{fill:none;stroke:var(--medal-edge);stroke-width:.6;opacity:.48}
+.board-medal-crown{fill:var(--medal-edge)}
+.board-medal-highlight{stroke:var(--medal-edge);stroke-width:.7;opacity:.6}
+.board-medal-number{fill:var(--medal-light);font-family:inherit;font-size:11px;font-weight:800}
+#liveLeaderboard .mini-board-rank{justify-content:center;align-items:center}
+#personalDashboard[data-view="rankings"] #boardRows td:first-child{text-align:center;vertical-align:middle}
+#personalDashboard[data-view="rankings"] #boardRows th:first-child{text-align:center}
+#personalDashboard[data-view="rankings"] #boardRows tr[data-podium] td:first-child{padding-block:2px!important}
+#rangeAnalysisDialog{--history-line:var(--control-accent,var(--accent,#d28af7))}
+#rangeAnalysisDialog #raGraph{opacity:1;visibility:visible;display:block}
