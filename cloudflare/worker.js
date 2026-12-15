@@ -167,12 +167,14 @@ async function readDistributionPage(response){
     return html+decoder.decode();
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-async function collectTrackerDistribution(env){
+async function collectTrackerDistribution(env,playlists=distributionPlaylists){
   await ensureDistributionSchema(env.DB);
-  for(const id of distributionPlaylists){
+  const attempted=[];
+  for(const id of playlists){
     // Atomic claim is recorded before the network request, including failed attempts.
     const claim=await env.DB.prepare("INSERT INTO rank_distribution_attempt(playlist_id,attempted_at,status) VALUES (?,unixepoch(),'running') ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='running' WHERE rank_distribution_attempt.attempted_at <= unixepoch()-86400 RETURNING attempted_at").bind(id).first();
     if(!claim)continue;
+    attempted.push(id);
     try{
       const source="https://rocketleague.tracker.network/rocket-league/distribution?playlist="+id;
       const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
@@ -194,6 +196,7 @@ async function collectTrackerDistribution(env){
       console.warn("Distribution collection failed",id,status);
     }
   }
+  return attempted;
 }
 async function cachedTrackerDistribution(env,id){
   await ensureDistributionSchema(env.DB);
@@ -204,6 +207,22 @@ async function cachedTrackerDistribution(env,id){
   return {status:Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
 }
 
+async function distributionDebugRoute(request,env,url,json){
+  if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+  if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+  const raw=url.searchParams.get("playlist")||"all",ids=raw==="all"?distributionPlaylists:[Number(raw)];
+  if(ids.some(id=>!distributionPlaylists.includes(id)))return json({error:"Invalid playlist"},400);
+  try{
+    const enabled=env.TRACKER_DISTRIBUTION_ENABLED==="1";
+    const attempted=request.method==="POST"&&enabled?await collectTrackerDistribution(env,ids):[];
+    const playlists=[];
+    for(const id of ids){
+      const s=await cachedTrackerDistribution(env,id),data=s.data,now=Math.floor(Date.now()/1000),next=s.last_attempt===null?null:s.last_attempt+86400;
+      playlists.push({playlist_id:id,attempted:attempted.includes(id),status:s.status,last_attempt:s.last_attempt,last_attempt_status:s.last_attempt_status,next_eligible_at:next,eligible:next===null||now>=next,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
+    }
+    return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
+  }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
+}
 
 let rankingSchemaReady;
 async function ensureRankingSchema(db){
@@ -366,6 +385,7 @@ export default {
       }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
     }
     if (url.pathname === "/internal/ranking-snapshot") return rankingSnapshotRoute(request,env,url,json);
+    if (url.pathname === "/internal/rank-distribution/debug") return distributionDebugRoute(request,env,url,json);
     if (url.pathname === "/rank-distribution") {
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
       const id=Number(url.searchParams.get("playlist")||11);
