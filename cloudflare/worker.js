@@ -109,6 +109,99 @@ async function refreshEOS(env) {
   }
 }
 
+
+// Tracker aggregate rank distribution: public HTML only, one attempt per playlist per 24h.
+// No visitor-triggered upstream requests, retries, anti-bot workarounds or fabricated data.
+const distributionPlaylists=[10,11,13];
+const distributionRanks=["Bronze","Silver","Gold","Platinum","Diamond","Champion","Grand Champion"].flatMap(n=>["I","II","III"].map(d=>n+" "+d)).concat("Supersonic Legend");
+function distributionText(html){
+  return html.replace(/<!--[\s\S]*?-->/g," ").replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ").replace(/<[^>]*>/g," ").replace(/&(?:nbsp|#160|#xA0);/gi," ").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim();
+}
+function parseTrackerDistribution(html){
+  if(typeof html!=="string"||html.length>2500000)throw new Error("Invalid page size");
+  const ranks=new Map();
+  const pattern=new RegExp("\\b("+distributionRanks.slice().sort((a,b)=>b.length-a.length).join("|")+")\\s+([\\d,]+)\\s+players?\\s*\\(\\s*(\\d+(?:\\.\\d+)?)\\s*%\\s*\\)","gi");
+  const plain=distributionText(html);
+  if(!/skill rating distribution|rocket league ranks/i.test(plain))throw new Error("Distribution heading missing");
+  for(const m of plain.matchAll(pattern)){
+    const tier=distributionRanks.findIndex(n=>n.toLowerCase()===m[1].toLowerCase())+1;
+    const count=Number(m[2].replace(/,/g,"")),published=Number(m[3]);
+    if(!tier||!Number.isSafeInteger(count)||count<0||count>100000000||!Number.isFinite(published)||published<0||published>100)throw new Error("Invalid rank row");
+    const previous=ranks.get(tier);
+    if(previous&&(previous.players!==count||previous.published_percent!==published))throw new Error("Conflicting rank rows");
+    ranks.set(tier,{tier,rank:distributionRanks[tier-1],players:count,published_percent:published});
+  }
+  if(ranks.size!==22)throw new Error("Incomplete rank table ("+ranks.size+"/22)");
+  const rows=[...ranks.values()].sort((a,b)=>a.tier-b.tier),total=rows.reduce((n,r)=>n+r.players,0);
+  if(total<=0)throw new Error("Empty population");
+  const pctSum=rows.reduce((n,r)=>n+r.published_percent,0);
+  if(Math.abs(pctSum-100)>1)throw new Error("Percentages do not sum to 100");
+  for(const r of rows){
+    r.percent=r.players/total*100;
+    if(Math.abs(r.percent-r.published_percent)>.15)throw new Error("Counts and published percentages disagree");
+  }
+  let cumulative=0;
+  for(const r of rows.slice().reverse()){cumulative+=r.players;r.top_percent=cumulative/total*100;}
+  // Never infer season number from today's date. The page may not expose it.
+  const heading=plain.match(/(?:skill rating distribution|rocket league ranks)\s*[-–:|]?\s*season\s+(\d{1,3})\b/i);
+  return {season:heading?Number(heading[1]):null,season_verified:!!heading,total_players:total,ranks:rows};
+}
+let distributionSchemaReady;
+async function ensureDistributionSchema(db){
+  if(!distributionSchemaReady)distributionSchemaReady=(async()=>{
+    await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_attempt (playlist_id INTEGER PRIMARY KEY, attempted_at INTEGER NOT NULL, status TEXT NOT NULL)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS rank_distribution_daily (playlist_id INTEGER NOT NULL, fetched_at INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(playlist_id,fetched_at))").run();
+  })().catch(e=>{distributionSchemaReady=undefined;throw e;});
+  return distributionSchemaReady;
+}
+async function readDistributionPage(response){
+  const max=2500000;
+  if(Number(response.headers.get("content-length"))>max||!response.body)throw new Error("Invalid response size");
+  const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,html="";
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      bytes+=value.byteLength;if(bytes>max)throw new Error("Response too large");
+      html+=decoder.decode(value,{stream:true});
+    }
+    return html+decoder.decode();
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+async function collectTrackerDistribution(env){
+  await ensureDistributionSchema(env.DB);
+  for(const id of distributionPlaylists){
+    // Atomic claim is recorded before the network request, including failed attempts.
+    const claim=await env.DB.prepare("INSERT INTO rank_distribution_attempt(playlist_id,attempted_at,status) VALUES (?,unixepoch(),'running') ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='running' WHERE rank_distribution_attempt.attempted_at <= unixepoch()-86400 RETURNING attempted_at").bind(id).first();
+    if(!claim)continue;
+    try{
+      const source="https://rocketleague.tracker.network/rocket-league/distribution?playlist="+id;
+      const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw new Error("Upstream HTTP "+response.status);
+      if(!/text\/html/i.test(response.headers.get("content-type")||""))throw new Error("Expected HTML");
+      const dataset=parseTrackerDistribution(await readDistributionPage(response));
+      const fetched_at=Math.floor(Date.now()/1000);
+      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:false};
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
+        env.DB.prepare("UPDATE rank_distribution_attempt SET status='ok' WHERE playlist_id=? AND attempted_at=?").bind(id,claim.attempted_at)
+      ]);
+      console.log("Distribution collected",id,dataset.total_players);
+    }catch(e){
+      const status=String(e?.message||"Collection failed").slice(0,160);
+      await env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(status,id,claim.attempted_at).run();
+      console.warn("Distribution collection failed",id,status);
+    }
+  }
+}
+async function cachedTrackerDistribution(env,id){
+  await ensureDistributionSchema(env.DB);
+  const row=await env.DB.prepare("SELECT payload,fetched_at FROM rank_distribution_daily WHERE playlist_id=? ORDER BY fetched_at DESC LIMIT 1").bind(id).first();
+  const attempt=await env.DB.prepare("SELECT attempted_at,status FROM rank_distribution_attempt WHERE playlist_id=?").bind(id).first();
+  if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
+  const data=JSON.parse(row.payload);
+  return {status:Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
+}
+
 export default {
   async fetch(request,env) {
     const url = new URL(request.url);
@@ -211,6 +304,13 @@ export default {
         return json({success:true,schema_version:2,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
       }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
     }
+    if (url.pathname === "/rank-distribution") {
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      const id=Number(url.searchParams.get("playlist")||11);
+      if(!distributionPlaylists.includes(id))return json({error:"Choose playlist 10, 11 or 13"},400);
+      try{return json(await cachedTrackerDistribution(env,id));}
+      catch(e){console.error("Distribution cache unavailable",String(e));return json({error:"Distribution cache unavailable"},503);}
+    }
     if (url.pathname === "/") return json({status:"online",service:"Rocket League API"});
     if (url.pathname === "/test-db") {
       try {
@@ -235,6 +335,12 @@ export default {
     return json({error:"Not found"},404);
   },
   async scheduled(event,env,ctx) {
+    // Existing MMR cron already fires at 03:00 UTC. Daily claim prevents duplicate requests.
+    // Opt in after deployment and source permission are confirmed.
+    const tick=new Date(event.scheduledTime);
+    if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCHours()===3&&tick.getUTCMinutes()===0){
+      ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed",String(e))));
+    }
     try {
       const response = await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr", {
         method:"POST", headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET}, signal:AbortSignal.timeout(55000)
