@@ -1070,3 +1070,164 @@ button{color:var(--control-accent);background:var(--panel2);font-family:inherit}
  #featured .peak-art{width:clamp(135px,47vw,205px);right:-20px;top:-12px}
 }
 @media(prefers-reduced-motion:reduce){#featured,#featured::before{animation:none!important;transition:none!important}}
+
+/* Personal profile dashboard: overview cards and in-place detailed views. */
+main{width:min(1640px,100%);padding:24px clamp(13px,2.3vw,34px) 48px}
+.personal-header{margin:0 0 14px;text-align:left}
+.dashboard-topbar,.dashboard-profilebar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;flex-wrap:wrap}
+.dashboard-topbar{padding:0 0 14px;border-bottom:1px solid var(--border)}
+.dashboard-topbar h1{font-size:clamp(14px,1.6vw,22px);letter-spacing:.07em;line-height:1.25;margin:0;white-space:nowrap}
+.dashboard-topbar h1 span{color:var(--muted);font-size:.72em;letter-spacing:.04em}
+.dashboard-nav,.dashboard-tools,.dashboard-socials{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dashboard-nav{justify-content:center}
+.dashboard-nav button,.dashboard-more,.dashboard-tools #refresh,.dashboard-settings>summary{border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--text);font:inherit;font-size:12px;font-weight:650;padding:8px 10px;cursor:pointer}
+.dashboard-nav button[aria-current="page"]{color:var(--control-accent);border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 10%,var(--panel2))}
+.dashboard-tools #currentSeasonLabel{font-size:11px;color:var(--muted);padding:0 4px}
+.dashboard-tools #refresh{min-height:36px;padding:8px 10px}
+.dashboard-profilebar{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:13px;background:linear-gradient(110deg,var(--panel2),var(--panel));justify-content:space-between}
+.dashboard-profilebar .profile-card{background:none;border:0;box-shadow:none;padding:0;min-width:0}
+.dashboard-profilebar .profile-card:hover{transform:none}
+.dashboard-profilebar .avatar{width:48px;height:48px}
+.dashboard-profilebar .player-name{font-size:18px;overflow-wrap:anywhere}
+.dashboard-socials{justify-content:flex-end}
+.dashboard-settings{position:relative;z-index:40}
+.dashboard-settings>summary{list-style:none;display:grid;place-items:center;min-width:38px;height:36px;padding:7px}
+.dashboard-settings>summary::-webkit-details-marker{display:none}
+.dashboard-settings-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:42;display:grid;gap:11px;width:min(300px,calc(100vw - 32px));padding:16px;border:1px solid var(--feature-border);border-radius:13px;background:var(--bg);box-shadow:0 12px 35px var(--shadow-strong)}
+.dashboard-settings-panel h2{font-size:15px;margin:0}
+.dashboard-settings-panel button,.dashboard-settings-panel select{width:100%;min-width:0;border:1px solid var(--border);border-radius:8px;padding:9px;background:var(--panel2);color:var(--text);font:inherit;font-size:12px}
+.dashboard-settings-panel label{display:grid;gap:6px;font-size:12px;color:var(--muted)}
+.dashboard-settings-panel .dashboard-setting-check{display:flex;align-items:center;gap:7px}
+.dashboard-settings-panel input{accent-color:var(--control-accent)}
+.personal-dashboard{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:stretch;min-width:0}
+.dashboard-panel{min-width:0;grid-column:1/-1}
+.dashboard-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;min-width:0}
+.dashboard-panel-head h2{font-size:15px;font-weight:750;line-height:1.3;margin:0;min-width:0}
+.dashboard-panel-head .dashboard-more{flex:none;padding:6px 8px;font-size:11px;white-space:nowrap}
+.dashboard-peak #featured{height:100%;margin:0}
+.dashboard-ranks,.dashboard-rewards,.dashboard-recent,.dashboard-seasons{padding:15px}
+.dashboard-ranks .mode-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.dashboard-ranks .mode-card{padding:11px 8px;min-width:0;border-radius:12px}
+.dashboard-ranks .mode-top{display:flex;flex-direction:column;text-align:center;gap:5px}
+.dashboard-ranks .mode-top>div:last-child{min-width:0;width:100%}
+.dashboard-ranks .mode-emblem{width:58px;height:58px}
+.dashboard-ranks .mode-rank{font-size:14px;overflow-wrap:anywhere}
+.dashboard-ranks .mode-name{font-size:11px}
+.dashboard-ranks .mode-mmr{font-size:23px;text-align:center;margin-top:12px}
+.dashboard-ranks .mode-stats{gap:6px;grid-template-columns:minmax(0,1fr);margin-top:10px;padding-top:8px}
+.dashboard-ranks .mode-stats .stat-label{font-size:9px}
+.dashboard-ranks .mode-stats .stat-value{margin-top:3px}
+.dashboard-ranks .mode-peak{min-width:0;overflow-wrap:anywhere}
+.dashboard-ranks .rank-animation-preview{margin:10px 0 0}
+.dashboard-rewards #rewards{display:grid;grid-template-columns:1fr;gap:9px}
+.dashboard-rewards .reward-box{padding:14px}
+.dashboard-rewards .reward-box .stat-value{font-size:20px;overflow-wrap:anywhere}
+.dashboard-history #mmrPreview{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) minmax(0,1fr);gap:12px;background:none;border:0;box-shadow:none;padding:0;border-radius:0;transform:none;overflow:visible}
+.dashboard-history #mmrPreview:hover{transform:none;box-shadow:none;border:0}
+.dashboard-history .dashboard-chart{min-width:0;padding:15px}
+.dashboard-history #mmrPreview .history-metrics,.dashboard-history #mmrPreview .history-time-analysis{margin:0;padding:14px;min-width:0;border-radius:17px}
+.dashboard-history #mmrPreview .history-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.dashboard-history #mmrPreview .history-metric-grid>.history-metric{padding:9px 7px;gap:5px;min-width:0}
+.dashboard-history #mmrPreview .history-metric-head{font-size:10px;gap:4px}
+.dashboard-history #mmrPreview .history-metric-head svg{width:14px;height:14px;flex:none}
+.dashboard-history #mmrPreview .history-metric-value strong{font-size:20px}
+.dashboard-history #mmrPreview .history-metric-note{font-size:9px}
+.dashboard-history #historyTimeRows{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.dashboard-history .history-time-bucket{padding:8px;min-width:0}
+.dashboard-history .time-bucket-icon{flex-basis:25px;height:25px;border-radius:7px}
+.dashboard-history .time-bucket-icon svg{width:17px;height:17px}
+.dashboard-history .time-bucket-name strong{font-size:11px}
+.dashboard-history .time-bucket-name small,.dashboard-history .time-bucket-footer{font-size:9px}
+.dashboard-history .history-sync{font-size:10px;margin-top:9px;padding-top:8px}
+.dashboard-board #liveLeaderboard{height:100%;padding:15px}
+.dashboard-board-mini{display:none}
+.dashboard-board-mini .mini-board-row,.dashboard-recent-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12px;font-variant-numeric:tabular-nums}
+.dashboard-board-mini .mini-board-row:last-child,.dashboard-recent-row:last-child{border-bottom:0}
+.mini-board-row .mini-board-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-board-row .mini-board-rank{color:var(--muted);font-weight:750}
+.mini-board-row:first-child .mini-board-rank{color:#edc77d}
+.mini-board-row[data-tracked="true"]{color:#edc77d}
+.dashboard-recent-row{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.dashboard-recent-row small{display:block;font-size:10px;color:var(--muted);margin-top:3px}
+.dashboard-recent-row .recent-delta{font-weight:800}
+.dashboard-recent-row [data-mmr-sign="gain"]{color:var(--mmr-gain,#45c994)}
+.dashboard-recent-row [data-mmr-sign="loss"]{color:var(--mmr-loss,#f27180)}
+.dashboard-season-rows{display:grid;gap:10px;font-size:12px}
+.dashboard-season-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.dashboard-season-track{grid-column:1/-1;background:var(--panel2);height:7px;border-radius:4px;overflow:hidden}
+.dashboard-season-track span{height:100%;display:block;background:var(--control-accent);border-radius:4px;opacity:.7}
+.dashboard-season-row:last-child .dashboard-season-track span{background:#edc77d}
+.dashboard-empty{font-size:12px;color:var(--muted);padding:14px 0}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-options,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-summary,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-lifetime,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-recovery,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-playback-pill,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-overview-head,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-navigator-controls,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-minimap,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-mini-ruler,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-milestones,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-scrubber,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-selection,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart #historyDetail,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-board #boardRows,
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-board #liveLeaderboard .history-controls{display:none!important}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-board-mini{display:block}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #historyPlot{cursor:pointer}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #historySvg{height:clamp(165px,16vw,235px)}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #historyTooltip{display:none!important}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-controls{gap:6px;flex-wrap:wrap}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] .dashboard-chart .history-switch button{padding:5px 7px;font-size:11px}
+.personal-dashboard.dashboard-enhanced[data-view="overview"] #historyCustomPanel{margin:8px 0}
+.personal-dashboard[data-view="history"] .dashboard-history #mmrPreview,.personal-dashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:repeat(2,minmax(0,1fr))}
+.personal-dashboard[data-view="history"] .dashboard-chart,.personal-dashboard[data-view="analytics"] .dashboard-chart{grid-column:1/-1}
+.personal-dashboard[data-view="history"] #historySvg,.personal-dashboard[data-view="analytics"] #historySvg{height:clamp(260px,34vw,470px)}
+.personal-dashboard[data-view="history"] .dashboard-history #mmrPreview .history-metric-grid,.personal-dashboard[data-view="analytics"] .dashboard-history #mmrPreview .history-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.personal-dashboard[data-view="history"] .dashboard-recent,.personal-dashboard[data-view="history"] .dashboard-seasons,.personal-dashboard[data-view="analytics"] .dashboard-recent,.personal-dashboard[data-view="analytics"] .dashboard-seasons{grid-column:span 6}
+.personal-dashboard[data-view="rankings"] .dashboard-board{grid-column:1/-1}
+@media(min-width:1150px){
+ .personal-dashboard[data-view="overview"] .dashboard-peak{grid-column:span 4}
+ .personal-dashboard[data-view="overview"] .dashboard-ranks{grid-column:span 5}
+ .personal-dashboard[data-view="overview"] .dashboard-rewards{grid-column:span 3}
+ .personal-dashboard[data-view="overview"] .dashboard-recent,.personal-dashboard[data-view="overview"] .dashboard-seasons,.personal-dashboard[data-view="overview"] .dashboard-board{grid-column:span 4}
+ .personal-dashboard[data-view="overview"] #featured{padding:18px}
+ .personal-dashboard[data-view="overview"] #featured .featured-content{grid-template-columns:minmax(70px,.75fr) minmax(0,1fr);gap:10px}
+ .personal-dashboard[data-view="overview"] #featured #peakEmblem{width:100%;height:auto;aspect-ratio:1}
+ .personal-dashboard[data-view="overview"] #featured .featured-rank{font-size:clamp(22px,2.1vw,33px)}
+ .personal-dashboard[data-view="overview"] #featured .featured-mmr{font-size:clamp(36px,3.3vw,55px)}
+}
+@media(min-width:701px) and (max-width:1149px){
+ .personal-dashboard[data-view="overview"] .dashboard-peak,.personal-dashboard[data-view="overview"] .dashboard-rewards,.personal-dashboard[data-view="overview"] .dashboard-recent,.personal-dashboard[data-view="overview"] .dashboard-seasons{grid-column:span 6}
+ .personal-dashboard[data-view="overview"] .dashboard-ranks{grid-column:1/-1;grid-row:2}
+ .dashboard-history #mmrPreview{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dashboard-history .dashboard-chart{grid-column:1/-1}
+}
+@media(max-width:700px){
+ .personal-header{margin-bottom:12px}
+ .dashboard-topbar{gap:9px}
+ .dashboard-topbar h1{font-size:14px}
+ .dashboard-tools{margin-left:auto}
+ .dashboard-tools #currentSeasonLabel{font-size:10px}
+ .dashboard-tools #refresh{font-size:0;min-width:36px}
+ .dashboard-tools #refresh::before{content:"↻";font-size:21px;line-height:1}
+ .dashboard-nav{order:3;width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ .dashboard-nav button{font-size:11px;padding:9px 4px;min-width:0}
+ .dashboard-profilebar{padding:10px;gap:9px}
+ .dashboard-profilebar .player-name{font-size:16px}
+ .dashboard-profilebar .avatar{width:38px;height:38px}
+ .dashboard-socials{gap:5px}
+ .dashboard-socials .tracker-link,.dashboard-socials .social-toggle{font-size:10px;padding:6px 7px}
+ .dashboard-ranks .mode-grid{grid-template-columns:1fr}
+ .dashboard-ranks .mode-card{padding:14px}
+ .dashboard-ranks .mode-top{flex-direction:row;text-align:left;gap:10px}
+ .dashboard-ranks .mode-mmr{text-align:left}
+ .dashboard-ranks .mode-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dashboard-history #mmrPreview,.personal-dashboard[data-view="history"] .dashboard-history #mmrPreview,.personal-dashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,1fr)}
+ .dashboard-history .dashboard-chart{padding:11px}
+ .personal-dashboard[data-view="history"] .dashboard-recent,.personal-dashboard[data-view="history"] .dashboard-seasons,.personal-dashboard[data-view="analytics"] .dashboard-recent,.personal-dashboard[data-view="analytics"] .dashboard-seasons{grid-column:1/-1}
+ .personal-dashboard[data-view="history"] .dashboard-history #mmrPreview .history-metric-grid,.personal-dashboard[data-view="analytics"] .dashboard-history #mmrPreview .history-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .personal-dashboard[data-view="history"] #historySvg,.personal-dashboard[data-view="analytics"] #historySvg{height:270px}
+ .dashboard-settings-panel{right:0}
+}
+@media(prefers-reduced-motion:reduce){.personal-dashboard *, .personal-header *{scroll-behavior:auto}}
