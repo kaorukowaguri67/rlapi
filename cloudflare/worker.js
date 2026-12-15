@@ -156,6 +156,26 @@ async function ensureDistributionSchema(db){
   })().catch(e=>{distributionSchemaReady=undefined;throw e;});
   return distributionSchemaReady;
 }
+
+ // Bounded, allowlisted public page metadata for inspecting the real picker.
+ // Never include cookies, headers, tokens, raw script content or arbitrary data attributes.
+ function trackerPickerDiagnostics(html){
+  const options=[],scripts=[],stateKeys=[],links=[];
+  const labels=/Ranked (?:Duel 1v1|Doubles 2v2|Standard 3v3)/i;
+  const safePath=value=>{try{const u=new URL(value,"https://rocketleague.tracker.network");if(!["rocketleague.tracker.network","tracker.gg","cdn.tracker.gg","static.tracker.gg","api.tracker.gg","static.tracker.network"].includes(u.hostname)||u.protocol!=="https:"||!/^[a-zA-Z0-9_./-]+$/.test(u.pathname))return null;return u.origin+u.pathname;}catch{return null}};
+  for(const m of html.matchAll(/<(option|button|a|li|div|span)\b([^>]{0,1200})>([^<]{0,150})<\/\1\s*>/gi)){
+   const label=distributionText(m[3]);if(!labels.test(label))continue;
+   const attr=m[2],value=attr.match(/\b(?:value|data-value|data-playlist|data-playlist-id)=["']?([0-9]{1,4})\b/i)?.[1]??null;
+   const href=attr.match(/\bhref=["']([^"']+)["']/i)?.[1],url=href?safePath(href):null;
+   const query=href?.match(/[?&](playlist(?:Id|_id)?|season(?:Id|_id)?|mode|type)=([0-9]{1,4})\b/gi)||[];
+   const entry={tag:m[1].toLowerCase(),label:label.slice(0,80),value,path:url,query:query.slice(0,4),selected:/\b(?:selected|aria-selected=["']true|aria-current=["'](?:true|page))/i.test(attr)};
+   if(!options.some(o=>JSON.stringify(o)===JSON.stringify(entry))&&options.length<16)options.push(entry);
+  }
+  for(const m of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)){const p=safePath(m[1]);if(p&&/\.js$/i.test(p)&&!scripts.includes(p)&&scripts.length<16)scripts.push(p);}
+  for(const m of html.matchAll(/["'](playlistId|playlist_id|selectedPlaylist|selectedPlaylistId|currentSeason|seasonId|season_id|distribution|skillDistribution|rankDistribution|playlistDistribution|__NUXT__|__INITIAL_STATE__)["']\s*:/gi)){if(!stateKeys.includes(m[1])&&stateKeys.length<16)stateKeys.push(m[1]);}
+  return {options,scripts,state_keys:stateKeys};
+ }
+
 async function readDistributionPage(response){
   const max=2500000;
   if(Number(response.headers.get("content-length"))>max||!response.body)throw new Error("Invalid response size");
@@ -194,7 +214,7 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
       if(identity.season_verified&&dataset.season_verified&&identity.season!==dataset.season)throw Error("Conflicting source season");
       if(identity.season_verified){dataset.season=identity.season;dataset.season_verified=true;}
       const fetched_at=Math.floor(Date.now()/1000);
-      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim};
+      const payload={...dataset,playlist_id:id,source:"Tracker Network",source_url:source,population:"tracked players only",fetched_at,playlist_verified:identity.playlist_verified,reported_playlist:identity.reported_playlist,reported_playlist_id:identity.reported_playlist_id,latest_season_claim:identity.latest_season_claim,...(manual?{picker_diagnostics:trackerPickerDiagnostics(html)}:{})};
       const outcome=!identity.playlist_verified?"Playlist mismatch or unknown":!dataset.season_verified?"Season number unverified":"ok";
       if(manual){
         await env.DB.prepare("UPDATE rank_distribution_debug_attempt SET status=?,payload=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,JSON.stringify(payload),id,claim.attempted_at).run();
@@ -242,7 +262,7 @@ async function distributionDebugRoute(request,env,url,json){
       const data=useManual&&manual.payload?JSON.parse(manual.payload):s.data;
       const next=gate?gate.attempted_at+distributionDebugCooldown:null;
       const status=useManual?(manual.payload?(data.playlist_verified&&data.season_verified?"ready":"unverified"):"unavailable"):s.status;
-      playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
+      playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,picker_diagnostics:data?.picker_diagnostics??null,season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
     return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
   }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
