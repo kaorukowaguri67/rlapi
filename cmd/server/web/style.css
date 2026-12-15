@@ -784,10 +784,12 @@ body.kamui-revealing main { visibility:visible; }
 .history-selection-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:12px 0}.history-selection-stats div{padding:8px;background:var(--panel2);border-radius:8px}.history-selection-stats small{display:block;color:var(--muted);font-size:11px}.history-selection-stats strong{display:block;font-size:15px;font-variant-numeric:tabular-nums}
 .history-plot.is-selecting{touch-action:none;cursor:crosshair}.history-plot.is-selecting svg{touch-action:none}.history-range-shade{pointer-events:none}
 
-/* Center the SVG in normal grid flow; keep one coordinate system at fractional browser zoom. */
-.history-playback-pill #historyPlayPause{position:relative;display:grid;place-items:center;padding:0;box-sizing:border-box;transform:none}
+#historyPlayPause .history-morph-icon{width:21px;height:21px;overflow:visible;fill:currentColor;pointer-events:none}
+
+/* Stable icon origin on every device, independent of grid/absolute-position defaults. */
+.history-playback-pill #historyPlayPause{position:relative;display:grid;place-items:center;transform:none}
 .history-playback-pill #historyPlayPause:active{transform:none}
-#historyPlayPause .history-morph-icon{position:static;inset:auto;margin:0;width:24px;height:24px;display:block;transform:none;transition:none;overflow:hidden;fill:currentColor;stroke:none;pointer-events:none}
+#historyPlayPause .history-morph-icon{position:absolute;inset:0;margin:auto;width:21px;height:21px;display:block;transform:none;transition:none;overflow:visible;pointer-events:none}
 
 .history-time-analysis{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--panel)}.history-time-analysis summary{cursor:pointer;font-size:13px;font-weight:600}.history-time-analysis small,.history-time-analysis p{font-size:11px;color:var(--muted)}.history-time-row{display:grid;grid-template-columns:.8fr 1fr 1fr 1fr;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:11px;font-variant-numeric:tabular-nums}.history-time-row strong{text-align:right}.history-time-row small{text-align:right}.history-time-analysis>small{display:block;margin-top:8px}
 
@@ -1992,7 +1994,8 @@ main:has(.personal-dashboard){box-sizing:border-box;max-width:100%;min-width:0}
 .replay-warning-dialog .modal-actions form{margin:0}
 .replay-warning-ok{min-width:75px}
 .history-row-action.replay-unavailable{color:var(--muted);background:color-mix(in srgb,var(--control-accent) 10%,var(--panel2));border:1px solid var(--border);width:28px;height:28px}
-.history-row-action.replay-unavailable svg{width:15px;height:15px}
+.history-row-action.replay-unavailable{padding:0;box-sizing:border-box;display:inline-grid;place-items:center;vertical-align:middle;line-height:1}
+.history-row-action.replay-unavailable svg{display:block;width:16px;height:16px;flex:none;margin:0;pointer-events:none}
 .history-row-action.replay-unavailable:hover,.history-row-action.replay-unavailable:focus-visible{color:var(--text);border-color:var(--control-accent)}
 .history-season-cut{position:relative;flex:0 0 48px;align-self:stretch;min-height:47px;display:block}
 .history-season-cut::before{content:"";position:absolute;left:50%;top:14px;bottom:1px;border-left:2px dashed #efbd64}
