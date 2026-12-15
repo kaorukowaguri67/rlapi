@@ -2716,7 +2716,7 @@ function initPersonalDashboard(){
   for(const b of host.querySelectorAll(".dashboard-more[data-dashboard-view]")){
    const target=b.dataset.dashboardView,primary=!!(b.closest(".dashboard-chart")||b.closest(".dashboard-board")),expanded=primary&&view!=="overview"&&(target===view||target==="history"&&view==="analytics");
    b.setAttribute("aria-expanded",String(expanded));
-   if(b.closest(".dashboard-chart")||b.closest(".dashboard-board"))b.textContent=expanded?"Back ↙":target==="history"?"Expand ↗":"More ↗";
+   if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.closest(".dashboard-board"))b.textContent=expanded?"Back ↙":"More ↗";
   }
   if(view==="overview")window.scrollTo(0,overviewScroll);
   else window.scrollTo(0,0);
@@ -2811,7 +2811,7 @@ function initLiveLeaderboard(){
   const own=mine||(isAll?d.tracked:null);if(own&&Number.isFinite(own.mmr))position.textContent+=" · "+fmt(own.mmr)+" MMR";
   const limit=Number(d.display_limit)||1000;
   const players=(g.players||[]).filter(p=>p.position<=limit);
-  if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);add("span",row,"#"+fmt(p.position)).className="mini-board-rank";add("span",row,p.name||"Unknown player").className="mini-board-name";add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
+  if(mini){for(const p of players.slice(0,3)){const row=add("div",mini);row.className="mini-board-row";row.dataset.tracked=String(!!p.tracked);const place=add("span",row,fmt(p.position));place.className="mini-board-rank";if(p.position<=3){const crown=document.createElementNS("http://www.w3.org/2000/svg","svg");crown.setAttribute("viewBox","0 0 24 24");crown.setAttribute("aria-hidden","true");const path=document.createElementNS(crown.namespaceURI,"path");path.setAttribute("d","M3 7l5 4 4-8 4 8 5-4-3 13H6Z");path.setAttribute("fill","currentColor");crown.append(path);place.prepend(crown);}add("span",row,p.name||"Unknown player").className="mini-board-name";add("strong",row,fmt(p.mmr));}if(!players.length)mini.textContent="No players returned";}
   const pages=Math.max(1,Math.ceil(players.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
   const first=page*pageSize,last=Math.min(first+pageSize,players.length);
   const count=Number.isInteger(g.returned_count)?g.returned_count:null;
@@ -2866,7 +2866,7 @@ function initLiveLeaderboard(){
   }
  }
  select.addEventListener("change",()=>{selectedPlatform=select.value;page=0;render();});
- async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";}catch{season.textContent="Season unavailable";}}
+ async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";document.querySelectorAll("[data-season-caption]").forEach(e=>e.textContent=d.season||"");}catch{season.textContent="Season unavailable";}}
  async function load(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
@@ -2874,7 +2874,8 @@ function initLiveLeaderboard(){
    latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
- root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";void load();}));
+ root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";void load();}));
+ document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
  void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
 }
@@ -3085,15 +3086,15 @@ function initRecordedHistory(){
  }
  function renderDashboardSummaries(all,stored){
   const recent=$("dashboardRecentRows"),seasons=$("dashboardSeasonRows");if(!recent||!seasons)return;
-  for(const [id,title] of [["dashboardRecentRows","Recent match changes"],["dashboardSeasonRows","Recorded season peaks"]]){const heading=$(id).parentElement.querySelector("h2");if(heading)heading.textContent=title+" · "+({10:"1v1",11:"2v2",13:"3v3"}[mode]);}
+  const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=filtered(recentMode);stored=verifiedPeaks.get(seasonMode);
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
   for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));time.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":fmtDate(p.t);time.title="Observed "+fmtDate(p.t);info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
-  for(const p of all)addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
+  for(const p of filtered(seasonMode))addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
   const entries=[...bySeason.values()].sort((a,b)=>{const an=Number(a.season.match(/\d+/)?.[0]),bn=Number(b.season.match(/\d+/)?.[0]);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:(a.t||0)-(b.t||0);}).slice(-5),max=Math.max(1,...entries.map(p=>p.mmr));
-  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=number(p.mmr);value.title=number(p.mmr)+" recorded peak MMR";track.className="dashboard-season-track";bar.style.width=100*p.mmr/max+"%";bar.style.setProperty("--season-percent",100*p.mmr/max+"%");track.append(bar);row.append(name,value,track);seasons.append(row);}
+  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";row.dataset.best=String(p.mmr===max);const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=number(p.mmr);value.title=number(p.mmr)+" recorded peak MMR";track.className="dashboard-season-track";bar.style.width=100*p.mmr/max+"%";bar.style.setProperty("--season-percent",100*p.mmr/max+"%");track.append(bar);row.append(name,value,track);seasons.append(row);}
   if(!entries.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded season peaks":"Loading season history…";seasons.append(empty);}
  }
  function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}
@@ -3221,7 +3222,9 @@ function initRecordedHistory(){
   try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive||entranceFrame!==null)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);failed=false;loaded=true;status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive&&entranceFrame===null)render();}finally{loading=false;}
  }
- root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
+ root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
+ $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
+ for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
  root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
