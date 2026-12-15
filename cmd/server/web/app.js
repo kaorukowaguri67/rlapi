@@ -291,7 +291,7 @@ const rlPerf=(()=>{
     if(labTab==="server"&&!compact)rows("perfRoutes",server?.routes?.length?server.routes.map(r=>[r.route,r.requests,r.server_errors+" / "+r.client_errors,ms(r.avg_ms),ms(r.p95_ms),ms(r.max_ms)]):[["No server sample","—","—","—","—","—"]]);
     if(labTab==="device"&&!compact){$("perfDevice").textContent=device();$("perfNetwork").textContent=networkText();}if(labTab==="server"&&!compact)$("perfServer").textContent=serverText();
     $("perfStatus").textContent=(serverError||"Sampling enabled · updates every second")+" · "+(document.hidden?"paused in background":"visible tab");
-    $("perfUpdated").textContent=server?"Server · "+new Date(server.sampled_at).toLocaleTimeString():"Awaiting server";
+    $("perfUpdated").textContent=server?"Server · "+new Date(server.sampled_at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true}):"Awaiting server";
     renderExtra();
     if(labTab!=="overview")return;
     const canvas=$("perfFrameGraph"),ctx=canvas?.getContext("2d");if(ctx){
@@ -1434,6 +1434,7 @@ function createElement(tag,className,text) {
 function rankBadgeImage(tier,className) {
   const img=document.createElement("img");
   img.className=className||"";
+  img.dataset.rankTier=String(tier);
   img.alt=rankName(tier)+" rank badge";
   img.src=rankBadgeURL(tier);
   img.loading="lazy";
@@ -1738,6 +1739,7 @@ function appendMMRChange(mmr,delta) {
 }
 function makeModeCard(skill,index,peak,delta,peakStatus) {
   const card=createElement("article","card mode-card");
+  card.dataset.rankTier=String(skill.Tier);
   prepareCard(card,index);
   const top=createElement("div","mode-top");
   const icon=createElement("div","mode-emblem");
@@ -1790,6 +1792,7 @@ function updateFeatured(peak,currentSkill) {
   document.getElementById("peakMMR").textContent=displayPeakMMR(peak);
   document.getElementById("peakRecord").textContent=
     (peak.season||"Season unknown")+" \u00b7 First recorded "+formatRecordedDate(peak.first_recorded_at);
+  document.getElementById("peakEmblem").dataset.rankTier=String(peak.tier);
   document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(peak.tier)));
 }
 // Historical peaks must never be populated from current skill statistics.
@@ -2621,7 +2624,7 @@ async function loadStats(initial=false,automatic=false) {
     success=true;rlPerf.networkResult(diagnosticPath,diagnosticStatus,"OK",apiMS);
     stale=Boolean(data.StatsStale);
     const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
-    const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString();
+    const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true});
     status.textContent=(data.StatsStale?"Cached statistics (live update unavailable)":"Updated")+" "+time+" \u00b7 "+data.Skills.length+" playlists loaded";
   } catch(err) {
     rlPerf.networkResult(diagnosticPath,diagnosticStatus,err.name==="AbortError"?"Timeout":diagnosticStatus>=400?"HTTP failure":"Response or render failure",performance.now()-apiStarted);
@@ -2868,7 +2871,7 @@ function initLiveLeaderboard(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString();
+   latest=d;render();status.textContent=(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
  root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";void load();}));
@@ -2879,7 +2882,7 @@ function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
  let data=[],mode=11,days=Number(preferenceGet("rlDefaultHistoryRange"))||7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceFrame=null,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,historicalPeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,smartFit=true,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
- const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+ const number=n=>Number.isFinite(n)?n.toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
  const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
@@ -3034,7 +3037,7 @@ function initRecordedHistory(){
   const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=filtered(mode).filter(a=>a.t>=start&&a.t<=end);
   mini.replaceChildren();mini.setAttribute("viewBox","0 0 300 56");mini.setAttribute("preserveAspectRatio","none");
   const ruler=$("historyMiniRuler");
-  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric"});});
+  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"});});
   const x=t=>300*axis.fraction(t);
   for(const reset of resetMarkers())if(reset.t>=start&&reset.t<=end)node("line",{x1:x(reset.t),x2:x(reset.t),y1:2,y2:54,stroke:"#ff626b","stroke-width":1.3,"stroke-dasharray":"3 3","vector-effect":"non-scaling-stroke"},mini);
   if(!p.length)return;
@@ -3085,7 +3088,7 @@ function initRecordedHistory(){
   for(const [id,title] of [["dashboardRecentRows","Recent match changes"],["dashboardSeasonRows","Recorded season peaks"]]){const heading=$(id).parentElement.querySelector("h2");if(heading)heading.textContent=title+" · "+({10:"1v1",11:"2v2",13:"3v3"}[mode]);}
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
-  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");title.textContent=count===1?(delta>0?"Gain":delta<0?"Loss":"No change"):count+" matches";time.textContent=fmtDate(p.t);info.append(title,time);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition);recent.append(row);}
+  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));time.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":fmtDate(p.t);time.title="Observed "+fmtDate(p.t);info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of all)addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
@@ -3170,7 +3173,7 @@ function initRecordedHistory(){
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
-  const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric"}:{})});
+  const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
   const ticks=w>360?4:2;for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks);label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
