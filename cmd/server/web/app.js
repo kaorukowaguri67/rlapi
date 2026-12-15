@@ -3371,8 +3371,12 @@ function initRecordedHistory(){
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{min-width:0;display:block}
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-plot{display:block;width:100%;min-width:0;height:auto}
  #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{display:block;width:100%;height:clamp(250px,36vh,420px);min-height:0;max-height:none}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:inline-block}
- #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:none!important}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:none!important}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:flex!important;align-items:center;justify-content:flex-end;gap:6px;margin:8px 0 10px;min-width:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:first-child{display:none!important}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:flex!important;gap:4px;flex-wrap:wrap;max-width:100%;padding:3px;border-radius:9px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{min-height:30px;min-width:38px;padding:5px 11px;font-size:11px;white-space:nowrap;border-radius:6px}
+ @media(max-width:480px){#personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{justify-content:stretch}#personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:nth-child(2){width:100%;display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))}#personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{min-width:0;padding:5px 2px;font-size:10px}}
  #rankGoal{margin:0;min-width:0;padding:16px;border:1px solid color-mix(in srgb,var(--control-accent) 30%,var(--border));border-radius:14px;background:var(--panel);box-sizing:border-box}
  .goal-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}.goal-heading h3{font-size:17px;line-height:1.2;margin:0 0 4px}.goal-heading small,#rankGoal small,#rankGoal label{font-size:11px;color:var(--muted);line-height:1.4}.goal-heading label{display:flex;align-items:center;gap:6px;flex-shrink:0}
  .goal-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.goal-settings,.goal-outlook{min-width:0}
@@ -3481,18 +3485,15 @@ function initRecordedHistory(){
   return session;
  }
  function baseWindow(){
-  const scope=activeSeason(),rows=seasonRows(mode);
-  const historical=!!scope&&scope!==confirmedSeason,first=rows[0]?.t,last=rows.at(-1)?.t;
+  const scope=activeSeason(),rows=seasonRows(mode),analytics=$("personalDashboard")?.dataset.view==="analytics";
+  const historical=!!scope&&scope!==confirmedSeason,last=rows.at(-1)?.t;
+  // The selected calendar interval is independent of how many snapshots
+  // exist in a season. Historical presets end at the latest retained rating;
+  // custom analytics dates remain exactly as selected.
   let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
-  if(historical&&Number.isFinite(last))end=Math.min(end,last+1);
-  let start=custom?custom.start:end-days*DAY;
-  if(scope&&Number.isFinite(first)&&!["overview","history"].includes($("personalDashboard")?.dataset.view)){
-   const reset=resetMarkers().find(r=>seasonKey(r.name)===scope&&r.t<=end);
-   // Include the actual season boundary if it is inside the requested range, even if the first recorded match was later.
-   const boundary=reset?Math.min(first,reset.t):first;
-   start=Math.max(start,boundary-1);
-  }
-  if(end<=start){if(custom)return [Math.max(0,end-1),end];start=Math.max(0,end-DAY);}
+  if(historical&&Number.isFinite(last)&&(!analytics||!custom))end=Math.min(end,last+1);
+  const start=custom?custom.start:end-days*DAY;
+  if(end<=start)return custom?[custom.start,Math.max(custom.start+1,custom.end)]:[Math.max(0,end-DAY),end];
   return [start,end];
  }
  // Fit actual recent observations, not empty calendar time.
@@ -3538,7 +3539,11 @@ function initRecordedHistory(){
   axisCache={data,mode,start,end,compressed,historyAxis,overviewAxis,axis};return axis;
  }
  function viewportFractions(){
-  if(["overview","history"].includes($("personalDashboard")?.dataset.view))return [0,1];
+  const view=$("personalDashboard")?.dataset.view;
+  if(["overview","history"].includes(view))return [0,1];
+  // Analytics Smart Fit compresses inactive time without cropping the
+  // selected period. Manual zoom and panning still use the same time scale.
+  if(view==="analytics"&&autoFit)return [0,1];
   if(autoFit&&smartFit&&!compare){
    const [start,end]=baseWindow(),[a,b]=fitRecentWindow(seasonRows(mode),start,end,resetMarkers()),axis=navigatorScale();
    return [axis.fraction(a),axis.fraction(b)];
@@ -3560,6 +3565,7 @@ function initRecordedHistory(){
   $("historyZoomIn").disabled=ratio>=4095;
   $("historyZoomOut").disabled=ratio<=1.001;
   set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));
+  const range=$("historyRangePicker");if(range)range.title="Selected interval: "+fmtDate(baseWindow()[0])+" – "+fmtDate(baseWindow()[1]);
  }
  function applyViewport(left,width){
   autoFit=false;width=Math.max(1/4096,Math.min(1,width));left=Math.max(0,Math.min(1-width,left));zoom=1/width;pan=width>=1?1:left/(1-width);
@@ -3984,7 +3990,7 @@ function initRecordedHistory(){
  $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
  for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
  $("historyRangePicker").addEventListener("change",e=>{const val=e.target.value;if(val==="custom")$("historyCustomButton").click();else root.querySelector(`[data-history-range="${val==="90"?"all":val}"]`)?.click();});
- root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-label",({"1":"Last 24 hours","7":"Last 7 days","30":"Last 30 days",all:"Last 90 days"})[el.dataset.historyRange]||"Graph interval");el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
