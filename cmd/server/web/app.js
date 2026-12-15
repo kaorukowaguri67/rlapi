@@ -1819,8 +1819,12 @@ function mergeHistoricalPeaks(peaks){
 }
 function updateRewards(data) {
   const levels=data&&data.RewardLevels;
-  document.getElementById("rewardLevel").textContent=
-    levels&&levels.SeasonLevel!==undefined?formatNumber(levels.SeasonLevel):DASH;
+  const rewardLevel=document.getElementById("rewardLevel"),rawLevel=levels?.SeasonLevel,level=Number(rawLevel),rewardNames=["Unranked","Bronze","Silver","Gold","Platinum","Diamond","Champion","Grand Champion","Supersonic Legend"],rewardTiers=[0,1,4,7,10,13,16,19,22];
+  const knownLevel=rawLevel!=null&&rawLevel!==""&&Number.isInteger(level)&&level>=0&&level<rewardNames.length;
+  rewardLevel.replaceChildren();
+  if(knownLevel){const badge=rankBadgeImage(rewardTiers[level],"reward-rank-badge");rewardLevel.append(badge,document.createTextNode(level===0?"Unranked":rewardNames[level]+" Rewards"));}
+  else rewardLevel.textContent=rawLevel==null?DASH:formatNumber(rawLevel);
+  rewardLevel.title=knownLevel?"Earned season reward level: "+rewardNames[level]:"Reward tier unavailable";
   document.getElementById("rewardWins").textContent=
     levels&&levels.SeasonLevelWins!==undefined?formatNumber(levels.SeasonLevelWins):DASH;
   const wins=levels?.SeasonLevelWins,number=Number(wins),valid=wins!=null&&wins!==""&&Number.isInteger(number)&&number>=0&&number<=10;
@@ -3081,7 +3085,7 @@ function initRecordedHistory(){
   for(const [id,title] of [["dashboardRecentRows","Recent match changes"],["dashboardSeasonRows","Recorded season peaks"]]){const heading=$(id).parentElement.querySelector("h2");if(heading)heading.textContent=title+" · "+({10:"1v1",11:"2v2",13:"3v3"}[mode]);}
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
-  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");title.textContent=count===1?(delta>0?"Win / gain":delta<0?"Loss / drop":"No change"):count+" matches";time.textContent=fmtDate(p.t);info.append(title,time);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition);recent.append(row);}
+  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");title.textContent=count===1?(delta>0?"Gain":delta<0?"Loss":"No change"):count+" matches";time.textContent=fmtDate(p.t);info.append(title,time);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of all)addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
