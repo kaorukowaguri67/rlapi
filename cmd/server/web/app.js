@@ -4162,7 +4162,7 @@ function initThemedDropdowns(){
  #dashboardSeasonPicker{width:auto;max-width:100%!important}
  .dashboard-settings-panel select{width:100%}
  #rlSelectMenu[hidden]{display:none!important}
- #rlSelectMenu{position:fixed!important;inset:auto!important;margin:0!important;z-index:2147483100;box-sizing:border-box;display:flex;flex-direction:column;gap:0;padding:5px;overflow:hidden;max-width:none;max-height:none;min-width:0;
+ #rlSelectMenu{position:fixed!important;inset:auto;margin:0!important;z-index:2147483100;box-sizing:border-box;display:flex;flex-direction:column;gap:0;padding:5px;overflow:hidden;max-width:none;max-height:none;min-width:0;
   border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 42%,var(--border));border-radius:11px;background:color-mix(in srgb,var(--bg) 90%,var(--control-accent,var(--accent)) 10%);color:var(--text);box-shadow:0 14px 40px #0008,0 2px 8px #0005;outline:none;font:inherit;text-align:left;isolation:isolate}
  #rlSelectMenu:popover-open{display:flex}
  #rlSelectMenu::backdrop{background:transparent}
@@ -4198,7 +4198,7 @@ function initThemedDropdowns(){
   if(rect.bottom<viewport.top||rect.top>viewport.top+viewport.height){close(false);return;}
   const textWidth=Math.max(0,...items.map(o=>o.label.length))*7.2+44;
   const desiredWidth=Math.min(360,Math.max(148,textWidth,heading.textContent.length*6+26));
-  const desiredHeight=Math.min(310,heading.offsetHeight+list.scrollHeight+12);
+  const desiredHeight=Math.min(310,Math.max(56,heading.offsetHeight+list.scrollHeight+12));
   const p=dropdownPlacement(rect,viewport,desiredWidth,desiredHeight);
   menu.style.left=p.left+"px";menu.style.top=p.top+"px";menu.style.width=p.width+"px";menu.style.height=p.height+"px";menu.classList.toggle("rl-select-up",p.up);
  }
@@ -4207,7 +4207,7 @@ function initThemedDropdowns(){
   active=index;
   for(let i=0;i<items.length;i++)items[i].row.dataset.active=String(i===index);
   menu.setAttribute("aria-activedescendant",items[index].row.id);
-  if(scroll){const row=items[index].row,top=row.offsetTop-list.offsetTop;if(top<list.scrollTop)list.scrollTop=top;else if(top+row.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top+row.offsetHeight-list.clientHeight;}
+  if(scroll){const row=items[index].row,top=row.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop;if(top<list.scrollTop)list.scrollTop=top;else if(top+row.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top+row.offsetHeight-list.clientHeight;}
  }
  function build(){
   if(!source)return;
