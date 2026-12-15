@@ -2882,7 +2882,7 @@ function initPersonalDashboard(){
  function animate(el,keyframes,options){if(!motion)return Promise.resolve();return el.animate(keyframes,options).finished.catch(()=>{});}
  async function change(view,source){
   if(busy||!["overview","history","rankings","analytics"].includes(view))return;
-  if(view===current){if(source?.dataset.historyTarget)document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});if(view==="analytics"&&!source?.dataset.historyTarget)document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});return;}
+  if(view===current){if(source?.dataset.historyTarget)document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});if(view==="analytics"&&!source?.dataset.historyTarget)document.getElementById("mmrPreview")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});return;}
   busy=true;const old=current,from=new Map(panels.filter(p=>!p.hidden).map(p=>[p,p.getBoundingClientRect()]));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
@@ -2905,7 +2905,7 @@ function initPersonalDashboard(){
    return animate(p,[{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"none"}],{duration:260,easing:"ease-out"});
   }));
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}
-  if(view==="analytics"&&!source?.dataset.historyTarget)document.querySelector(".history-metrics")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});
+  if(view==="analytics"&&!source?.dataset.historyTarget)document.getElementById("mmrPreview")?.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected)returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
   busy=false;
@@ -3326,6 +3326,106 @@ function initRecordedHistory(){
  // Reference promotion cutoffs from late-2026 community tracking tables;
  // not official guaranteed boundaries (promotion/demotion hysteresis varies).
  const rankGuides={10:[[815,"D I"],[875,"D II"],[934,"D III"],[994,"C I"],[1048,"C II"],[1107,"C III"],[1166,"GC I"],[1226,"GC II"],[1288,"GC III"],[1341,"SSL"]],11:[[835,"D I"],[914,"D II"],[994,"D III"],[1075,"C I"],[1195,"C II"],[1314,"C III"],[1435,"GC I"],[1575,"GC II"],[1715,"GC III"],[1861,"SSL"]],13:[[835,"D I"],[915,"D II"],[995,"D III"],[1075,"C I"],[1195,"C II"],[1315,"C III"],[1435,"GC I"],[1575,"GC II"],[1712,"GC III"],[1868,"SSL"]]};
+
+ function calculateRankProjection(current,target,wins,losses,budget){
+ const n=wins.length+losses.length,gain=wins.length?wins.reduce((a,b)=>a+b,0)/wins.length:NaN,loss=losses.length?losses.reduce((a,b)=>a+b,0)/losses.length:NaN;
+ const gap=Math.max(0,Math.ceil(target-current)),rate=n?wins.length/n:NaN,ready=n>=10&&wins.length>=3&&losses.length>=3;
+ if(!ready)return {n,gap,rate,gain,loss,ready,eta:null,fast:null,slow:null,required:null};
+ const drift=p=>p*gain-(1-p)*loss,mean=drift(rate);
+ const z=1.96,center=(rate+z*z/(2*n))/(1+z*z/n),margin=z*Math.sqrt(rate*(1-rate)/n+z*z/(4*n*n))/(1+z*z/n);
+ const matches=d=>gap===0?0:d>0?Math.ceil(gap/d):null;
+ return {n,gap,rate,gain,loss,ready,eta:matches(mean),fast:matches(drift(Math.min(1,center+margin))),slow:matches(drift(Math.max(0,center-margin))),required:gap===0?0:(gap/budget+loss)/(gain+loss),breakEven:loss/(gain+loss),mean};
+}
+ const projectionTargets=new Map();
+ let projectionBudget=20;
+ const projectionPanel=document.createElement("section");
+ projectionPanel.id="historyProjection";
+ projectionPanel.className="card";
+ projectionPanel.hidden=true;
+ projectionPanel.setAttribute("aria-label","Rank target and projection");
+ projectionPanel.innerHTML=`
+ <div class="projection-head"><div><h3>Target &amp; Projection</h3><small>Based on your recent ranked results</small></div><label>Target rank <select id="projectionTarget" class="dashboard-playlist"></select></label></div>
+ <div class="projection-rank"><div class="projection-rank-copy"><small id="projectionCurrentLabel">Current MMR</small><strong id="projectionCurrent">—</strong></div><div class="projection-track"><div class="projection-track-line"><i id="projectionProgress"></i></div><small id="projectionGap">—</small></div><div class="projection-rank-copy"><small id="projectionTargetName">Target</small><strong id="projectionTargetMMR">—</strong></div></div>
+ <div class="projection-metrics">
+ <div><small>Estimated matches</small><strong id="projectionMatches">—</strong><small id="projectionRange">Insufficient data</small></div>
+ <div><small>Estimated playtime</small><strong id="projectionTime">—</strong><small>5 min per match · no queue or overtime</small></div>
+ <div><small>Required win rate</small><strong id="projectionRequired">—</strong><label>Within <select id="projectionBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select></label></div>
+ </div>
+ <div class="projection-form"><div><strong>Recent form</strong><small id="projectionFormLabel">—</small></div><div id="projectionForm" class="projection-form-markers" aria-label="Recent classified single-match results"></div><div id="projectionRates">—</div></div>
+ <small id="projectionNote" class="projection-note" aria-live="polite"></small>`;
+ const projectionStyle=document.createElement("style");
+ projectionStyle.textContent=`
+ #historyProjection[hidden]{display:none!important}
+ #historyProjection{box-sizing:border-box;min-width:0;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid color-mix(in srgb,var(--control-accent) 38%,var(--border));border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--control-accent) 7%,var(--panel)),var(--panel));margin:0}
+ #historyProjection .projection-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+ #historyProjection h3{font-size:17px;margin:0 0 3px;letter-spacing:-.02em}
+ #historyProjection small,#historyProjection label{font-size:11px;color:var(--muted);line-height:1.4}
+ #historyProjection label{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ #historyProjection select{max-width:100%;min-width:0}
+ .projection-rank{display:grid;grid-template-columns:auto minmax(30px,1fr) auto;align-items:center;gap:12px}
+ .projection-rank-copy{display:flex;flex-direction:column;gap:3px}
+ .projection-rank-copy:last-child{text-align:right}
+ .projection-rank-copy strong{font-size:24px;font-variant-numeric:tabular-nums}
+ .projection-rank-copy:last-child strong{color:#e6bd62}
+ .projection-track{text-align:center}
+ .projection-track-line{height:7px;background:color-mix(in srgb,var(--control-accent) 15%,var(--border));border-radius:20px;overflow:hidden;margin-bottom:6px}
+ .projection-track-line i{display:block;width:0%;height:100%;background:var(--control-accent);border-radius:20px;transition:width .25s}
+ .projection-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .projection-metrics>div{display:flex;flex-direction:column;gap:5px;padding:10px;min-width:0;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--panel) 80%,transparent)}
+ .projection-metrics strong{font-size:clamp(15px,2vw,23px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+ .projection-form{display:flex;flex-direction:column;gap:7px;border-top:1px solid var(--border);padding-top:11px}
+ .projection-form>div:first-child{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+ .projection-form-markers{display:flex;gap:3px;min-height:13px}
+ .projection-form-markers i{flex:1;max-width:24px;height:13px;border-radius:3px;background:var(--muted);opacity:.8}
+ .projection-form-markers i[data-result="Win"]{background:#45ca86}
+ .projection-form-markers i[data-result="Loss"]{background:#f06478}
+ .projection-form-markers i[data-inferred="true"]{opacity:.45}
+ #projectionRates{font-size:12px;color:var(--muted)}
+ .projection-note{border-top:1px solid var(--border);padding-top:10px}
+ @media(min-width:1100px){#personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);align-items:start;gap:12px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:2;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-metrics{grid-column:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-time-analysis{grid-column:2}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{grid-template-columns:1fr}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small:last-child,#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>label{grid-column:1/-1}}
+ @media(max-width:500px){.projection-metrics{grid-template-columns:1fr 1fr}.projection-metrics>div:last-child{grid-column:1/-1}.projection-rank-copy strong{font-size:19px}#historyProjection{padding:12px}}
+ `;
+ document.head.append(projectionStyle);
+ root.querySelector(".dashboard-chart").after(projectionPanel);
+ $("projectionTarget").addEventListener("change",()=>{projectionTargets.set(mode,Number($("projectionTarget").value));renderRankProjection();});
+ $("projectionBudget").addEventListener("change",()=>{projectionBudget=Number($("projectionBudget").value)||20;renderRankProjection();});
+ function renderRankProjection(){
+  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;if(!active)return;
+  const rows=seasonRows(mode),scope=activeSeason(),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
+  const useLive=live&&!live.stale&&Number.isFinite(live.mmr),current=useLive?live.mmr:latest?.mmr;
+  const targets=rankGuides[mode]||[],picker=$("projectionTarget"),sig=JSON.stringify(targets);
+  if(picker.dataset.options!==sig){picker.replaceChildren(...targets.map(([mmr,name])=>{const o=document.createElement("option");o.value=String(mmr);o.textContent=name+" · ≈"+mmr+" MMR";return o;}));picker.dataset.options=sig;}
+  const chosen=projectionTargets.get(mode)??targets.find(([mmr])=>mmr>current)?.[0]??targets.at(-1)?.[0];picker.value=String(chosen);
+  const target=targets.find(([mmr])=>mmr===Number(picker.value));const targetMMR=target?.[0];
+  set("projectionCurrentLabel",useLive?"Current MMR":"Latest recorded MMR");set("projectionCurrent",number(current));set("projectionTargetName",target?.[1]||"Target");set("projectionTargetMMR",number(targetMMR));
+  const gap=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.ceil(targetMMR-current)):NaN;
+  set("projectionGap",Number.isFinite(gap)?gap?number(gap)+" MMR to target":"MMR target reached":"No recorded MMR");
+  const lower=targets.filter(([mmr])=>mmr<targetMMR).at(-1)?.[0]??0;
+  $("projectionProgress").style.width=Number.isFinite(current)&&Number.isFinite(targetMMR)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
+  const allIntervals=scope?recordedIntervals(rows):[],recent=allIntervals.slice(-50);
+  const usable=recent.filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0)));
+  const verified=usable.filter(m=>m.confirmed),strict=verified.length>=10&&verified.filter(m=>m.outcome==="Win").length>=3&&verified.filter(m=>m.outcome==="Loss").length>=3;
+  const sample=strict?verified:usable;
+  const wins=sample.filter(m=>m.outcome==="Win").map(m=>m.delta),losses=sample.filter(m=>m.outcome==="Loss").map(m=>-m.delta);
+  const result=calculateRankProjection(current,targetMMR,wins,losses,projectionBudget);
+  const pct=p=>Number.isFinite(p)?(p*100).toFixed(1)+"%":"—",duration=n=>n===null||!Number.isFinite(n)?"—":estimatedPlaytime(n);
+  const form=$("projectionForm");form.replaceChildren();for(const m of recent.slice(-20)){const bar=document.createElement("i");bar.dataset.result=m.outcome;bar.dataset.inferred=String(!m.confirmed);bar.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+(m.confirmed?"Streak-supported":"Inferred or grouped");form.append(bar);}
+  set("projectionFormLabel",sample.length?sample.length+" eligible intervals":"No eligible matches");
+  set("projectionRates",sample.length?"Win rate "+pct(result.rate)+" · Avg win +"+(Number.isFinite(result.gain)?result.gain.toFixed(1):"—")+" · Avg loss −"+(Number.isFinite(result.loss)?result.loss.toFixed(1):"—"):"No single-match sample");
+  set("projectionMatches","—");set("projectionTime","—");set("projectionRequired","—");set("projectionRange","Insufficient data");
+  const currentScope=!!scope&&scope===confirmedSeason&&seasonVerified;
+  const inference=sample.length- sample.filter(m=>m.confirmed).length;
+  const source=sample.length+" single matches · "+inference+" MMR-inferred · "+(recent.length-sample.length)+" intervals not used.";
+  if(!currentScope){set("projectionRange","Current season only");set("projectionNote","Select the verified current season for forward projections. "+source);return;}
+  if(!Number.isFinite(gap)){set("projectionNote","Waiting for a recorded MMR and target.");return;}
+  if(gap===0){set("projectionMatches","0");set("projectionTime","0m");set("projectionRequired","—");set("projectionRange","MMR target already reached");set("projectionNote","Guide thresholds are approximate; actual promotion may differ. "+source);return;}
+  if(!result.ready){set("projectionNote","Need at least 10 eligible single matches, including 3 wins and 3 losses. Grouped matches and season resets are excluded. "+source);return;}
+  set("projectionRequired",result.required>1?"Not achievable":pct(result.required));
+  set("projectionMatches",result.eta===null?"No positive pace":"~"+number(result.eta));
+  set("projectionTime",result.eta===null?"—":"~"+duration(result.eta));
+  set("projectionRange",result.fast===null?"No positive pace in rate range":result.slow===null?"~"+number(result.fast)+"+ matches · no upper estimate":"~"+number(result.fast)+"–"+number(result.slow)+" matches");
+  set("projectionNote","Estimate from recent win rate and average MMR gains/losses; range varies the win rate using a 95% Wilson interval, not a guarantee. Guide cutoffs are approximate. "+source);
+ }
  function latestSession(all){
   let session=null;
   for(let i=1;i<all.length;i++){
@@ -3674,7 +3774,7 @@ function initRecordedHistory(){
   set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
   set("historyLifetimeValue",hasReference?number(reference)+" MMR":"—");set("historyLifetimeRange",historical.t!==null?fmtDate(historical.t):"Date unavailable");set("historyLifetimeGap",hasReference&&all.length?number(reference-all.at(-1).mmr)+" MMR to peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
-  renderDashboardSummaries(all,storedPeak);renderHistoryDashboard();
+  renderDashboardSummaries(all,storedPeak);renderHistoryDashboard();renderRankProjection();
   for(const playlist of [10,11,13])overviewWeekStats.set(playlist,periodMatchStats(filtered(playlist),viewNow-7*DAY,viewNow));
   document.dispatchEvent(new Event("rl:ranking-week-updated"));
   document.querySelectorAll("#mainModes .mode-card[data-playlist]").forEach(card=>paintOverviewWeek(card,card.dataset.playlist));
