@@ -3316,11 +3316,11 @@ function initRecordedHistory(){
  function drawResetMarkers(start,end,l,r,t,b,mapX=null){
   for(const reset of resetMarkers()){
    if(reset.t<start||reset.t>end)continue;
-   const xx=mapX?mapX(reset.t):l+(r-l)*(reset.t-start)/Math.max(1,end-start),right=xx>r-100;
+   const xx=Math.max(l,Math.min(r,mapX?mapX(reset.t):l+(r-l)*(reset.t-start)/Math.max(1,end-start))),right=xx>r-100;
    const group=node("g",{"aria-label":reset.name+" reset · "+fmtDate(reset.t)});
    const line=node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"#ff626b","stroke-width":1.6,"stroke-dasharray":"5 4"},group);
    const title=node("title",{},line);title.textContent=reset.name+" reset · "+fmtDate(reset.t)+(reset.official?" · Official season start":" · First observed season change");
-   const caption=node("text",{x:right?xx-5:xx+5,y:t+12,"text-anchor":right?"end":"start",fill:"#ff626b","font-size":11,"font-weight":700},group);caption.textContent=reset.name+" reset";
+   const caption=node("text",{x:right?xx-5:xx+5,y:t+12,"text-anchor":right?"end":"start",fill:"#ff626b","font-size":11,"font-weight":700,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},group);caption.textContent=reset.name+" reset";
   }
  }
  // Reference promotion cutoffs from late-2026 community tracking tables;
@@ -3334,7 +3334,7 @@ function initRecordedHistory(){
  const recent=n?wins.length/n:NaN,breakEven=loss/(gain+loss),gap=Number.isFinite(current)&&Number.isFinite(target)?Math.max(0,target-current):NaN;
  const recentDrift=Number.isFinite(recent)?recent*gain-(1-recent)*loss:NaN;
  const auto=recentDrift>0?recent:Math.min(1,Math.max(.65,Math.ceil((breakEven+.10)*100)/100));
- const rate=rateOverride===null?auto:Math.max(0,Math.min(1,rateOverride)),drift=rate*gain-(1-rate)*loss;
+ const rate=rateOverride==="auto"?auto:rateOverride===null||rateOverride==="recent"?(Number.isFinite(recent)?recent:.5):Math.max(0,Math.min(1,rateOverride)),drift=rate*gain-(1-rate)*loss;
  const matches=!Number.isFinite(gap)?null:gap===0?0:drift>0?Math.ceil(gap/drift):null;
  const required=Number.isFinite(gap)?gap===0?0:(gap/budget+loss)/(gain+loss):NaN;
  return {gain,loss,n,recent,breakEven,gap,rate,drift,recentDrift,matches,required,fallback:!wins.length||!losses.length,lowSample:n<10||wins.length<3||losses.length<3};
@@ -3349,7 +3349,7 @@ function initRecordedHistory(){
    <div class="goal-progress"><i id="goalProgress"></i></div><div id="goalGap" class="goal-gap">—</div>
    <div class="goal-slider-head"><label for="goalRate">Forecast win rate</label><strong id="goalRateValue">—</strong></div>
    <input id="goalRate" type="range" min="0" max="100" step="1" value="65" aria-label="Forecast win rate">
-   <div class="goal-rate-actions"><button type="button" id="goalAuto">Auto</button><button type="button" id="goalRecent">Recent rate</button><button type="button" data-goal-rate="60">60%</button><button type="button" data-goal-rate="70">70%</button><button type="button" data-goal-rate="80">80%</button></div>
+   <div class="goal-rate-actions"><button type="button" id="goalRecent">Recent rate</button><button type="button" id="goalAuto">Auto</button><button type="button" data-goal-rate="60">60%</button><button type="button" data-goal-rate="70">70%</button><button type="button" data-goal-rate="80">80%</button></div>
    <div class="goal-sample"><span id="goalWin">—</span><span id="goalLoss">—</span><span id="goalSample">—</span></div>
   </div>
   <div class="goal-outlook">
@@ -3407,39 +3407,66 @@ function initRecordedHistory(){
   $("goalProgress").style.width=Number.isFinite(gap)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
   set("goalGap",!Number.isFinite(gap)?"No rating recorded":gap===0?"MMR target reached":number(Math.ceil(gap))+" MMR remaining");
   $("goalRate").value=String(Math.round(rate*100));set("goalRateValue",pct(rate));
-  $("goalAuto").setAttribute("aria-pressed",String(!goalRates.has(mode)));$("goalRecent").disabled=!Number.isFinite(recent);$("goalRecent").setAttribute("aria-pressed",String(goalRates.has(mode)&&goalRates.get(mode)===recent));
+  $("goalAuto").setAttribute("aria-pressed",String(goalRates.get(mode)==="auto"));$("goalRecent").disabled=false;$("goalRecent").setAttribute("aria-pressed",String(!goalRates.has(mode)||goalRates.get(mode)==="recent"));
   goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.setAttribute("aria-pressed",String(goalRates.has(mode)&&goalRates.get(mode)===Number(b.dataset.goalRate)/100)));
-  set("goalWin","Avg win +"+gain.toFixed(1));set("goalLoss","Avg loss −"+loss.toFixed(1));set("goalSample",n+" matches · "+pct(recent)+" WR");
+  set("goalWin","Avg win +"+gain.toFixed(1));set("goalLoss","Avg loss −"+loss.toFixed(1));set("goalSample",n?n+" matches · "+pct(recent)+" WR":"No sample · 50% baseline");
   set("goalMatches",matches===null?"—":"~"+number(matches));set("goalTime",matches===null?"—":"~"+estimatedPlaytime(matches));set("goalDrift",(drift>0?"+":"")+drift.toFixed(2));$("goalDrift").dataset.sign=drift>0?"gain":drift<0?"loss":"neutral";
   set("goalRequired",Number.isFinite(required)?required>1?">100%":pct(required):"—");$("goalBudget").value=String(goalBudget);
   set("goalNote",(model.fallback?"Missing win/loss average assumed 9 MMR. ":model.lowSample?"Small recorded sample. ":"")+"Single-match results only; inferred outcomes may be included. Rank thresholds are approximate. Time assumes five minutes per match, excluding queues and overtime. The chart shows expected MMR, not guaranteed results.");
   drawGoalChart(current,targetMMR,model);
   goal.dataset.recent=Number.isFinite(recent)?String(recent):"";
  }
+
+ let goalChartParts=null,goalChartState=null,goalChartFrame=0,goalChartKey="";
  function drawGoalChart(current,target,model){
-  const chart=$("goalChart");chart.replaceChildren();
-  if(!Number.isFinite(current)||!Number.isFinite(target)){node("text",{x:300,y:100,"text-anchor":"middle",fill:"var(--muted)","font-size":13},chart).textContent="No recorded MMR";set("goalChartNote","Choose a playlist with recorded rating.");return;}
-  const horizon=model.matches!==null&&model.matches>0?Math.min(150,Math.max(10,Math.ceil(model.matches/10)*10)):goalBudget;
+  const chart=$("goalChart");
+  if(!Number.isFinite(current)||!Number.isFinite(target)){
+   if(goalChartFrame)cancelAnimationFrame(goalChartFrame);goalChartFrame=0;goalChartState=null;goalChartParts=null;goalChartKey="";
+   chart.replaceChildren();node("text",{x:300,y:100,"text-anchor":"middle",fill:"var(--muted)","font-size":13},chart).textContent="No recorded MMR";set("goalChartNote","Choose a playlist with recorded rating.");return;
+  }
+  const horizon=model.matches!==null&&model.matches>0?Math.min(150,Math.max(goalBudget,Math.ceil(model.matches/10)*10)):goalBudget;
   const selectedEnd=current+model.drift*horizon,recentEnd=Number.isFinite(model.recentDrift)?current+model.recentDrift*horizon:current;
   const low=Math.min(current,target,selectedEnd,recentEnd),high=Math.max(current,target,selectedEnd,recentEnd),raw=Math.max(20,high-low),step=raw<=50?10:raw<=125?25:raw<=250?50:raw<=500?100:Math.ceil(raw/4/100)*100;
-  const lo=Math.floor((low-step*.2)/step)*step,hi=Math.ceil((high+step*.2)/step)*step;
-  const l=56,r=584,t=16,b=172,x=m=>l+(r-l)*m/horizon,y=v=>b-(b-t)*(v-lo)/Math.max(1,hi-lo);
-  for(let v=lo;v<=hi;v+=step){node("line",{x1:l,x2:r,y1:y(v),y2:y(v),stroke:"var(--border)","stroke-opacity":.65},chart);node("text",{x:l-8,y:y(v)+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},chart).textContent=number(v);}
-  for(let k=0;k<=4;k++){const m=Math.round(horizon*k/4);node("text",{x:x(m),y:191,"text-anchor":k===0?"start":k===4?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=String(m);}
-  node("text",{x:(l+r)/2,y:207,"text-anchor":"middle",fill:"var(--muted)","font-size":10},chart).textContent="Matches";
-  node("line",{x1:l,x2:r,y1:y(target),y2:y(target),stroke:"#e5bd65","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
-  if(Number.isFinite(model.recentDrift))node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(recentEnd),fill:"none",stroke:"var(--muted)","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
-  node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(selectedEnd)+" L"+x(horizon)+" "+b+" L"+x(0)+" "+b+" Z",fill:"var(--control-accent)","fill-opacity":.07},chart);
-  node("path",{d:"M"+x(0)+" "+y(current)+" L"+x(horizon)+" "+y(selectedEnd),fill:"none",stroke:"var(--control-accent)","stroke-width":2.5,"stroke-linecap":"round"},chart);
-  node("circle",{cx:x(0),cy:y(current),r:4,fill:"var(--control-accent)"},chart);
-  if(model.matches!==null&&model.matches>0&&model.matches<=horizon)node("circle",{cx:x(model.matches),cy:y(current+model.drift*model.matches),r:4,fill:"#e5bd65",stroke:"var(--panel)","stroke-width":1.5},chart);
+  const lo=Math.floor((low-step*.2)/step)*step,hi=Math.max(lo+step*4,Math.ceil((high+step*.2)/step)*step);
+  const next={current,target,horizon,lo,hi,drift:model.drift,recentDrift:Number.isFinite(model.recentDrift)?model.recentDrift:0,hasRecent:Number.isFinite(model.recentDrift)?1:0,hit:model.matches!==null&&model.matches>0&&model.matches<=horizon?model.matches:0};
+  const key=JSON.stringify(next);
   chart.setAttribute("aria-label","Expected MMR from "+number(current)+" to "+number(selectedEnd)+" after "+horizon+" matches; target "+number(target));
   set("goalChartNote",model.matches===0?"MMR target reached":model.matches===null?"No upward path at this win rate · adjust the slider":model.matches>horizon?"Showing first "+horizon+" matches · target is beyond the chart":"Expected "+number(selectedEnd)+" MMR after "+horizon+" matches");
+  if(key===goalChartKey&&goalChartParts)return;
+  goalChartKey=key;
+  const l=56,r=584,t=16,b=172;
+  if(!goalChartParts){
+   chart.replaceChildren();const grid=node("g",{},chart),ys=[],xs=[];
+   for(let k=0;k<=4;k++){const yy=b-(b-t)*k/4;node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":.65},grid);ys.push(node("text",{x:l-8,y:yy+4,"text-anchor":"end",fill:"var(--muted)","font-size":11},grid));xs.push(node("text",{x:l+(r-l)*k/4,y:191,"text-anchor":k===0?"start":k===4?"end":"middle",fill:"var(--muted)","font-size":11},grid));}
+   node("text",{x:(l+r)/2,y:207,"text-anchor":"middle",fill:"var(--muted)","font-size":10},chart).textContent="Matches";
+   const fill=node("path",{fill:"var(--control-accent)","fill-opacity":.07},chart);
+   const targetLine=node("line",{x1:l,x2:r,stroke:"#e5bd65","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
+   const recentLine=node("path",{fill:"none",stroke:"var(--muted)","stroke-width":1.5,"stroke-dasharray":"5 5"},chart);
+   const selectedLine=node("path",{fill:"none",stroke:"var(--control-accent)","stroke-width":2.5,"stroke-linecap":"round"},chart);
+   const startDot=node("circle",{cx:l,r:4,fill:"var(--control-accent)"},chart),hitDot=node("circle",{r:4,fill:"#e5bd65",stroke:"var(--panel)","stroke-width":1.5},chart);
+   goalChartParts={ys,xs,fill,targetLine,recentLine,selectedLine,startDot,hitDot};
+  }
+  function paint(v){
+   const p=goalChartParts;if(!p)return;
+   const y=n=>b-(b-t)*(n-v.lo)/Math.max(1,v.hi-v.lo),startY=y(v.current),endY=y(v.current+v.drift*v.horizon);
+   p.ys.forEach((el,k)=>{el.textContent=number(v.lo+(v.hi-v.lo)*k/4);});p.xs.forEach((el,k)=>{el.textContent=String(Math.round(v.horizon*k/4));});
+   p.fill.setAttribute("d","M"+l+" "+startY+" L"+r+" "+endY+" L"+r+" "+b+" L"+l+" "+b+" Z");
+   p.selectedLine.setAttribute("d","M"+l+" "+startY+" L"+r+" "+endY);
+   p.recentLine.setAttribute("d","M"+l+" "+startY+" L"+r+" "+y(v.current+v.recentDrift*v.horizon));p.recentLine.setAttribute("opacity",String(v.hasRecent));
+   p.targetLine.setAttribute("y1",String(y(v.target)));p.targetLine.setAttribute("y2",String(y(v.target)));
+   p.startDot.setAttribute("cy",String(startY));p.hitDot.setAttribute("cx",String(l+(r-l)*v.hit/Math.max(1,v.horizon)));p.hitDot.setAttribute("cy",String(y(v.current+v.drift*v.hit)));p.hitDot.setAttribute("opacity",v.hit>0?String(Math.min(1,v.hit)):"0");
+   goalChartState=v;
+  }
+  if(goalChartFrame)cancelAnimationFrame(goalChartFrame);goalChartFrame=0;
+  if(!goalChartState||reduceMotion||document.hidden){paint(next);return;}
+  const from={...goalChartState},began=performance.now(),duration=260;
+  const tick=now=>{const q=Math.max(0,Math.min(1,(now-began)/duration)),ease=1-Math.pow(1-q,3),v={};for(const k of Object.keys(next))v[k]=from[k]+(next[k]-from[k])*ease;paint(v);if(q<1)goalChartFrame=requestAnimationFrame(tick);else{goalChartFrame=0;paint(next);}};
+  goalChartFrame=requestAnimationFrame(tick);
  }
  $("goalTarget").addEventListener("change",()=>{goalTargets.set(mode,Number($("goalTarget").value));renderRankProjection();});
  $("goalRate").addEventListener("input",()=>{goalRates.set(mode,Number($("goalRate").value)/100);renderRankProjection();});
- $("goalAuto").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});
- $("goalRecent").addEventListener("click",()=>{if(goal.dataset.recent!==""){goalRates.set(mode,Number(goal.dataset.recent));renderRankProjection();}});
+ $("goalAuto").addEventListener("click",()=>{goalRates.set(mode,"auto");renderRankProjection();});
+ $("goalRecent").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});
  goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.addEventListener("click",()=>{goalRates.set(mode,Number(b.dataset.goalRate)/100);renderRankProjection();}));
  $("goalBudget").addEventListener("change",()=>{goalBudget=Number($("goalBudget").value)||20;renderRankProjection();});
  function latestSession(all){
@@ -3459,7 +3486,12 @@ function initRecordedHistory(){
   let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
   if(historical&&Number.isFinite(last))end=Math.min(end,last+1);
   let start=custom?custom.start:end-days*DAY;
-  if(scope&&Number.isFinite(first)&&!["overview","history"].includes($("personalDashboard")?.dataset.view))start=Math.max(start,first-1);
+  if(scope&&Number.isFinite(first)&&!["overview","history"].includes($("personalDashboard")?.dataset.view)){
+   const reset=resetMarkers().find(r=>seasonKey(r.name)===scope&&r.t<=end);
+   // Include the actual season boundary if it is inside the requested range, even if the first recorded match was later.
+   const boundary=reset?Math.min(first,reset.t):first;
+   start=Math.max(start,boundary-1);
+  }
   if(end<=start){if(custom)return [Math.max(0,end-1),end];start=Math.max(0,end-DAY);}
   return [start,end];
  }
