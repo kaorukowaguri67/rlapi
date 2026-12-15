@@ -63,7 +63,7 @@ window.cakeFallback=function(img){
     var list=(pref("rlUnlockedThemes")||"").split(",");
     if(pref("rlThemeUnlocked")==="1") list.push("kaoruko");
     var want=pref("rlTheme");
-    if((want==="kaoruko"||want==="naruto") && list.indexOf(want)>=0) t=want;
+    if((want==="kaoruko"||want==="naruto"||want==="purple") && list.indexOf(want)>=0) t=want;
   }catch(e){}
   var root=document.documentElement;
   root.setAttribute("data-theme",t);
@@ -501,6 +501,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
         <button class="theme-option" type="button" data-theme-choice="bw" aria-pressed="false"><span class="swatch swatch-bw"></span>Black &amp; White</button>
         <button class="theme-option" type="button" data-theme-choice="kaoruko" aria-pressed="false" hidden><span class="swatch swatch-kaoruko"></span>Secret Theme 1</button>
         <button class="theme-option" type="button" data-theme-choice="naruto" aria-pressed="false" hidden><span class="swatch swatch-naruto"></span>Secret Theme 2</button>
+        <button class="theme-option" type="button" data-theme-choice="purple" aria-pressed="false" hidden><span class="swatch swatch-purple"></span>Purple</button>
       </div>
       <div class="modal-actions"><button class="secondary-btn" id="pickMore" type="button">Enter a key</button><button class="secondary-btn" id="pickClose" type="button">Close</button></div>
     </div>
