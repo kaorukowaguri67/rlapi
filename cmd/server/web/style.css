@@ -784,12 +784,10 @@ body.kamui-revealing main { visibility:visible; }
 .history-selection-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:12px 0}.history-selection-stats div{padding:8px;background:var(--panel2);border-radius:8px}.history-selection-stats small{display:block;color:var(--muted);font-size:11px}.history-selection-stats strong{display:block;font-size:15px;font-variant-numeric:tabular-nums}
 .history-plot.is-selecting{touch-action:none;cursor:crosshair}.history-plot.is-selecting svg{touch-action:none}.history-range-shade{pointer-events:none}
 
-#historyPlayPause .history-morph-icon{width:21px;height:21px;overflow:visible;fill:currentColor;pointer-events:none}
-
-/* Stable icon origin on every device, independent of grid/absolute-position defaults. */
-.history-playback-pill #historyPlayPause{position:relative;display:grid;place-items:center;transform:none}
+/* Center the SVG in normal grid flow; keep one coordinate system at fractional browser zoom. */
+.history-playback-pill #historyPlayPause{position:relative;display:grid;place-items:center;padding:0;box-sizing:border-box;transform:none}
 .history-playback-pill #historyPlayPause:active{transform:none}
-#historyPlayPause .history-morph-icon{position:absolute;inset:0;margin:auto;width:21px;height:21px;display:block;transform:none;transition:none;overflow:visible;pointer-events:none}
+#historyPlayPause .history-morph-icon{position:static;inset:auto;margin:0;width:24px;height:24px;display:block;transform:none;transition:none;overflow:hidden;fill:currentColor;stroke:none;pointer-events:none}
 
 .history-time-analysis{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--panel)}.history-time-analysis summary{cursor:pointer;font-size:13px;font-weight:600}.history-time-analysis small,.history-time-analysis p{font-size:11px;color:var(--muted)}.history-time-row{display:grid;grid-template-columns:.8fr 1fr 1fr 1fr;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:11px;font-variant-numeric:tabular-nums}.history-time-row strong{text-align:right}.history-time-row small{text-align:right}.history-time-analysis>small{display:block;margin-top:8px}
 
