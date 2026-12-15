@@ -2536,3 +2536,9 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
 #personalDashboard[data-view="history"] .streak-insignia svg{display:block;width:100%;height:auto;max-width:34px;max-height:34px;overflow:visible}
 #personalDashboard[data-view="history"] .history-streak-row>.history-streak-name{min-width:0;max-width:100%;font-size:clamp(11px,.95vw,14px);font-weight:550;line-height:1.2;white-space:normal;overflow-wrap:normal;word-break:normal;color:var(--text)}
 #personalDashboard[data-view="history"] .history-streak-row>strong{font-size:clamp(19px,1.65vw,26px);font-weight:750;line-height:1.05;letter-spacing:-.025em;text-align:right;margin:0;color:var(--streak-color);font-variant-numeric:tabular-nums;min-width:0}
+
+/* Clip the metric row backgrounds to the shared rounded outer border. */
+#personalDashboard[data-view="history"] #historyActivitySummary{border-radius:11px;overflow:hidden;isolation:isolate;background:var(--panel2);background-clip:padding-box}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat{background:transparent;border-radius:0}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat:first-child{border-radius:10px 10px 0 0}
+#personalDashboard[data-view="history"] #historyActivitySummary .history-activity-stat:last-child{border-radius:0 0 10px 10px;border-bottom:0}
