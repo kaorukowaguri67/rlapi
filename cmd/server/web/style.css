@@ -1795,7 +1795,7 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 #personalDashboard[data-view="overview"] .dashboard-chart .history-switch button{box-sizing:border-box;min-width:0;white-space:nowrap}
 @media(min-width:1000px){
  #personalDashboard[data-view="overview"] .dashboard-chart{grid-template-columns:minmax(0,1fr) 60px;grid-template-rows:auto minmax(134px,1fr) auto}
- #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(5,minmax(23px,1fr));gap:3px;align-self:stretch;min-height:131px;box-sizing:border-box;padding:3px;width:100%;justify-content:stretch}
+ #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(4,minmax(23px,1fr));gap:3px;align-self:stretch;min-height:105px;box-sizing:border-box;padding:3px;width:100%;justify-content:stretch}
  #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{display:block;min-width:0;width:100%;min-height:23px;height:100%;padding:2px;line-height:1.1;font-size:11px;border:1px solid color-mix(in srgb,var(--border) 65%,transparent);border-radius:6px}
 }
 @media(max-width:999px){#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:flex;flex-wrap:wrap;max-width:100%}#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{width:auto;min-height:27px;padding:3px 7px}}
@@ -2182,3 +2182,6 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 
 .personal-header .dashboard-topbar h1{gap:5px;align-self:center;justify-self:start;min-block-size:var(--rl-logo-size,42px)}
 @media(max-width:700px){.personal-header .dashboard-topbar h1 .rl-original-mark{--rl-logo-size:36px}.personal-header .dashboard-topbar h1{gap:4px;min-block-size:36px}}
+
+/* Overview uses presets only; History and Analytics retain custom ranges. */
+#personalDashboard[data-view="overview"] #historyCustomButton,#personalDashboard[data-view="overview"] #historyCustomPanel{display:none!important}

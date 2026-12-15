@@ -3050,7 +3050,7 @@ function initRecordedHistory(){
   let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
   if(historical&&Number.isFinite(last))end=Math.min(end,last+1);
   let start=custom?custom.start:end-days*DAY;
-  if(scope&&Number.isFinite(first)&&$("personalDashboard")?.dataset.view!=="history")start=Math.max(start,first-1);
+  if(scope&&Number.isFinite(first)&&!["overview","history"].includes($("personalDashboard")?.dataset.view))start=Math.max(start,first-1);
   if(end<=start){if(custom)return [Math.max(0,end-1),end];start=Math.max(0,end-DAY);}
   return [start,end];
  }
@@ -3069,13 +3069,19 @@ function initRecordedHistory(){
  }
  // Piecewise time mapping: preserve chronological order and actual dates,
  // but cap empty gaps at 30 minutes of horizontal space. Never fake matches.
- function smartTimeScale(start,end,times,historyAxis=false){
+ function smartTimeScale(start,end,times,historyAxis=false,overviewAxis=false){
   const knots=[...new Set([start,...times.filter(t=>t>start&&t<end),end])].sort((a,b)=>a-b),offset=[0],cap=30*60000;
   const actual=[...new Set(times.filter(t=>Number.isFinite(t)&&t>=start&&t<=end))].sort((a,b)=>a-b);
   for(let i=1;i<knots.length;i++){
    const dt=knots[i]-knots[i-1],edge=actual.length&&(knots[i]<=actual[0]||knots[i-1]>=actual.at(-1));
-   const weight=historyAxis?(actual.length?(edge?Math.min(dt,2*60000):Math.max(3*60000,Math.min(dt,20*60000))):dt):Math.min(cap,dt);
+   const weight=(historyAxis||overviewAxis)?(actual.length?(edge?Math.min(dt,2*60000):Math.max(3*60000,Math.min(dt,20*60000))):dt):Math.min(cap,dt);
    offset.push(offset[i-1]+weight);
+  }
+  // Overview reserves a modest share of its width for actual elapsed time.
+  // This keeps range changes visible without squeezing active games into a corner.
+  if(overviewAxis&&end>start){
+   const sum=offset.at(-1)||1;
+   for(let i=0;i<offset.length;i++)offset[i]=.78*offset[i]+.22*sum*(knots[i]-start)/(end-start);
   }
   const total=offset.at(-1)||1;
   function segment(arr,v){let lo=0,hi=arr.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m]<=v)lo=m;else hi=m;}return lo;}
@@ -3085,13 +3091,13 @@ function initRecordedHistory(){
  }
  // One coordinate system for the full overview and its zoomed viewport.
  function navigatorScale(){
-  const [start,end]=baseWindow(),historyAxis=$("personalDashboard")?.dataset.view==="history",compressed=historyAxis||smartFit&&!compare;
-  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed&&axisCache.historyAxis===historyAxis)return axisCache.axis;
-  const axis=compressed?smartTimeScale(start,end,[...seasonRows(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)],historyAxis):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
-  axisCache={data,mode,start,end,compressed,historyAxis,axis};return axis;
+  const [start,end]=baseWindow(),view=$("personalDashboard")?.dataset.view,historyAxis=view==="history",overviewAxis=view==="overview",compressed=historyAxis||overviewAxis||smartFit&&!compare;
+  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed&&axisCache.historyAxis===historyAxis&&axisCache.overviewAxis===overviewAxis)return axisCache.axis;
+  const axis=compressed?smartTimeScale(start,end,[...seasonRows(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)],historyAxis,overviewAxis):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
+  axisCache={data,mode,start,end,compressed,historyAxis,overviewAxis,axis};return axis;
  }
  function viewportFractions(){
-  if($("personalDashboard")?.dataset.view==="history")return [0,1];
+  if(["overview","history"].includes($("personalDashboard")?.dataset.view))return [0,1];
   if(autoFit&&smartFit&&!compare){
    const [start,end]=baseWindow(),[a,b]=fitRecentWindow(seasonRows(mode),start,end,resetMarkers()),axis=navigatorScale();
    return [axis.fraction(a),axis.fraction(b)];
@@ -3356,7 +3362,7 @@ function initRecordedHistory(){
   return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
  }
  function render(){
-  viewNow=Date.now();const historyView=$("personalDashboard")?.dataset.view==="history";set("historyGraphHeading",historyView?"Rank / MMR Change Over Time":"MMR Progression");$("historyCompressedAxisNote").hidden=!historyView;$("historyRangePicker").value=custom?"custom":String(days);stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
+  viewNow=Date.now();const graphView=$("personalDashboard")?.dataset.view,historyView=graphView==="history",overviewView=graphView==="overview";set("historyGraphHeading",historyView?"Rank / MMR Change Over Time":"MMR Progression");$("historyCompressedAxisNote").hidden=!historyView;$("historyRangePicker").value=custom?"custom":String(days);stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
   const all=seasonRows(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);rangePeakPoint=rangePeak;
   const storedPeak=verifiedPeaks.get(mode),historical=historicalPeakRecord(filtered(mode),storedPeak),reference=historical.mmr,hasReference=Number.isFinite(reference);historicalPeakPoint=historical.point;
   const coverage=$("historyCoverage"),scope=activeSeason(),savedForScope=scope&&validHistoricalPeak(storedPeak)&&seasonKey(storedPeak.season)===scope;
@@ -3427,10 +3433,25 @@ function initRecordedHistory(){
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
   const dashboard=document.getElementById("personalDashboard"),compact=dashboard?.dataset.view!=="analytics";
-  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?(historyView?24:10):25,b=h-(compact?(historyView?31:24):35);
+  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?(historyView?24:10):25,b=h-(compact?(historyView||overviewView&&days===1?31:24):35);
   svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
-  if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":savedForScope&&!all.length?"Saved peak only · "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR":all.length?"No snapshots in selected date range":"No recorded snapshots in this season / playlist","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
+  function drawOverviewRangeTicks(start,end,axis){
+   const short=end-start<=DAY,span=r-l,count=Math.max(1,Math.min(short?3:4,Math.floor(span/100))),used=[];
+   const ticks=Array.from({length:count+1},(_,i)=>({i,at:axis.time(i/count)}));
+   function put({i,at}){
+    const xx=l+span*i/count,date=new Date(at),dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true}),lines=short?[dateLabel,timeLabel]:[dateLabel],key=lines.join(" "),anchor=i===0?"start":i===count?"end":"middle";
+    if(used.some(p=>p.key===key))return;
+    const width=Math.max(...lines.map(line=>line.length))*6,left=anchor==="start"?xx:anchor==="end"?xx-width:xx-width/2,right=left+width;
+    if(used.some(p=>left<p.right+8&&right>p.left-8))return;
+    const el=node("text",{x:xx,y:h-(short?15:9),"text-anchor":anchor,fill:"var(--muted)","font-size":10,"pointer-events":"none"});
+    lines.forEach((line,n)=>{node("tspan",{x:xx,dy:n?11:0},el).textContent=line;});
+    used.push({key,left,right});
+   }
+   put(ticks[0]);put(ticks.at(-1));for(const tick of ticks.slice(1,-1))put(tick);
+  }
+  if(overviewView){const [a,b]=baseWindow();svg.setAttribute("aria-label","MMR progression, "+fmtDate(a)+" to "+fmtDate(b)+". Inactive time gaps compressed.");}
+  if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":savedForScope&&!all.length?"Saved peak only · "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR":all.length?"No snapshots in selected date range":"No recorded snapshots in this season / playlist","middle");const [start,end]=windowFor();if(overviewView)drawOverviewRangeTicks(start,end,navigatorScale());drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
@@ -3442,7 +3463,8 @@ function initRecordedHistory(){
    const value=compact?(intraday?(splitDate?dateLabel+" "+timeLabel:timeLabel):dateLabel):axisTime(at);
    tickLabels.push({i,value,dateLabel,timeLabel});
   }
-  if(historyView){
+  if(overviewView){drawOverviewRangeTicks(start,end,axis);}
+  else if(historyView){
    // Reserve the endpoint labels first, then place only interior labels with sufficient space.
    const occupied=[];
    const place=({at,value,dateLabel,timeLabel})=>{
@@ -3631,6 +3653,7 @@ function initRecordedHistory(){
  document.addEventListener("rl:dashboard-before-view",e=>{
   stopEntrance();stop();clearReplay();
   const previous=$("personalDashboard")?.dataset.view;
+  if(e.detail.view==="overview"){if(custom){custom=null;setRangeButtons();}closeRange();}
   if(previous==="analytics")analyticsGraphOptions={compare,dynamic,ranks,peakScale,smartFit};
   if(e.detail.view==="analytics"){({compare,dynamic,ranks,peakScale}=analyticsGraphOptions);setSmart(analyticsGraphOptions.smartFit);}
   else{compare=false;dynamic=false;ranks=false;peakScale=false;selecting=false;setSmart(true);$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;}
