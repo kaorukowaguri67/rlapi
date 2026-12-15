@@ -386,6 +386,7 @@ const rlPerf=(()=>{
     if(!enabled||distributionBusy)return;
     const update=$("perfDistributionUpdate"),status=$("perfDistributionStatus"),result=$("perfDistributionResult"),mode=$("perfDistributionMode");
     if(!update||!status||!result||!mode)return;
+    if(method==="POST"&&mode.value==="all"){result.textContent="Choose 1v1, 2v2 or 3v3 for a browser test. All playlists is status-only.";return;}
     distributionBusy=true;update.disabled=status.disabled=mode.disabled=true;
     result.textContent=method==="POST"?"Rendering Tracker in a browser…":"Checking cached collection status…";
     const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),method==="POST"?70000:12000);

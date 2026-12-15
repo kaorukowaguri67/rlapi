@@ -198,13 +198,28 @@ async function trackerDistributionHTML(env,source,manual){
     const response=await env.TRACKER_BROWSER.quickAction("content",{
       url:source,
       gotoOptions:{waitUntil:"networkidle2",timeout:15000},
-      actionTimeout:18000
+      waitForTimeout:2500,
+      actionTimeout:22000
     });
-    if(!response.ok)throw Error("Browser Run HTTP "+response.status);
+    if(!response.ok){
+      if(response.status===429){
+        const retry=response.headers.get("Retry-After"),seconds=retry&&/^\d+$/.test(retry)?Number(retry):null;
+        // Preserve the service's Retry-After across all playlists. Never retry here.
+        if(Number.isSafeInteger(seconds)&&seconds>0)await env.DB.prepare("UPDATE rank_distribution_request_gate SET attempted_at=MAX(attempted_at,unixepoch()+?-120) WHERE playlist_id=0").bind(seconds).run();
+        throw Error("Browser Run HTTP 429"+(seconds!==null?" · retry after "+seconds+" seconds":" · account rate or daily usage limit"));
+      }
+      throw Error("Browser Run HTTP "+response.status);
+    }
     const envelope=JSON.parse(await readDistributionPage(response));
     if(!envelope.success||typeof envelope.result!=="string")throw Error("Browser Run returned no rendered HTML");
     const html=envelope.result;
     if(/<title>\s*(?:Just a moment|Access denied|Attention Required)/i.test(html))throw Error("Tracker blocked browser access");
+    const plain=distributionText(html);
+    if(!/skill rating distribution|rocket league ranks/i.test(plain)){
+      const title=distributionText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"");
+      const kind=/captcha|access denied|verify you are human|just a moment|challenge|forbidden|blocked|robot/i.test(title+" "+plain.slice(0,2000))?"access challenge":/rocket league|tracker network|tracker\.gg/i.test(title)?"Tracker page without distribution heading":title?"other page":"no page title";
+      throw Error("Rendered distribution missing · "+kind+" · "+html.length+" HTML characters");
+    }
     return html;
   }
   const response=await fetch(source,{headers:{Accept:"text/html","User-Agent":"RocketLeagueStatsDailyDistribution/1.0"},redirect:"manual",signal:AbortSignal.timeout(15000)});
@@ -217,6 +232,13 @@ const distributionDebugCooldown=120;
 async function collectTrackerDistribution(env,playlists=distributionPlaylists,manual=false){
   await ensureDistributionSchema(env.DB);
   const attempted=[];
+  // Browser Run is account-limited, not playlist-limited. A single manual
+  // request is allowed per run; use a shared durable gate before any launch.
+  if(manual&&playlists.length!==1)return attempted;
+  if(manual){
+    const global=await env.DB.prepare("INSERT INTO rank_distribution_request_gate(playlist_id,attempted_at) VALUES (0,unixepoch()) ON CONFLICT(playlist_id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE rank_distribution_request_gate.attempted_at <= unixepoch()-120 RETURNING attempted_at").first();
+    if(!global)return attempted;
+  }
   for(const id of playlists){
     // Automatic eligibility stays on its original daily clock. Manual runs never
     // reset that clock. Both paths share a short durable gate against overlap.
@@ -271,6 +293,7 @@ async function distributionDebugRoute(request,env,url,json){
   if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
   const raw=url.searchParams.get("playlist")||"all",ids=raw==="all"?distributionPlaylists:[Number(raw)];
   if(ids.some(id=>!distributionPlaylists.includes(id)))return json({error:"Invalid playlist"},400);
+  if(request.method==="POST"&&ids.length!==1)return json({error:"Choose one playlist for Browser Run; all-playlist status is read-only"},400);
   try{
     const enabled=env.TRACKER_DISTRIBUTION_ENABLED==="1";
     const attempted=request.method==="POST"&&enabled?await collectTrackerDistribution(env,ids,true):[];
@@ -281,7 +304,8 @@ async function distributionDebugRoute(request,env,url,json){
       const gate=await env.DB.prepare("SELECT attempted_at FROM rank_distribution_request_gate WHERE playlist_id=?").bind(id).first();
       const useManual=!!manual&&manual.attempted_at>=(s.last_attempt??0);
       const data=useManual&&manual.payload?JSON.parse(manual.payload):s.data;
-      const next=gate?gate.attempted_at+distributionDebugCooldown:null;
+      const global=await env.DB.prepare("SELECT attempted_at FROM rank_distribution_request_gate WHERE playlist_id=0").first();
+      const next=gate||global?Math.max(gate?.attempted_at??0,global?.attempted_at??0)+distributionDebugCooldown:null;
       const status=useManual?(manual.payload?(data.playlist_verified&&data.season_verified?"ready":"unverified"):"unavailable"):s.status;
       playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,picker_diagnostics:data?.picker_diagnostics??null,collection_method:data?.collection_method??"raw-html (previous)",season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
