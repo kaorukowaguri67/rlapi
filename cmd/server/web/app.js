@@ -26,7 +26,7 @@ const rlPerf=(()=>{
     for(const [key,values,attr] of attrs)if(values.includes(button.dataset[key]))return "["+attr+'="'+button.dataset[key]+'"]';
     return null;
   }
-  function snapshotEffect(){const main=document.querySelector("main");return {dom:main?.querySelectorAll("*").length||0,animations:main?.getAnimations?.({subtree:true}).length??null,overlays:["fxCanvas","scrollFx"].filter(id=>{const e=$(id);return e&&e.style.display&&e.style.display!=="none";}).length};}
+  function snapshotEffect(){const main=document.querySelector("main"),preview=document.getElementById("rankAnimationSample");return {dom:(main?.querySelectorAll("*").length||0)+(preview?.querySelectorAll("*").length||0),animations:(main?.getAnimations?.({subtree:true}).length||0)+(preview?.getAnimations?.({subtree:true}).length||0),overlays:["fxCanvas","scrollFx"].filter(id=>{const e=$(id);return e&&e.style.display&&e.style.display!=="none";}).length};}
   function cleanupStart(name,duration){if(!debugTest||!enabled||!name.startsWith("Rank ")&&!name.startsWith("Theme switch")&&!name.startsWith("SSL "))return; if(!cleanupPending.has(name))cleanupPending.set(name,{name,before:snapshotEffect(),due:performance.now()+duration+1800});}
   function checkCleanup(now){for(const [name,item] of cleanupPending){if(now<item.due)continue;const after=snapshotEffect();cleanupResults.push({name,before:item.before,after,domDelta:after.dom-item.before.dom,animationDelta:after.animations==null||item.before.animations==null?null:after.animations-item.before.animations,overlays:after.overlays});if(cleanupResults.length>40)cleanupResults.shift();cleanupPending.delete(name);}}
   async function skillsFetch(signal){
@@ -459,14 +459,14 @@ const rlPerf=(()=>{
   $("perfStress")?.addEventListener("click",async()=>{
     if(!debugTest||!enabled){stressResult={message:"Open Test website, then expand the lab."};render();return;}
     if(stressActive||benchmarking||isolation||suiteBusy||replayingActions)return;
-    stressActive=true;const token=++stressToken,startDOM=document.querySelectorAll("main *").length,results=[];
+    stressActive=true;const token=++stressToken,startDOM=document.querySelectorAll("main *,#rankAnimationSample *").length,results=[];
     const details=$("rankAnimationExamples")?.closest("details");if(details)details.open=true;
     try{for(let i=0;i<3;i++)for(const key of ["tier","down","leagueDown"]){
       if(!enabled||document.hidden||token!==stressToken)return;
       const b=document.querySelector('[data-rank-example="'+key+'"]');if(!b)continue;b.click();
       await new Promise(r=>setTimeout(r,2900));if(!enabled||token!==stressToken)return;
-      results.push({key,dom:document.querySelectorAll("main *").length,animations:document.getAnimations?.().length??null});event("Stress test",results.length+"/9 transitions");
-    }}finally{stressActive=false;stressResult={completed:results.length,initialDOM:startDOM,finalDOM:document.querySelectorAll("main *").length,results};if(enabled)render();}
+      results.push({key,dom:document.querySelectorAll("main *,#rankAnimationSample *").length,animations:document.getAnimations?.().length??null});event("Stress test",results.length+"/9 transitions");
+    }}finally{stressActive=false;stressResult={completed:results.length,initialDOM:startDOM,finalDOM:document.querySelectorAll("main *,#rankAnimationSample *").length,results};if(enabled)render();}
   });
   window.addEventListener("pagehide",()=>{if(debugTest&&enabled){try{sessionStorage.setItem("rlLastStartupReport",JSON.stringify(report()));}catch(_){}}});
 
@@ -537,7 +537,7 @@ const rlPerf=(()=>{
       await wait(Math.min(5000,Math.max(100,Number(a.at)-prev||100)));if(!enabled||token!==actionToken||document.hidden)break;prev=Number(a.at)||0;
       let button;try{button=document.querySelector(a.selector);}catch(_){continue;}
       if(allowedAction(button)!==a.selector||button.disabled)continue;
-      const details=button.closest("details");if(details)details.open=true;button.click();done++;
+      if(button.closest("#rankAnimationPreview"))chooseTab("tools");const details=button.closest("details");if(details)details.open=true;button.click();done++;
     }}finally{replayingActions=false;actionResult=done+"/"+actions.length+" actions replayed. Delays capped at 5 s.";if(enabled)render();}
   });
   $("perfStopReplay")?.addEventListener("click",()=>{actionToken++;});
@@ -1557,7 +1557,8 @@ function animateSSLPrestige(card,previous,current,oldTier,variant="ultimate"){
   incoming.finished.then(cleanup,cleanup);
 }
 function animateRankCard(card,previous,current,oldTier,newTier,sslStyle="ultimate"){
-  if(!document.body.classList.contains("revealed")||reduceMotion||!card.animate||rlPerf.isolated("rank"))return;
+  const debugPreview=!!card.closest("#rankAnimationSample")&&!document.getElementById("perfDashboard")?.hidden;
+  if((!document.body.classList.contains("revealed")&&!debugPreview)||reduceMotion||!card.animate||rlPerf.isolated("rank"))return;
   const mmr=card.querySelector(".mode-mmr"),emblem=card.querySelector(".mode-emblem"),badge=emblem?.querySelector("img"),rank=card.querySelector(".mode-rank"),division=card.querySelector(".mode-division");
   const kind=rankTransitionKind(oldTier,newTier),changed=kind!=="mmr"&&badge&&emblem;
   rlPerf.begin(kind==="ssl"?"SSL "+sslStyle:"Rank "+kind,kind==="ssl"?3500:kind==="league-down"?1800:kind==="down"?1050:kind==="league"?1050:kind==="tier"?680:480);
@@ -1855,17 +1856,16 @@ function updateRewards(data) {
 }
 const historyLiveRanks=new Map();
 const rankDetailModels=new Map();
-const RANK_EVENT_WINDOW=10*60*1000;
 let rankEventRows=[],rankEventSeason="",rankAnimationTimer=0,rankSyncRequested=new Map();
 const rankSeenInTab=new Map();
-function recentRankEvent(rows,now,season,windowMs=RANK_EVENT_WINDOW){
+function recentRankEvent(rows,now,season){
   if(rows.length<2||!season)return null;
   const latest=rows.at(-1);
-  if(latest.season!==season||!Number.isFinite(latest.t)||now-latest.t>windowMs||latest.t>now+30000)return null;
+  if(latest.season!==season||!Number.isFinite(latest.t)||latest.t>now+30000)return null;
   // An unchanged observation can follow the event; a later match or reset cannot.
   for(let i=rows.length-1;i>0;i--){
     const p=rows[i],prev=rows[i-1],delta=p.mmr-prev.mmr,from=Number(prev.tier),to=Number(p.tier);
-    if(p.season!==season||prev.season!==season||p.t>now+30000||now-p.t>windowMs||["season_change","counter_reset"].includes(p.event))return null;
+    if(p.season!==season||prev.season!==season||p.t>now+30000||!Number.isFinite(p.t)||["season_change","counter_reset"].includes(p.event))return null;
     if(p.event==="single_match"&&Number(p.matches_delta)===1){
       if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to<1||from>22||to>22||from===to||!Number.isFinite(delta)||Math.sign(delta)!==Math.sign(to-from))return null;
       if(Number.isFinite(Number(p.win_streak))&&p.win_streak!=null&&Number(p.win_streak)!==0&&Math.sign(Number(p.win_streak))!==Math.sign(delta))return null;
@@ -1875,6 +1875,14 @@ function recentRankEvent(rows,now,season,windowMs=RANK_EVENT_WINDOW){
     if(p.event==="multiple_matches"||Number(p.matches_delta)>0||delta!==0||from!==to)return null;
   }
   return null;
+}
+// Only the most recent observed competitive match may trigger a rank transition.
+// A later normal match, grouped match, or ambiguous same-time match suppresses it.
+function latestRecordedRankEvent(rows,id,now,season){
+  const event=recentRankEvent(rows.filter(p=>p.playlist_id===id),now,season);
+  if(!event)return null;
+  if(rows.some(p=>p.playlist_id!==id&&p.season===season&&Number.isFinite(p.t)&&p.t>=event.at&&p.t<=now+30000&&(["single_match","multiple_matches","counter_reset","season_change"].includes(p.event)||Number(p.matches_delta)>0)))return null;
+  return event;
 }
 function renderRankDetails(){
   const dialog=document.getElementById("rankDetailsDialog"),grid=document.getElementById("rankDetailsCards");
@@ -1889,13 +1897,11 @@ function renderRankDetails(){
   const season=document.getElementById("currentSeasonLabel")?.textContent||"Current season";
   document.getElementById("rankDetailsScope").textContent=season+" · Current competitive statistics"+(Array.from(historyLiveRanks.values()).some(r=>r.stale)?" · Cached":"");
 }
-function openRankDetails(showExamples=false){
+function openRankDetails(){
   const dialog=document.getElementById("rankDetailsDialog");if(!dialog)return;
   if(!dialog.open)dialog.showModal();
   document.getElementById("rankDetailsToggle")?.setAttribute("aria-expanded","true");
   renderRankDetails();
-  const preview=document.getElementById("rankAnimationPreview");if(preview)preview.open=showExamples;
-  if(showExamples)requestAnimationFrame(()=>preview?.scrollIntoView({block:"nearest"}));
   scheduleRecordedRankAnimations();
 }
 function scheduleRecordedRankAnimations(){
@@ -1909,15 +1915,16 @@ function playRecordedRankAnimations(){
   const host=document.getElementById(dialog?.open?"rankDetailsCards":"mainModes");
   if(!host||(!dialog?.open&&document.querySelector("dialog[open]")))return;
   for(const id of mainPlaylistIDs){
-    const live=historyLiveRanks.get(id),event=recentRankEvent(rankEventRows.filter(p=>p.playlist_id===id),Date.now(),rankEventSeason);
+    const live=historyLiveRanks.get(id),event=latestRecordedRankEvent(rankEventRows,id,Date.now(),rankEventSeason);
     if(!event||!live||live.stale||live.tier!==event.to||live.mmr!==event.current)continue;
-    const key="rlRecordedRankSeenV1:"+id,last=Math.max(rankSeenInTab.get(id)||0,Number(preferenceGet(key))||0);
+    // Deduplicate within this page visit, not across visits or browsers.
+    const last=rankSeenInTab.get(id)||0;
     if(event.at<=last)continue;
     const card=host.querySelector('.mode-card[data-playlist="'+id+'"]');
     if(!card||!card.isConnected||!card.getClientRects().length||Number(card.dataset.rankTier)!==event.to||!card.animate||!card.querySelector(".mode-emblem img"))continue;
     try{
       animateRankCard(card,event.previous,event.current,event.from,event.to);
-      rankSeenInTab.set(id,event.at);preferenceSet(key,String(event.at));
+      rankSeenInTab.set(id,event.at);
     }catch(err){rlPerf.fault("Recorded rank animation",err);}
   }
 }
@@ -1927,9 +1934,9 @@ function updateRecordedRankEvents(rows,season){
   // Do not fabricate a rank or bypass stale-data protections.
   if(!document.hidden&&!rlPerf.simulationMode()){
     for(const id of mainPlaylistIDs){
-      const event=recentRankEvent(rows.filter(p=>p.playlist_id===id),Date.now(),season),live=historyLiveRanks.get(id);
+      const event=latestRecordedRankEvent(rows,id,Date.now(),season),live=historyLiveRanks.get(id);
       if(!event||!live||(!live.stale&&live.tier===event.to&&live.mmr===event.current)||rankSyncRequested.get(id)===event.at||document.getElementById("refresh")?.disabled)continue;
-      const seen=Math.max(rankSeenInTab.get(id)||0,Number(preferenceGet("rlRecordedRankSeenV1:"+id))||0);if(event.at<=seen)continue;
+      const seen=rankSeenInTab.get(id)||0;if(event.at<=seen)continue;
       rankSyncRequested.set(id,event.at);void loadStats(false,true);break;
     }
   }
@@ -2758,7 +2765,7 @@ async function loadProfile() {
 initAppearance();
 initSocials();
 (function initRankAnimationSample(){
-  const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons||document.documentElement.classList.contains("debug-entry"))return;
+  const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
   const mock=(tier,mmr)=>({Playlist:11,Tier:tier,Division:0,MMR:(mmr-100)/20,MatchesPlayed:120,WinStreak:3});
   function render(tier,mmr){const card=makeModeCard(mock(tier,mmr),0,null,0,"");card.classList.add("no-enter");card.querySelector(".mode-peak")?.remove();host.replaceChildren(card);return card;}
   const examples={league:[18,19,1420,1445],tier:[19,20,1560,1585],down:[20,19,1585,1555],leagueDown:[22,21,1870,1845],ssl:[21,22,1860,1885,"coronation"],sslUltimate:[21,22,1860,1885,"ultimate"],sslAchievement:[21,22,1860,1885,"achievement"],sslBeyond:[21,22,1860,1885,"beyond"],sslDiamond:[21,22,1860,1885,"diamond"],sslFinal:[21,22,1860,1885,"final"]};
@@ -2766,7 +2773,7 @@ initSocials();
   for(let oldTier=2;oldTier<=22;oldTier++){const newTier=oldTier-1,option=document.createElement("option");option.value=String(oldTier);option.textContent=rankNames[oldTier]+" → "+rankNames[newTier];chooser?.appendChild(option);}if(chooser)chooser.value="20";
   render(18,1420);
   let previewTimer=0;
-  function playExample([oldTier,newTier,oldMMR,newMMR,sslStyle]){rlPerf.cancelTracked(previewTimer);render(oldTier,oldMMR);previewTimer=rlPerf.trackedTimeout("Rank preview delay",()=>{const card=render(newTier,newMMR);animateRankCard(card,oldMMR,newMMR,oldTier,newTier,sslStyle);},350);}
+  function playExample([oldTier,newTier,oldMMR,newMMR,sslStyle]){if(document.getElementById("perfDashboard")?.hidden)return;rlPerf.cancelTracked(previewTimer);render(oldTier,oldMMR);previewTimer=rlPerf.trackedTimeout("Rank preview delay",()=>{const card=render(newTier,newMMR);animateRankCard(card,oldMMR,newMMR,oldTier,newTier,sslStyle);},350);}
   rlPerf.listen(buttons,"click",e=>{const button=e.target.closest("[data-rank-example]");if(!button||!buttons.contains(button))return;const example=examples[button.dataset.rankExample];if(example)playExample(example);},false,"Rank preview");
   playChoice?.addEventListener("click",()=>{const oldTier=Number(chooser?.value);if(!Number.isInteger(oldTier)||oldTier<2||oldTier>22)return;const thresholds=[0,0,155,215,275,335,395,455,515,575,635,695,755,815,875,935,995,1075,1195,1435,1575,1700,1875];const oldMMR=thresholds[oldTier]+5;playExample([oldTier,oldTier-1,oldMMR,oldMMR-12]);});
 })();
@@ -2842,7 +2849,6 @@ function initPersonalDashboard(){
  document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop"))settings.open=false;});
  if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
- document.getElementById("dashboardRankExamples")?.addEventListener("click",()=>{settings.open=false;openRankDetails(true);});
  const rankDetails=document.getElementById("rankDetailsToggle"),rankDialog=document.getElementById("rankDetailsDialog");
  rankDetails?.addEventListener("click",()=>openRankDetails());
  rankDialog?.addEventListener("close",()=>{rankDetails?.setAttribute("aria-expanded","false");scheduleRecordedRankAnimations();});
