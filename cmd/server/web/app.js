@@ -2732,6 +2732,8 @@ function initPersonalDashboard(){
  if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
  document.getElementById("dashboardRankExamples")?.addEventListener("click",async()=>{settings.open=false;await change("overview");const panel=document.getElementById("rankAnimationPreview");if(panel){panel.open=true;panel.scrollIntoView({behavior:motion?"smooth":"auto",block:"start"});}});
+ const rankDetails=document.getElementById("rankDetailsToggle"),ranks=host.querySelector(".dashboard-ranks");
+ rankDetails?.addEventListener("click",()=>{const expanded=rankDetails.getAttribute("aria-expanded")!=="true";rankDetails.setAttribute("aria-expanded",String(expanded));rankDetails.textContent=expanded?"Collapse ↙":"Details ↗";ranks?.classList.toggle("rank-details-open",expanded);});
  host.classList.add("dashboard-enhanced");
 }
 let extrasStarted=false;
