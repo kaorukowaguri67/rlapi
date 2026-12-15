@@ -3372,6 +3372,15 @@ function initRecordedHistory(){
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-plot{display:block;width:100%;min-width:0;height:auto}
  #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{display:block;width:100%;height:clamp(250px,36vh,420px);min-height:0;max-height:none}
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-range-picker{display:none!important}
+ #personalDashboard[data-view="analytics"] #historyMinimap{height:56px;margin:5px 0 9px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);overflow:hidden}
+ #personalDashboard[data-view="analytics"] #historyMiniWindow{border:1px solid var(--history-line);background:color-mix(in srgb,var(--history-line) 7%,transparent);box-shadow:0 0 0 2000px rgba(0,0,0,.32);border-radius:3px}
+ #personalDashboard[data-view="analytics"] #historyMiniWindow.history-mini-full{box-shadow:none;background:transparent;border:1px solid transparent}
+ #personalDashboard[data-view="analytics"] #historyMiniWindow::before,#personalDashboard[data-view="analytics"] #historyMiniWindow::after{content:"";position:absolute;top:50%;height:18px;width:3px;border-radius:2px;background:var(--history-line);transform:translateY(-50%)}
+ #personalDashboard[data-view="analytics"] #historyMiniWindow::before{left:2px}#personalDashboard[data-view="analytics"] #historyMiniWindow::after{right:2px}
+ #personalDashboard[data-view="analytics"] .history-mini-ruler{margin:0 2px 9px;font-size:10px;gap:6px}
+ #personalDashboard[data-view="analytics"] .history-mini-ruler span{min-width:0;white-space:nowrap}
+ #personalDashboard[data-view="analytics"] #historyNavDates{font-variant-numeric:tabular-nums}
+ #personalDashboard[data-view="analytics"] #historyDetail{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls{display:flex!important;align-items:center;justify-content:flex-end;gap:6px;margin:8px 0 10px;min-width:0}
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:first-child{display:none!important}
  #personalDashboard[data-view="analytics"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:flex!important;gap:4px;flex-wrap:wrap;max-width:100%;padding:3px;border-radius:9px}
@@ -3486,15 +3495,17 @@ function initRecordedHistory(){
  }
  function baseWindow(){
   const scope=activeSeason(),rows=seasonRows(mode),analytics=$("personalDashboard")?.dataset.view==="analytics";
-  const historical=!!scope&&scope!==confirmedSeason,last=rows.at(-1)?.t;
-  // The selected calendar interval is independent of how many snapshots
-  // exist in a season. Historical presets end at the latest retained rating;
-  // custom analytics dates remain exactly as selected.
-  let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
-  if(historical&&Number.isFinite(last)&&(!analytics||!custom))end=Math.min(end,last+1);
+  const historical=!!scope&&!!confirmedSeason&&scope!==confirmedSeason,last=rows.at(-1)?.t;
+  // Analytics presets are always rolling calendar windows, never anchored to
+  // the last observation. Historical seasons can be inspected with Custom.
+  let end=custom?Math.min(viewNow,custom.end):!analytics&&historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
+  if(!analytics&&historical&&Number.isFinite(last))end=Math.min(end,last+1);
   const start=custom?custom.start:end-days*DAY;
-  if(end<=start)return custom?[custom.start,Math.max(custom.start+1,custom.end)]:[Math.max(0,end-DAY),end];
-  return [start,end];
+  return end>start?[start,end]:[start,start+1];
+ }
+ function graphRows(m,start,end){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return [];
+  return seasonRows(m).filter(p=>Number.isFinite(p.t)&&p.t>=start&&p.t<=end);
  }
  // Fit actual recent observations, not empty calendar time.
  function fitRecentWindow(all,start,end,resets=[]){
@@ -3533,10 +3544,10 @@ function initRecordedHistory(){
  }
  // One coordinate system for the full overview and its zoomed viewport.
  function navigatorScale(){
-  const [start,end]=baseWindow(),view=$("personalDashboard")?.dataset.view,historyAxis=view==="history",overviewAxis=view==="overview",compressed=historyAxis||overviewAxis||smartFit&&!compare;
-  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed&&axisCache.historyAxis===historyAxis&&axisCache.overviewAxis===overviewAxis)return axisCache.axis;
-  const axis=compressed?smartTimeScale(start,end,[...seasonRows(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)],historyAxis,overviewAxis):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
-  axisCache={data,mode,start,end,compressed,historyAxis,overviewAxis,axis};return axis;
+  const [start,end]=baseWindow(),view=$("personalDashboard")?.dataset.view,historyAxis=view==="history",overviewAxis=view==="overview",compressed=historyAxis||overviewAxis||smartFit&&!compare,scope=activeSeason();
+  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed&&axisCache.scope===scope&&axisCache.historyAxis===historyAxis&&axisCache.overviewAxis===overviewAxis)return axisCache.axis;
+  const axis=compressed?smartTimeScale(start,end,[...graphRows(mode,start,end).map(p=>p.t),...resetMarkers().filter(r=>r.t>=start&&r.t<=end).map(r=>r.t)],historyAxis,overviewAxis):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
+  axisCache={data,mode,start,end,scope,compressed,historyAxis,overviewAxis,axis};return axis;
  }
  function viewportFractions(){
   const view=$("personalDashboard")?.dataset.view;
@@ -3565,6 +3576,7 @@ function initRecordedHistory(){
   $("historyZoomIn").disabled=ratio>=4095;
   $("historyZoomOut").disabled=ratio<=1.001;
   set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));
+  win.classList.toggle("history-mini-full",ratio<=1.001);
   const range=$("historyRangePicker");if(range)range.title="Selected interval: "+fmtDate(baseWindow()[0])+" – "+fmtDate(baseWindow()[1]);
  }
  function applyViewport(left,width){
@@ -3575,22 +3587,23 @@ function initRecordedHistory(){
   applyViewport(focus-width*anchor,width);render();
  }
  function drawMini(){
-  const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=seasonRows(mode).filter(a=>a.t>=start&&a.t<=end);
-  mini.replaceChildren();mini.setAttribute("viewBox","0 0 300 56");mini.setAttribute("preserveAspectRatio","none");
+  const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=graphRows(mode,start,end),width=Math.max(100,$("historyMinimap").clientWidth||300),height=56;
+  mini.replaceChildren();mini.setAttribute("viewBox","0 0 "+width+" "+height);mini.setAttribute("preserveAspectRatio","none");
   const ruler=$("historyMiniRuler");
   if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"});});
-  const x=t=>300*axis.fraction(t);
-  for(const reset of resetMarkers())if(reset.t>=start&&reset.t<=end)node("line",{x1:x(reset.t),x2:x(reset.t),y1:2,y2:54,stroke:"#ff626b","stroke-width":1.3,"stroke-dasharray":"3 3","vector-effect":"non-scaling-stroke"},mini);
-  if(!p.length)return;
-  const lo=Math.min(...p.map(a=>a.mmr)),hi=Math.max(...p.map(a=>a.mmr)),y=v=>hi===lo?28:48-40*(v-lo)/(hi-lo);
-  for(let i=1;i<p.length;i++){
-   const prev=p[i-1],cur=p[i],reset=crossedReset(prev,cur),gap=cur.t-prev.t>45*60000;
-   node("line",{x1:x(prev.t),x2:x(cur.t),y1:y(prev.mmr),y2:y(cur.mmr),stroke:reset?"#ff626b":"var(--history-line)","stroke-width":1.5,"vector-effect":"non-scaling-stroke",...((gap||reset)?{"stroke-dasharray":"3 3","stroke-opacity":reset?1:.65}:{})},mini);
-  }
-  if(p.length<=60)for(const a of p)node("circle",{cx:x(a.t),cy:y(a.mmr),r:1.8,fill:"var(--history-line)"},mini);
+  const x=t=>width*axis.fraction(t);
+  for(let i=1;i<4;i++)node("line",{x1:width*i/4,x2:width*i/4,y1:0,y2:height,stroke:"var(--border)","stroke-opacity":.55},mini);
+  if(p.length){
+   const lo=Math.min(...p.map(a=>a.mmr)),hi=Math.max(...p.map(a=>a.mmr)),pad=Math.max(4,(hi-lo)*.12),y=v=>48-40*(v-lo+pad)/(hi-lo+2*pad);
+   let run=[];const flush=()=>{if(run.length>1){const d="M"+run.map(q=>x(q.t)+" "+y(q.mmr)).join(" L");node("path",{d:d+" L"+x(run.at(-1).t)+" 54 L"+x(run[0].t)+" 54 Z",fill:"var(--history-line)","fill-opacity":.12},mini);node("path",{d,fill:"none",stroke:"var(--history-line)","stroke-width":1.6,"stroke-linecap":"round","stroke-linejoin":"round","vector-effect":"non-scaling-stroke"},mini);}else if(run.length)node("circle",{cx:x(run[0].t),cy:y(run[0].mmr),r:2,fill:"var(--history-line)"},mini);run=[];};
+   for(let i=0;i<p.length;i++){const a=p[i],prev=p[i-1];if(prev&&(crossedReset(prev,a)||a.t-prev.t>45*60000)){flush();if(!crossedReset(prev,a))node("line",{x1:x(prev.t),x2:x(a.t),y1:y(prev.mmr),y2:y(a.mmr),stroke:"var(--history-line)","stroke-width":1,"stroke-opacity":.4,"stroke-dasharray":"3 4"},mini);}run.push(a);}flush();
+   const latest=p.at(-1);node("circle",{cx:x(latest.t),cy:y(latest.mmr),r:2.8,fill:"var(--history-line)",stroke:"var(--panel)","stroke-width":.7},mini);
+  }else node("text",{x:width/2,y:32,"text-anchor":"middle",fill:"var(--muted)","font-size":11},mini).textContent="No recorded MMR in this interval";
+  for(const reset of resetMarkers())if(reset.t>=start&&reset.t<=end){const xx=Math.max(1,Math.min(width-1,x(reset.t)));node("line",{x1:xx,x2:xx,y1:2,y2:54,stroke:"#ff626b","stroke-width":1.4,"stroke-dasharray":"3 3","vector-effect":"non-scaling-stroke"},mini);}
+  mini.setAttribute("aria-label",p.length+" recorded snapshots · "+fmtDate(start)+" – "+fmtDate(end));
  }
 
- function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return seasonRows(m).filter(p=>Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
+ function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return graphRows(m,Math.max(start,baseStart),Math.min(end,baseEnd));}
  function deltaText(v){if(!Number.isFinite(v))return "—";const rounded=Math.round(v);return (rounded>0?"+":"")+number(rounded);}
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
@@ -3903,7 +3916,7 @@ function initRecordedHistory(){
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
-  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/105))):w>360?4:2,tickLabels=[];
+  const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/105))):Math.max(1,Math.min(short?6:5,Math.floor((r-l)/(short?100:84)))),tickLabels=[];
   const intraday=end-start<=DAY||(historyView&&visible.length>0&&new Date(visible[0].t).toDateString()===new Date(visible.at(-1).t).toDateString()),splitDate=historyView&&intraday&&visible.length>0&&new Date(visible[0].t).toDateString()!==new Date(visible.at(-1).t).toDateString();
   for(let i=0;i<=ticks;i++){
    const at=axis.time(va+(vb-va)*i/ticks),date=new Date(at);
@@ -3930,7 +3943,7 @@ function initRecordedHistory(){
     for(let i=1;i<ticks;i++){const target=l+(r-l)*i/ticks;const nearest=unique.filter(p=>!chosen.has(p.value)).sort((a,b)=>Math.abs(x(a.at)-target)-Math.abs(x(b.at)-target))[0];if(nearest){chosen.add(nearest.value);place(nearest);}}
    }
   }else{
-   let previousLabel="";for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;if(compact&&i===ticks&&value===previousLabel)continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");previousLabel=value;}
+   let previousLabel="";for(const {i,value,dateLabel,timeLabel} of tickLabels){if(i>0&&i<ticks&&(value===previousLabel||value===tickLabels.at(-1).value))continue;const xx=l+(r-l)*i/ticks,anchor=i===0?"start":i===ticks?"end":"middle";if(short){label(xx,h-19,dateLabel,anchor);label(xx,h-7,timeLabel,anchor);}else label(xx,h-10,value,anchor);previousLabel=value;}
   }
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
@@ -3977,7 +3990,7 @@ function initRecordedHistory(){
    if(rangePeak)callout(rangePeak,"Peak "+number(rangePeak.mmr),true);
    if(latest&&latest!==rangePeak&&Math.abs(x(latest.t)-x(rangePeak?.t??latest.t))>72)callout(latest,number(latest.mmr),false);
   }
-  const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" recorded points");$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+(smartFit&&!compare?" · Idle gaps compressed":"");
+  const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" snapshots"+(visible.length?" · "+fmtDate(visible[0].t)+" – "+fmtDate(visible.at(-1).t):""));$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+(smartFit&&!compare?" · Idle gaps compressed":"");
   replayDistances=playbackDistances(coords);updateSelection();maybeEntrance();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
@@ -3997,7 +4010,7 @@ function initRecordedHistory(){
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
  window.addEventListener("rl-historical-peaks-updated",()=>{syncSeasonPicker();renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode));if(playTimer===null&&!replayActive&&entranceFrame===null)render();});
-  $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,all=filtered(mode),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
+  $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,[start,end]=baseWindow(),all=graphRows(mode,start,end),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
  const mini=$("historyMinimap");let drag=null,dragFrame=0;
  mini.tabIndex=0;mini.setAttribute("aria-label","Timeline navigator: drag viewport or its edges; use arrow keys to pan");
  function pointerFraction(e){const r=mini.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left-mini.clientLeft)/Math.max(1,mini.clientWidth)));}
