@@ -4125,3 +4125,160 @@ function initRecordedHistory(){
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
 }
+
+/* Shared theme-aware single-select menu. Native selects remain the data source. */
+function dropdownPlacement(rect,viewport,desiredWidth,desiredHeight){
+ const pad=8,gap=6,leftEdge=viewport.left+pad,rightEdge=viewport.left+viewport.width-pad,topEdge=viewport.top+pad,bottomEdge=viewport.top+viewport.height-pad;
+ const width=Math.min(Math.max(rect.width,desiredWidth),Math.max(1,rightEdge-leftEdge));
+ const below=Math.max(0,bottomEdge-rect.bottom-gap),above=Math.max(0,rect.top-topEdge-gap);
+ const up=below<Math.min(desiredHeight,180)&&above>below;
+ const available=up?above:below,height=Math.min(desiredHeight,Math.max(1,available));
+ return {left:Math.max(leftEdge,Math.min(rect.left,rightEdge-width)),top:up?Math.max(topEdge,rect.top-gap-height):Math.min(bottomEdge-height,rect.bottom+gap),width,height,up};
+}
+function initThemedDropdowns(){
+ const style=document.createElement("style");style.id="rlDropdownStyle";style.textContent=`
+ select:not([multiple]):not([hidden]){
+  appearance:none!important;-webkit-appearance:none!important;-moz-appearance:none!important;
+  box-sizing:border-box!important;max-width:100%!important;min-width:0!important;
+  height:auto!important;min-height:34px!important;line-height:1.3!important;
+  padding:7px 30px 7px 11px!important;vertical-align:middle;
+  border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 30%,var(--border))!important;
+  border-radius:8px!important;color:var(--text)!important;
+  background-color:color-mix(in srgb,var(--control-accent,var(--accent)) 8%,var(--panel2))!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d5d0df' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:right 8px center!important;background-size:14px 14px!important;
+  font-family:inherit!important;font-size:12px!important;font-weight:600!important;letter-spacing:0!important;
+  text-align:left!important;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;
+  box-shadow:none!important;transition:border-color .15s,background-color .15s;
+ }
+ select:not([multiple]):not([hidden]):hover,select[data-rl-dropdown-open="true"]{border-color:var(--control-accent,var(--accent))!important;background-color:color-mix(in srgb,var(--control-accent,var(--accent)) 14%,var(--panel2))!important}
+ select[data-rl-dropdown-open="true"]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23d5d0df' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E")!important}
+ select:not([multiple]):focus-visible{outline:2px solid var(--control-accent,var(--accent))!important;outline-offset:2px}
+ select:not([multiple]):disabled{opacity:.48;cursor:not-allowed}
+ select option{background:var(--bg);color:var(--text)}
+ .dashboard-panel-head,.dashboard-tools,.dash-heading-actions,.history-filter-group,.board-pagination,.goal-heading,.goal-footer>div{flex-wrap:wrap;min-width:0}
+ .dashboard-panel-head h2,.dash-heading-actions,.dashboard-tools,.history-filter-group{min-width:0}
+ #personalDashboard .dashboard-playlist,#dashboardSeasonPicker,.board-select{flex-shrink:0}
+ #dashboardSeasonPicker{width:auto;max-width:100%!important}
+ .dashboard-settings-panel select{width:100%}
+ #rlSelectMenu[hidden]{display:none!important}
+ #rlSelectMenu{position:fixed!important;inset:auto!important;margin:0!important;z-index:2147483100;box-sizing:border-box;display:flex;flex-direction:column;gap:0;padding:5px;overflow:hidden;max-width:none;max-height:none;min-width:0;
+  border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 42%,var(--border));border-radius:11px;background:color-mix(in srgb,var(--bg) 90%,var(--control-accent,var(--accent)) 10%);color:var(--text);box-shadow:0 14px 40px #0008,0 2px 8px #0005;outline:none;font:inherit;text-align:left;isolation:isolate}
+ #rlSelectMenu:popover-open{display:flex}
+ #rlSelectMenu::backdrop{background:transparent}
+ .rl-select-heading{display:block;flex:0 0 auto;padding:5px 8px 6px;font-size:10px;font-weight:650;line-height:1.35;color:var(--muted);letter-spacing:.035em;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+ .rl-select-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding-top:3px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+ .rl-select-option{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 17px;align-items:center;gap:10px;padding:9px 9px;min-height:37px;box-sizing:border-box;border:1px solid transparent;border-radius:7px;cursor:pointer;color:var(--text);font-size:13px;font-weight:500;line-height:1.35;text-align:left}
+ .rl-select-option>span:first-child{white-space:normal;overflow-wrap:anywhere;min-width:0}
+ .rl-select-option[data-active="true"]{background:color-mix(in srgb,var(--control-accent,var(--accent)) 12%,transparent);border-color:color-mix(in srgb,var(--control-accent,var(--accent)) 28%,transparent)}
+ .rl-select-option[aria-selected="true"]{color:var(--text);font-weight:650;background:color-mix(in srgb,var(--control-accent,var(--accent)) 17%,transparent)}
+ .rl-select-check{color:var(--control-accent,var(--accent));font-weight:800;text-align:center;line-height:1}
+ .rl-select-option[aria-disabled="true"]{opacity:.38;cursor:not-allowed}
+ .rl-select-group{font-size:10px;font-weight:650;color:var(--muted);padding:9px 9px 3px}
+ #rlSelectMenu.rl-select-enter{animation:rlSelectIn .13s ease-out both;transform-origin:top center}
+ #rlSelectMenu.rl-select-up{transform-origin:bottom center}
+ @keyframes rlSelectIn{from{opacity:0;transform:translateY(-3px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+ #historySpeedOptions{border:1px solid color-mix(in srgb,var(--control-accent,var(--accent)) 42%,var(--border));background:color-mix(in srgb,var(--bg) 90%,var(--control-accent,var(--accent)) 10%);border-radius:10px}
+ #historySpeedOptions button{white-space:nowrap;line-height:1.3}
+ @media(pointer:coarse){.rl-select-option{min-height:44px;padding:10px 11px;font-size:14px}select:not([multiple]):not([hidden]){min-height:38px!important}}
+ @media(max-width:480px){.dashboard-tools{gap:6px}select:not([multiple]):not([hidden]){padding-left:9px!important;padding-right:27px!important;background-position:right 6px center!important}.rl-select-option{font-size:13px}}
+ @media(prefers-reduced-motion:reduce){#rlSelectMenu.rl-select-enter{animation:none}select:not([multiple]){transition:none!important}}
+ `;
+ document.head.append(style);
+ const menu=document.createElement("div");menu.id="rlSelectMenu";menu.hidden=true;menu.tabIndex=-1;menu.setAttribute("role","listbox");
+ const heading=document.createElement("div");heading.className="rl-select-heading";heading.id="rlSelectLabel";
+ const list=document.createElement("div");list.className="rl-select-list";list.setAttribute("role","presentation");menu.append(heading,list);document.body.append(menu);
+ let source=null,items=[],active=-1,lastPointer=null,buffer="",typedAt=0,observer=null,topLayer=false;
+ const eligible=el=>el instanceof HTMLSelectElement&&!el.multiple&&el.size<=1&&!el.hidden&&!el.disabled&&el.getClientRects().length>0;
+ const getSelect=e=>e.target instanceof Element?e.target.closest("select"):null;
+ function labelOf(el){const aria=el.getAttribute("aria-label");if(aria)return aria;const labelled=el.getAttribute("aria-labelledby");if(labelled){const text=labelled.split(/\s+/).map(id=>document.getElementById(id)?.textContent||"").join(" ").trim();if(text)return text;}const lab=el.labels?.[0];if(lab){const clone=lab.cloneNode(true);clone.querySelectorAll("select,input,button").forEach(n=>n.remove());const txt=clone.textContent.trim();if(txt)return txt;}return "Choose option";}
+ function position(){
+  if(!source||!source.isConnected||!eligible(source)){close(false);return;}
+  const rect=source.getBoundingClientRect(),vv=window.visualViewport,viewport={left:vv?.offsetLeft||0,top:vv?.offsetTop||0,width:vv?.width||document.documentElement.clientWidth,height:vv?.height||window.innerHeight};
+  if(rect.bottom<viewport.top||rect.top>viewport.top+viewport.height){close(false);return;}
+  const textWidth=Math.max(0,...items.map(o=>o.label.length))*7.2+44;
+  const desiredWidth=Math.min(360,Math.max(148,textWidth,heading.textContent.length*6+26));
+  const desiredHeight=Math.min(310,heading.offsetHeight+list.scrollHeight+12);
+  const p=dropdownPlacement(rect,viewport,desiredWidth,desiredHeight);
+  menu.style.left=p.left+"px";menu.style.top=p.top+"px";menu.style.width=p.width+"px";menu.style.height=p.height+"px";menu.classList.toggle("rl-select-up",p.up);
+ }
+ function setActive(index,scroll=true){
+  if(!items[index]||items[index].disabled)return;
+  active=index;
+  for(let i=0;i<items.length;i++)items[i].row.dataset.active=String(i===index);
+  menu.setAttribute("aria-activedescendant",items[index].row.id);
+  if(scroll){const row=items[index].row,top=row.offsetTop-list.offsetTop;if(top<list.scrollTop)list.scrollTop=top;else if(top+row.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=top+row.offsetHeight-list.clientHeight;}
+ }
+ function build(){
+  if(!source)return;
+  const current=source.selectedIndex;list.replaceChildren();items=[];
+  const optionIndex=new Map(Array.from(source.options).map((o,i)=>[o,i]));
+  for(const child of source.children){
+   const group=child.tagName==="OPTGROUP"?child:null;
+   const groupEl=group?document.createElement("div"):list;
+   if(group){groupEl.setAttribute("role","group");groupEl.setAttribute("aria-label",group.label);const title=document.createElement("div");title.className="rl-select-group";title.textContent=group.label;groupEl.append(title);list.append(groupEl);}
+   for(const op of group?Array.from(group.children):[child]){
+    if(op.tagName!=="OPTION"||op.hidden||group?.hidden)continue;
+    const index=optionIndex.get(op),label=op.label||op.textContent||"—",disabled=op.disabled||!!group?.disabled,row=document.createElement("div"),text=document.createElement("span"),check=document.createElement("span");
+    row.id="rlSelectOption"+index;row.className="rl-select-option";row.setAttribute("role","option");row.setAttribute("aria-selected",String(index===current));row.setAttribute("aria-disabled",String(disabled));row.dataset.optionIndex=String(index);text.textContent=label;check.className="rl-select-check";check.setAttribute("aria-hidden","true");check.textContent=index===current?"✓":"";row.append(text,check);groupEl.append(row);items.push({index,label,disabled,row});
+   }
+  }
+  const selected=items.findIndex(o=>o.index===current&&!o.disabled);active=-1;menu.removeAttribute("aria-activedescendant");const initial=selected>=0?selected:items.findIndex(o=>!o.disabled);if(initial>=0)setActive(initial,false);
+  position();if(active>=0)setActive(active);
+ }
+ function close(focus=false){
+  const el=source;source=null;if(observer){observer.disconnect();observer=null;}
+  if(el){el.removeAttribute("data-rl-dropdown-open");el.removeAttribute("aria-expanded");el.removeAttribute("aria-controls");}
+  if(topLayer){try{menu.hidePopover();}catch{}topLayer=false;}
+  menu.removeAttribute("popover");menu.hidden=true;menu.classList.remove("rl-select-enter","rl-select-up");menu.removeAttribute("aria-activedescendant");list.replaceChildren();items=[];active=-1;buffer="";
+  if(focus&&el?.isConnected&&!el.disabled)el.focus({preventScroll:true});
+ }
+ function open(el){
+  if(!eligible(el))return;
+  if(source===el){close(true);return;}
+  close();source=el;buffer="";
+  heading.textContent=labelOf(el);menu.setAttribute("aria-labelledby",heading.id);el.setAttribute("data-rl-dropdown-open","true");el.setAttribute("aria-expanded","true");el.setAttribute("aria-controls",menu.id);
+  const parent=el.closest("dialog[open]")||document.body;if(menu.parentNode!==parent)parent.append(menu);
+  menu.hidden=false;menu.style.left="-9999px";menu.style.top="0px";menu.style.width="220px";menu.style.height="auto";menu.classList.remove("rl-select-enter");
+  if(typeof menu.showPopover==="function"){try{menu.setAttribute("popover","manual");menu.showPopover();topLayer=true;}catch{menu.removeAttribute("popover");}}
+  build();if(!source)return;menu.classList.add("rl-select-enter");menu.focus({preventScroll:true});
+  if(typeof MutationObserver==="function"){observer=new MutationObserver(()=>{if(source===el)build();});observer.observe(el,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled","hidden","label","selected"]});}
+ }
+ function choose(item){
+  if(!source||!item||item.disabled)return;
+  const el=source,changed=el.selectedIndex!==item.index;el.selectedIndex=item.index;close(true);
+  if(changed){el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));}
+ }
+ function move(dir){
+  if(!items.length)return;let i=active<0?(dir>0?-1:items.length):active;
+  for(let n=0;n<items.length;n++){i+=dir;if(i<0||i>=items.length)return;if(!items[i].disabled){setActive(i);return;}}
+ }
+ function menuKey(e){
+  if(!source)return;
+  if(e.key==="Tab"){close(true);return;}
+  if(["ArrowDown","ArrowUp","Home","End","Enter"," ","Escape","PageDown","PageUp"].includes(e.key)){e.preventDefault();e.stopPropagation();}
+  switch(e.key){case "Escape":close(true);return;case "ArrowDown":move(1);return;case "ArrowUp":move(-1);return;case "Home":setActive(items.findIndex(o=>!o.disabled));return;case "End":{const i=items.map(o=>!o.disabled).lastIndexOf(true);setActive(i);return;}case "PageDown":for(let i=0;i<5;i++)move(1);return;case "PageUp":for(let i=0;i<5;i++)move(-1);return;case "Enter":case " ":choose(items[active]);return;}
+  if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const now=Date.now();buffer=now-typedAt>650?e.key.toLowerCase():buffer+e.key.toLowerCase();typedAt=now;const i=items.findIndex(o=>!o.disabled&&o.label.toLowerCase().startsWith(buffer));if(i>=0)setActive(i);}
+ }
+ menu.addEventListener("keydown",menuKey);
+ list.addEventListener("pointerover",e=>{if(e.pointerType==="touch")return;const row=e.target.closest("[data-option-index]");if(row)setActive(items.findIndex(o=>o.row===row),false);});
+ list.addEventListener("click",e=>{const row=e.target.closest("[data-option-index]");if(row)choose(items.find(o=>o.row===row));});
+ document.addEventListener("pointerdown",e=>{
+  const el=getSelect(e);
+  if(eligible(el)){if(e.button!==0&&e.pointerType==="mouse")return;e.preventDefault();lastPointer={el,t:Date.now()};open(el);}
+  else if(source&&!menu.contains(e.target))close(false);
+ },true);
+ // Suppress the platform picker; click fallback also supports assistive
+ // technology, label activation and browsers with no Pointer Events.
+ document.addEventListener("mousedown",e=>{if(eligible(getSelect(e)))e.preventDefault();},true);
+ document.addEventListener("click",e=>{const el=getSelect(e);if(!eligible(el))return;e.preventDefault();if(lastPointer?.el===el&&Date.now()-lastPointer.t<900){lastPointer=null;return;}open(el);},true);
+ document.addEventListener("keydown",e=>{const el=getSelect(e);if(!eligible(el))return;if(["Enter"," ","ArrowDown","ArrowUp","Home","End"].includes(e.key)){e.preventDefault();e.stopPropagation();open(el);if(e.key==="Home")setActive(items.findIndex(o=>!o.disabled));if(e.key==="End")setActive(items.map(o=>!o.disabled).lastIndexOf(true));}},true);
+ document.addEventListener("focusin",e=>{if(source&&e.target!==source&&!menu.contains(e.target))close(false);},true);
+ document.addEventListener("scroll",e=>{if(source&&!menu.contains(e.target))close(false);},true);
+ window.addEventListener("resize",()=>{if(source)position();});
+ window.visualViewport?.addEventListener("resize",()=>{if(source)position();});
+ window.visualViewport?.addEventListener("scroll",()=>{if(source)position();});
+ document.addEventListener("rl:dashboard-before-view",()=>close(false));
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)close(false);});
+}
+try{initThemedDropdowns();}catch(err){console.error('Themed dropdown initialization failed',err);}
