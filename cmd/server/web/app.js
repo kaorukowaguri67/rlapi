@@ -1737,16 +1737,28 @@ function appendMMRChange(mmr,delta) {
     {opacity:1,transform:"translateY(0) scale(1)"}
   ],{duration:550,easing:"ease-out"});
 }
+const overviewWeekStats=new Map();
+function paintOverviewWeek(card,id){
+ const label=card.querySelector(".mode-week");if(!label)return;
+ const result=overviewWeekStats.get(Number(id));const known=!!result?.matches,net=result?.net||0;
+ label.textContent=known?(net>0?"+":"")+net.toLocaleString()+" (7D)":"— (7D)";
+ label.dataset.mmrSign=known?(net>0?"gain":net<0?"loss":"neutral"):"neutral";
+ label.title=known?"Observed match changes over the last 7 days; "+result.matches+" matches; season reset and uncertain intervals excluded.":"No reliable 7-day match data";
+}
 function makeModeCard(skill,index,peak,delta,peakStatus) {
   const card=createElement("article","card mode-card");
-  card.dataset.rankTier=String(skill.Tier);
+  card.dataset.rankTier=String(skill.Tier);card.dataset.playlist=String(skill.Playlist);
   prepareCard(card,index);
   const top=createElement("div","mode-top");
   const icon=createElement("div","mode-emblem");
   icon.appendChild(rankBadgeImage(Number(skill.Tier)));
   const details=createElement("div");
-  details.appendChild(createElement("div","mode-name",playlistName(skill.Playlist)));
-  details.appendChild(createElement("div","mode-rank",rankName(skill.Tier)));
+  const modeLabel=createElement("div","mode-name"),rankLabel=createElement("div","mode-rank");
+  const fullName=playlistName(skill.Playlist),fullRank=rankName(skill.Tier),shortName=({10:"1v1",11:"2v2",13:"3v3"})[Number(skill.Playlist)]||fullName;
+  const shortRank=fullRank.replace(/^Grand Champion /,"GC ").replace(/^Champion /,"C ").replace(/^Supersonic Legend$/,"SSL").replace(/^Platinum /,"P ").replace(/^Diamond /,"D ").replace(/^Bronze /,"B ").replace(/^Silver /,"S ").replace(/^Gold /,"G ");
+  modeLabel.append(createElement("span","mode-full-label",fullName),createElement("span","mode-compact-label",shortName));
+  rankLabel.append(createElement("span","mode-full-label",fullRank),createElement("span","mode-compact-label",shortRank));rankLabel.title=fullRank;
+  details.append(modeLabel,rankLabel);
   const division=divisionName(skill);
   if(division) details.appendChild(createElement("div","mode-division",division));
   top.appendChild(icon); top.appendChild(details); card.appendChild(top);
@@ -1756,6 +1768,7 @@ function makeModeCard(skill,index,peak,delta,peakStatus) {
   mmr.appendChild(createElement("small","","MMR"));
   appendMMRChange(mmr,delta);
   card.appendChild(mmr);
+  card.appendChild(createElement("div","mode-week","— (7D)"));paintOverviewWeek(card,skill.Playlist);
 
   const stats=createElement("div","mode-stats");
   stats.appendChild(makeStat("Matches played",formatNumber(skill.MatchesPlayed)));
@@ -1790,8 +1803,9 @@ function updateFeatured(peak,currentSkill) {
   document.getElementById("peakRank").textContent=rankName(peak.tier);
   document.getElementById("peakDivision").textContent=peakDivisionName(peak);
   document.getElementById("peakMMR").textContent=displayPeakMMR(peak);
-  document.getElementById("peakRecord").textContent=
-    (peak.season||"Season unknown")+" \u00b7 First recorded "+formatRecordedDate(peak.first_recorded_at);
+  const record=document.getElementById("peakRecord"),date=new Date(peak.first_recorded_at);
+  record.title=(peak.season||"Season unknown")+" · First recorded "+formatRecordedDate(peak.first_recorded_at);
+  record.textContent=(peak.season||"Season unknown").replace(/^Season /,"S")+" · "+(peak.first_recorded_at&&!Number.isNaN(date.getTime())?date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"Date unavailable");
   document.getElementById("peakEmblem").dataset.rankTier=String(peak.tier);
   document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(peak.tier)));
 }
@@ -1838,7 +1852,7 @@ function updateRewards(data) {
     progress.id="rewardProgress";progress.setAttribute("role","progressbar");progress.setAttribute("aria-label","Reward tier wins");progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax","10");progress.appendChild(createElement("span"));
     winLabel.before(progress);
   }
-  if(progress){progress.hidden=!valid;if(valid){progress.setAttribute("aria-valuenow",String(number));progress.firstElementChild.style.width=number*10+"%";winLabel.textContent=number+" / 10";}else progress.removeAttribute("aria-valuenow");}
+  if(progress){progress.hidden=!valid;if(valid){progress.setAttribute("aria-valuenow",String(number));progress.firstElementChild.style.width=number*10+"%";winLabel.textContent=number+" / 10 Wins";}else progress.removeAttribute("aria-valuenow");}
 }
 function renderSkills(skills,data) {
   const mainModes=document.getElementById("mainModes");
@@ -3129,6 +3143,8 @@ function initRecordedHistory(){
   set("historyLifetimeValue",hasReference?number(reference)+" MMR":"—");set("historyLifetimeRange",historical.t!==null?fmtDate(historical.t):"Date unavailable");set("historyLifetimeGap",hasReference&&all.length?number(reference-all.at(-1).mmr)+" MMR to peak":"—");
   set("historyLow",number(visible.length?Math.min(...visible.map(p=>p.mmr)):NaN));
   renderDashboardSummaries(all,storedPeak);
+  for(const playlist of [10,11,13])overviewWeekStats.set(playlist,periodMatchStats(filtered(playlist),viewNow-7*DAY,viewNow));
+  document.querySelectorAll("#mainModes .mode-card[data-playlist]").forEach(card=>paintOverviewWeek(card,card.dataset.playlist));
   const session=latestSession(all);set("historySession",session?deltaText(session.net):"—");set("historySessionNote",session?session.count+" observed matches · "+fmtDate(session.last):"No confirmed session");
   $("historySession").title="Latest observed match session; new session after 45 minutes without a recorded match. Not exact match timestamps.";
   const milestones=$("historyMilestones");milestones.replaceChildren();
@@ -3183,9 +3199,9 @@ function initRecordedHistory(){
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
-  for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-dasharray":"3 5"});label(l-5,yy+4,Math.round(v),"end");}
+  for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-5,yy+4,Math.round(v),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
-  const ticks=w>360?4:2;for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks);label(l+(r-l)*i/ticks,h-10,axisTime(at),i===0?"start":i===ticks?"end":"middle");}
+  const ticks=w>360?4:2,tickLabels=[];for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=axisTime(at);tickLabels.push({i,value});}for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===tickLabels[i-1].value||value===tickLabels.at(-1).value))continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare&&!compact){
    let lastY=-Infinity;
    for(const [threshold,name] of [...rankGuides[mode]].reverse()){
@@ -3204,9 +3220,9 @@ function initRecordedHistory(){
   for(const a of series){
    const c=a.m===mode?"var(--history-line)":palette[a.m];const ps=a.p.map(p=>({x:x(p.t),y:y(p.mmr)}));
    if(a.m===mode)coords=ps;
-   if(compact&&a.m===mode&&ps.length>1){const grad=node("linearGradient",{id:"overviewGraphFill",x1:"0",y1:"0",x2:"0",y2:"1"},defs);node("stop",{offset:"0%","stop-color":c,"stop-opacity":.28},grad);node("stop",{offset:"100%","stop-color":c,"stop-opacity":.015},grad);let run=[];const fillRun=()=>{if(run.length>1)node("path",{d:"M "+run[0].x+" "+b+" L "+run.map(p=>p.x+" "+p.y).join(" L ")+" L "+run.at(-1).x+" "+b+" Z",fill:"url(#overviewGraphFill)","pointer-events":"none"},replaySeries);run=[];};for(let i=0;i<ps.length;i++){if(i&&(crossedReset(a.p[i-1],a.p[i])||a.p[i].t-a.p[i-1].t>45*60000))fillRun();run.push(ps[i]);}fillRun();}
+   if(compact&&a.m===mode&&ps.length>1){const grad=node("linearGradient",{id:"overviewGraphFill",x1:"0",y1:"0",x2:"0",y2:"1"},defs);node("stop",{offset:"0%","stop-color":c,"stop-opacity":.36},grad);node("stop",{offset:"100%","stop-color":c,"stop-opacity":.015},grad);let run=[];const fillRun=()=>{if(run.length>1)node("path",{d:"M "+run[0].x+" "+b+" L "+run.map(p=>p.x+" "+p.y).join(" L ")+" L "+run.at(-1).x+" "+b+" Z",fill:"url(#overviewGraphFill)","pointer-events":"none"},replaySeries);run=[];};for(let i=0;i<ps.length;i++){if(i&&crossedReset(a.p[i-1],a.p[i]))fillRun();run.push(ps[i]);}fillRun();}
    for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,reset=crossedReset(a.p[i-1],a.p[i]),stroke=reset?"#ff626b":dynamic&&a.m===mode&&!compare&&!compact?(d>0?"var(--mmr-gain,#45c994)":d<0?"var(--mmr-loss,#f27180)":c):c;const segment=node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":2.4,"stroke-linecap":"round",...((reset||a.p[i].t-a.p[i-1].t>45*60000)?{"stroke-dasharray":"5 5","stroke-opacity":reset?1:.55}:{})},replaySeries);if(reset){const title=node("title",{},segment);title.textContent="Reset interval · observed "+number(a.p[i-1].mmr)+" → "+number(a.p[i].mmr)+" MMR · not a single-match result";}}
-   if(ps.length<=45)for(const p of ps)node("circle",{cx:p.x,cy:p.y,r:ps.length<16?3.2:2,fill:c,stroke:"var(--panel2)","stroke-width":1},replaySeries);
+   if(ps.length<=45||compact){const stride=compact?Math.max(1,Math.ceil(ps.length/36)):1;for(let i=0;i<ps.length;i+=stride){const p=ps[i];node("circle",{cx:p.x,cy:p.y,r:compact?2.2:ps.length<16?3.2:2,fill:c,stroke:compact?"var(--text)":"var(--panel2)","stroke-width":compact?.6:1},replaySeries);}}
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5},replaySeries);}
   }
   drawResetMarkers(start,end,l,r,t,b,x);
@@ -3215,7 +3231,7 @@ function initRecordedHistory(){
    const marker=node("g",{role:"img","aria-label":"Range peak · "+number(rangePeak.mmr)+" MMR · "+fmtDate(rangePeak.t)},replaySeries);
    node("circle",{cx:px,cy:py,r:4.5,fill:"var(--history-line)",stroke:"var(--text)","stroke-width":1.4},marker);
    const anchor=px>r-85?"end":"start",tx=anchor==="end"?px-11:px+11;
-   const tag=node("text",{x:tx,y:py<t+19?py+16:py-10,"text-anchor":anchor,fill:"var(--muted)","font-size":10,"font-weight":650,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},marker);tag.textContent="Range peak";
+   const tag=node("text",{x:tx,y:py<t+19?py+16:py-10,"text-anchor":anchor,fill:"var(--muted)","font-size":10,"font-weight":650,stroke:"var(--panel)","stroke-width":3,"paint-order":"stroke","pointer-events":"none"},marker);tag.textContent=compact?"":"Range peak";
   }
   if(historicalPeakPoint&&visible.includes(historicalPeakPoint)){
    const px=x(historicalPeakPoint.t),py=y(historicalPeakPoint.mmr),description="Historical peak · "+number(reference)+" MMR · "+fmtDate(historicalPeakPoint.t);
