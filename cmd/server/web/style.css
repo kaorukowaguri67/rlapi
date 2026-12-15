@@ -2520,3 +2520,14 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
  #personalDashboard[data-view="history"] #historyRankContent .history-rank-art{padding:5% 7%}
  #personalDashboard[data-view="history"] #historyRankContent .history-rank-text{gap:6px}
 }
+
+/* Approved Streak Summary: clean directional insignias, fixed semantic colors. */
+#personalDashboard[data-view="history"] .history-streak-rows{display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:6px;min-width:0}
+#personalDashboard[data-view="history"] .history-streak-row{display:grid;grid-template-columns:clamp(24px,2.15vw,34px) minmax(0,1fr) auto;align-items:center;justify-content:initial;gap:clamp(6px,.65vw,10px);padding:6px 9px;min-height:38px;min-width:0;box-sizing:border-box;border:1px solid var(--border);border-radius:8px;background:var(--panel2);color:var(--text)}
+#personalDashboard[data-view="history"] .history-streak-row[data-kind="gain"]{--streak-color:#65e6aa}
+#personalDashboard[data-view="history"] .history-streak-row[data-kind="loss"]{--streak-color:#f07d91}
+#personalDashboard[data-view="history"] .history-streak-row[data-kind="gold"]{--streak-color:#e8c677}
+#personalDashboard[data-view="history"] .history-streak-row>.streak-insignia{display:grid;place-items:center;width:100%;min-width:0;aspect-ratio:1;color:var(--streak-color);flex:none}
+#personalDashboard[data-view="history"] .streak-insignia svg{display:block;width:100%;height:auto;max-width:34px;max-height:34px;overflow:visible}
+#personalDashboard[data-view="history"] .history-streak-row>.history-streak-name{min-width:0;max-width:100%;font-size:clamp(11px,.95vw,14px);font-weight:550;line-height:1.2;white-space:normal;overflow-wrap:normal;word-break:normal;color:var(--text)}
+#personalDashboard[data-view="history"] .history-streak-row>strong{font-size:clamp(19px,1.65vw,26px);font-weight:750;line-height:1.05;letter-spacing:-.025em;text-align:right;margin:0;color:var(--streak-color);font-variant-numeric:tabular-nums;min-width:0}
