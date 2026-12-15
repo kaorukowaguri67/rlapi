@@ -99,7 +99,14 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
 
 
 // Owner-only distribution debug bridge; manual and scheduled requests share D1 claims.
-var distributionDebugClient=&http.Client{Timeout:65*time.Second}
+var distributionDebugClient=&http.Client{Timeout:65*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
+var distributionVersionHost=regexp.MustCompile("^[a-f0-9]{7,8}-rocketleagueapi\\.kaorukowaguri6767\\.workers\\.dev$")
+func distributionDebugBase(production,override string)(string,error){
+ if override==""{return production,nil}
+ u,e:=url.Parse(override)
+ if e!=nil||u.Scheme!="https"||u.User!=nil||!distributionVersionHost.MatchString(u.Host)||u.RawQuery!=""||u.Fragment!=""||(u.Path!=""&&u.Path!="/"){return "",fmt.Errorf("invalid distribution version URL")}
+ return "https://"+u.Host,nil
+}
 func distributionDebugHandler(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  if r.Method==http.MethodPost&&!debugSameOrigin(r){writeJSON(w,http.StatusForbidden,map[string]string{"error":"Same-origin HTTPS required"});return}
@@ -109,6 +116,8 @@ func distributionDebugHandler(w http.ResponseWriter,r *http.Request){
  base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
  if base==""||secret==""{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare bridge not configured"});return}
+ base,baseErr:=distributionDebugBase(base,strings.TrimSpace(os.Getenv("DISTRIBUTION_DEBUG_VERSION_URL")))
+ if baseErr!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Invalid distribution debug version URL"});return}
  req,e:=http.NewRequestWithContext(r.Context(),r.Method,base+"/internal/rank-distribution/debug?playlist="+url.QueryEscape(playlist),nil)
  if e!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Cloudflare request unavailable"});return}
  req.Header.Set("Authorization","Bearer "+secret)
