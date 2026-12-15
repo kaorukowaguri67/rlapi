@@ -3245,8 +3245,8 @@ function initRecordedHistory(){
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
   if(morphFrame!==null)cancelAnimationFrame(morphFrame);morphFrame=null;
-  const from=morphValue,to=playing?1:0,begin=performance.now(),a=[[7,5],[12.5,8.5],[12.5,15.5],[7,19],[12.5,8.5],[18,12],[12.5,15.5],[12.5,15.5]],b=[[7,5],[10,5],[10,19],[7,19],[14,5],[17,5],[17,19],[14,19]];
-  function draw(v){morphValue=v;const p=a.map((q,i)=>q.map((n,j)=>n+(b[i][j]-n)*v).join(" "));path?.setAttribute("d","M"+p.slice(0,4).join(" L")+" Z M"+p.slice(4).join(" L")+" Z");}
+  const from=morphValue,to=playing?1:0,begin=performance.now(),a=[[8,5],[14,8.5],[14,15.5],[8,19],[14,8.5],[20,12],[14,15.5],[14,15.5]],b=[[7,5],[10,5],[10,19],[7,19],[14,5],[17,5],[17,19],[14,19]];
+  function draw(v){morphValue=v;if(v===0){path?.setAttribute("d","M8 5 L20 12 L8 19 Z");return;}const p=a.map((q,i)=>q.map((n,j)=>n+(b[i][j]-n)*v).join(" "));path?.setAttribute("d","M"+p.slice(0,4).join(" L")+" Z M"+p.slice(4).join(" L")+" Z");}
   if(from===to||window.matchMedia("(prefers-reduced-motion: reduce)").matches){draw(to);return;}
   function tick(now){const t=Math.min(1,(now-begin)/240);draw(from+(to-from)*(1-Math.pow(1-t,3)));if(t<1)morphFrame=requestAnimationFrame(tick);else morphFrame=null;}
   morphFrame=requestAnimationFrame(tick);
