@@ -2170,3 +2170,7 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 .replay-time-warning{padding:10px 11px;text-align:left;background:color-mix(in srgb,#d9ab48 11%,var(--panel2));border-bottom:1px solid #d9ab4866;color:var(--text);font-size:12px;line-height:1.4}
 .replay-time-warning strong{color:#e9c76e;font-size:12px}
 .replay-time-warning p{margin:4px 0 0;color:var(--text)}
+
+#personalDashboard .history-compressed-axis-note{display:none}
+#personalDashboard[data-view="history"] .history-compressed-axis-note:not([hidden]){display:inline;font-size:9px;line-height:1.2;color:var(--muted);font-weight:500;white-space:nowrap}
+@media(max-width:1200px){#personalDashboard[data-view="history"] .history-compressed-axis-note:not([hidden]){white-space:normal;font-size:8px}}
