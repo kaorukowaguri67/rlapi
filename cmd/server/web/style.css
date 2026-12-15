@@ -1800,3 +1800,29 @@ main:has(.personal-dashboard)>.auto-stats-note:empty{display:none}
 }
 @media(max-width:999px){#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){display:flex;flex-wrap:wrap;max-width:100%}#personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2)>button{width:auto;min-height:27px;padding:3px 7px}}
 @media(max-width:700px){.personal-header .dashboard-profilebar{padding:9px;gap:11px}.personal-header .dashboard-socials{padding-left:0;border-left:0;gap:7px}.personal-header .dashboard-profilebar .avatar{width:56px;height:56px}.personal-header .dashboard-social-icon{width:37px;height:37px}.personal-header .dashboard-social-icon>svg,.personal-header .dashboard-social-icon>.brand-icon{width:19px;height:19px}.personal-header #dashboardSeasonPicker{max-width:125px;font-size:11px;padding:5px}}
+
+/* Season-aware overview: consistent modern controls, no native double arrow. */
+.personal-header #dashboardSeasonPicker,#personalDashboard .dashboard-playlist{
+ appearance:none;-webkit-appearance:none;-moz-appearance:none;
+ color:var(--text);background-color:color-mix(in srgb,var(--control-accent) 11%,var(--panel));
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23ffffff' stroke-opacity='.85' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-position:right 8px center;background-size:14px 14px;background-repeat:no-repeat;
+ border:1px solid color-mix(in srgb,var(--control-accent) 34%,var(--border));border-radius:999px;
+ box-shadow:inset 0 1px 0 color-mix(in srgb,var(--control-accent) 14%,transparent);
+ padding:4px 26px 4px 11px;min-height:29px;line-height:1.15;font-weight:650;cursor:pointer;
+}
+#personalDashboard .dashboard-playlist{min-width:65px}
+.personal-header #dashboardSeasonPicker{min-width:116px;max-width:155px}
+.personal-header #dashboardSeasonPicker:focus-visible,#personalDashboard .dashboard-playlist:focus-visible{outline:2px solid var(--control-accent);outline-offset:2px}
+#personalDashboard .dashboard-playlist option,.personal-header #dashboardSeasonPicker option{background:var(--bg);color:var(--text)}
+.history-scope-label{font-size:9px;color:var(--muted);font-weight:500;white-space:nowrap}
+#personalDashboard[data-view="overview"] .dashboard-chart .dashboard-panel-head h2{flex-wrap:wrap;gap:4px 6px}
+#personalDashboard[data-view="overview"] .dashboard-chart .history-plot svg{filter:none}
+#personalDashboard[data-view="overview"] .dashboard-chart .history-plot{padding:0}
+#personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"] .dashboard-season-track{border-bottom:1px dashed var(--border)}
+#personalDashboard[data-view="overview"] .dashboard-season-row[data-pending="true"]>strong{color:var(--muted)}
+@media(min-width:1000px){
+ #personalDashboard[data-view="overview"] .dashboard-chart #historySvg{height:clamp(145px,13vw,185px)}
+ #personalDashboard[data-view="overview"] .dashboard-chart .history-controls>.history-switch:nth-child(2){min-height:0;align-self:stretch}
+}
+@media(max-width:700px){.personal-header #dashboardSeasonPicker{min-width:90px;max-width:120px;font-size:11px;padding-left:8px;padding-right:23px}.history-scope-label{font-size:8px}}

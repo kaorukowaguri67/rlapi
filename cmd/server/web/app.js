@@ -2910,31 +2910,47 @@ function initRecordedHistory(){
  const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
  if(![1,7,30,90].includes(days))days=7;
  const filtered=m=>data.filter(p=>p.playlist_id===m);
- let historySeason="live";
+ // One canonical season identity. Empty selection follows the verified current season.
+ let selectedSeason="",confirmedSeason="",seasonVerified=false;
  const seasonPicker=$("dashboardSeasonPicker");
- const seasonKey=s=>{const m=String(s||"").match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):"";};
+ const seasonKey=s=>{const m=String(s||"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m&&Number(m[1])>0?"Season "+Number(m[1]):"";};
+ const activeSeason=()=>selectedSeason==="all"?"":selectedSeason||confirmedSeason;
+ const seasonRows=m=>filtered(m).filter(p=>!activeSeason()||seasonKey(p.season)===activeSeason());
+ const seasonSort=(a,b)=>Number(b.slice(7))-Number(a.slice(7));
+ function knownSeasons(){
+  return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(Boolean))].sort(seasonSort);
+ }
  function syncSeasonPicker(){
   if(!seasonPicker)return;
-  const current=seasonKey($("currentSeasonLabel")?.textContent),seasons=[...new Set(data.map(p=>seasonKey(p.season)).filter(Boolean))].sort((a,b)=>Number(b.slice(7))-Number(a.slice(7)));
-  const options=[["live",current||"Live season"],...seasons.map(s=>[s,s+" history"])];
-  if(!options.some(([key])=>key===historySeason))historySeason="live";
-  seasonPicker.replaceChildren(...options.map(([key,label])=>{const el=document.createElement("option");el.value=key;el.textContent=label;return el;}));seasonPicker.value=historySeason;
- }
- function clearSeasonScope(){historySeason="live";if(seasonPicker)seasonPicker.value="live";}
- seasonPicker?.addEventListener("change",()=>{
-  historySeason=seasonPicker.value;custom=null;
-  if(historySeason!=="live"){
-   const records=data.filter(p=>seasonKey(p.season)===historySeason);
-   if(!records.length){clearSeasonScope();return;}
-   const end=Math.min(Date.now(),records.at(-1).t+1);
-   custom={start:Math.max(records[0].t-1,end-90*DAY),end};
+  const verified=seasonKey($("currentSeasonLabel")?.textContent),previous=confirmedSeason;
+  seasonVerified=!!verified;
+  if(verified&&(!confirmedSeason||Number(verified.slice(7))>=Number(confirmedSeason.slice(7))))confirmedSeason=verified;
+  const seasons=knownSeasons();
+  if(selectedSeason&&selectedSeason!=="all"&&!seasons.includes(selectedSeason))selectedSeason="";
+  const entries=seasons.map(s=>[s,s]);entries.push(["all","All seasons"]);
+  const value=activeSeason()||"all",signature=JSON.stringify(entries);
+  if(seasonPicker.dataset.options!==signature){
+   seasonPicker.replaceChildren(...entries.map(([key,label])=>{const el=document.createElement("option");el.value=key;el.textContent=label;return el;}));seasonPicker.dataset.options=signature;
   }
-  setSmart(smartFit);
+  seasonPicker.value=value;
+  seasonPicker.title=seasonVerified?"Choose season. Current season: "+confirmedSeason:"Current season verification unavailable; retained confirmed or recorded history";
+  seasonPicker.setAttribute("aria-label","Season history selector");
+  const host=$("personalDashboard");if(host)host.dataset.seasonScope=activeSeason()||"all";
+  const scopeLabel=$("historyScopeLabel");if(scopeLabel){scopeLabel.textContent=activeSeason()||"All recorded seasons";scopeLabel.hidden=false;}
+  if(previous&&confirmedSeason!==previous&&!selectedSeason){custom=null;setSmart(smartFit);setRangeButtons();}
+  return previous!==confirmedSeason;
+ }
+ function setRangeButtons(){
   root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(!custom&&(b.dataset.historyRange==="all"?90:Number(b.dataset.historyRange))===days)));
-  $("historyCustomButton").setAttribute("aria-pressed","false");render();
+  $("historyCustomButton").setAttribute("aria-pressed",String(!!custom));
+ }
+ seasonPicker?.addEventListener("change",()=>{
+  selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;setSmart(smartFit);setRangeButtons();syncSeasonPicker();render();
  });
- document.addEventListener("rl:season-label",syncSeasonPicker);syncSeasonPicker();
-
+ document.addEventListener("rl:season-label",()=>{
+  const changed=syncSeasonPicker();
+  if(changed&&loaded&&playTimer===null&&!replayActive&&entranceFrame===null){render();void refresh();if(!$("refresh")?.disabled)void loadStats(false,true);}
+ });
  // Official patch v2.80: https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280
  // Schedule markers do not insert artificial MMR observations.
  const officialResets=[{t:Date.UTC(2026,11,14,17),name:"Season 25",official:true}];
@@ -3018,7 +3034,16 @@ function initRecordedHistory(){
   }
   return session;
  }
- function baseWindow(){const end=custom?custom.end:viewNow;return [custom?custom.start:end-days*DAY,end];}
+ function baseWindow(){
+  const scope=activeSeason(),rows=scope?data.filter(p=>seasonKey(p.season)===scope):data;
+  const historical=!!scope&&scope!==confirmedSeason,first=rows[0]?.t,last=rows.at(-1)?.t;
+  let end=custom?custom.end:historical&&Number.isFinite(last)?Math.min(viewNow,last+1):viewNow;
+  if(historical&&Number.isFinite(last))end=Math.min(end,last+1);
+  let start=custom?custom.start:end-days*DAY;
+  if(scope&&Number.isFinite(first))start=Math.max(start,first-1);
+  if(end<=start){if(custom)return [Math.max(0,end-1),end];start=Math.max(0,end-DAY);}
+  return [start,end];
+ }
  // Fit actual recent observations, not empty calendar time.
  function fitRecentWindow(all,start,end,resets=[]){
   const list=all.filter(p=>p.t>=start&&p.t<=end);
@@ -3047,12 +3072,12 @@ function initRecordedHistory(){
  function navigatorScale(){
   const [start,end]=baseWindow(),compressed=smartFit&&!compare;
   if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed)return axisCache.axis;
-  const axis=compressed?smartTimeScale(start,end,[...filtered(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)]):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
+  const axis=compressed?smartTimeScale(start,end,[...seasonRows(mode).map(p=>p.t),...resetMarkers().map(r=>r.t)]):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
   axisCache={data,mode,start,end,compressed,axis};return axis;
  }
  function viewportFractions(){
   if(autoFit&&smartFit&&!compare){
-   const [start,end]=baseWindow(),[a,b]=fitRecentWindow(filtered(mode),start,end,resetMarkers()),axis=navigatorScale();
+   const [start,end]=baseWindow(),[a,b]=fitRecentWindow(seasonRows(mode),start,end,resetMarkers()),axis=navigatorScale();
    return [axis.fraction(a),axis.fraction(b)];
   }
   const width=1/zoom,left=(1-width)*pan;return [left,left+width];
@@ -3081,7 +3106,7 @@ function initRecordedHistory(){
   applyViewport(focus-width*anchor,width);render();
  }
  function drawMini(){
-  const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=filtered(mode).filter(a=>a.t>=start&&a.t<=end);
+  const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=seasonRows(mode).filter(a=>a.t>=start&&a.t<=end);
   mini.replaceChildren();mini.setAttribute("viewBox","0 0 300 56");mini.setAttribute("preserveAspectRatio","none");
   const ruler=$("historyMiniRuler");
   if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"});});
@@ -3096,7 +3121,7 @@ function initRecordedHistory(){
   if(p.length<=60)for(const a of p)node("circle",{cx:x(a.t),cy:y(a.mmr),r:1.8,fill:"var(--history-line)"},mini);
  }
 
- function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return filtered(m).filter(p=>(historySeason==="live"||seasonKey(p.season)===historySeason)&&Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
+ function points(m){const [start,end]=windowFor(),[baseStart,baseEnd]=baseWindow();return seasonRows(m).filter(p=>Number.isFinite(p.t)&&p.t>=Math.max(start,baseStart)&&p.t<=Math.min(end,baseEnd));}
  function deltaText(v){return Number.isFinite(v)?(v>0?"+":"")+number(v):"—";}
  function playbackIcon(playing){
   const button=$("historyPlayPause"),path=button.querySelector("path");button.setAttribute("aria-label",playing?"Pause history":"Play history");button.classList.toggle("is-playing",playing);
@@ -3132,17 +3157,18 @@ function initRecordedHistory(){
  }
  function renderDashboardSummaries(all,stored){
   const recent=$("dashboardRecentRows"),seasons=$("dashboardSeasonRows");if(!recent||!seasons)return;
-  const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=filtered(recentMode);if(historySeason!=="live")all=all.filter(p=>seasonKey(p.season)===historySeason);stored=verifiedPeaks.get(seasonMode);
+  const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=seasonRows(recentMode);stored=verifiedPeaks.get(seasonMode);
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
   for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));const stamp=new Date(p.t).toLocaleString("en-US",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});time.className="recent-time";const exact=document.createElement("span"),relative=document.createElement("span");exact.className="recent-exact";exact.textContent=stamp;relative.className="recent-relative";relative.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":ago<43200?Math.floor(ago/1440)+"d ago":ago<525600?Math.floor(ago/43200)+"mo ago":Math.floor(ago/525600)+"y ago";time.append(exact,relative);time.title="Snapshot observed "+stamp+"; actual match time may be earlier";info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of filtered(seasonMode))addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
+  if(confirmedSeason&&!bySeason.has(confirmedSeason))bySeason.set(confirmedSeason,{season:confirmedSeason,mmr:null,t:0});
   const ordered=[...bySeason.values()].sort((a,b)=>{const an=Number(a.season.match(/\d+/)?.[0]),bn=Number(b.season.match(/\d+/)?.[0]);return Number.isFinite(an)&&Number.isFinite(bn)?an-bn:(a.t||0)-(b.t||0);});
-  const max=Math.max(1,...ordered.map(p=>p.mmr)),best=ordered.find(p=>p.mmr===max),latest=ordered.slice(-5);
+  const max=Math.max(1,...ordered.filter(p=>Number.isFinite(p.mmr)).map(p=>p.mmr)),best=ordered.find(p=>p.mmr===max),latest=ordered.slice(-5);
   const entries=best&&!latest.includes(best)?ordered.filter(p=>p===best||ordered.slice(-4).includes(p)):latest;
-  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";row.dataset.best=String(p.mmr===max);const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=number(p.mmr);value.title=number(p.mmr)+" recorded peak MMR";track.className="dashboard-season-track";bar.style.width=100*p.mmr/max+"%";bar.style.setProperty("--season-percent",100*p.mmr/max+"%");track.append(bar);row.append(name,value,track);seasons.append(row);}
+  for(const p of entries){const row=document.createElement("div");row.className="dashboard-season-row";row.dataset.best=String(Number.isFinite(p.mmr)&&p.mmr===max);row.dataset.pending=String(!Number.isFinite(p.mmr));const name=document.createElement("span"),value=document.createElement("strong"),track=document.createElement("div"),bar=document.createElement("span");name.textContent=p.season.replace(/^Season /,"S");name.title=p.season;value.textContent=number(p.mmr);value.title=Number.isFinite(p.mmr)?number(p.mmr)+" recorded peak MMR":"Waiting for first recorded MMR in this season";track.className="dashboard-season-track";bar.style.width="100%";bar.style.setProperty("--season-percent",(Number.isFinite(p.mmr)?100*p.mmr/max:0)+"%");track.append(bar);row.append(name,value,track);seasons.append(row);}
   if(!entries.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded season peaks":"Loading season history…";seasons.append(empty);}
  }
  function visiblePeakPoint(points){return points.reduce((best,p)=>!best||p.mmr>best.mmr?p:best,null);}
@@ -3154,13 +3180,13 @@ function initRecordedHistory(){
   return {mmr,t:Number.isFinite(t)?t:null,point:point&&point.t===t?point:null};
  }
  function peakAxisBounds(values,full,reference){
-  const low=Math.min(...values),high=Math.max(...values,full&&Number.isFinite(reference)?reference:-Infinity),padding=Math.max(8,(high-low)*.13),step=Math.max(5,Math.ceil((high-low+2*padding)/4/5)*5);
+  const low=Math.min(...values),high=Math.max(...values,full&&Number.isFinite(reference)?reference:-Infinity),padding=Math.max(8,(high-low)*.13),raw=Math.max(5,(high-low+2*padding)/4),power=10**Math.floor(Math.log10(raw)),step=([1,2,2.5,5,10].find(n=>n*power>=raw)||10)*power;
   return {lo:Math.max(0,Math.floor((low-padding)/step)*step),hi:Math.ceil((high+padding)/step)*step,step};
  }
  function render(){
   viewNow=Date.now();stopEntrance();stop();clearReplay();replayRect=null;tip.hidden=true;selected=-1;svg.replaceChildren();cursorGroup=cursorLine=cursorDot=null;visible=points(mode);coords=[];replayDistances=[];plotWidth=plot.clientWidth;plotHeight=0;updateZoom();drawMini();
-  const all=filtered(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);rangePeakPoint=rangePeak;
-  const storedPeak=verifiedPeaks.get(mode),historical=historicalPeakRecord(all,storedPeak),reference=historical.mmr,hasReference=Number.isFinite(reference);historicalPeakPoint=historical.point;
+  const all=seasonRows(mode),peak=visiblePeakPoint(all),rangePeak=visiblePeakPoint(visible);rangePeakPoint=rangePeak;
+  const storedPeak=verifiedPeaks.get(mode),historical=historicalPeakRecord(filtered(mode),storedPeak),reference=historical.mmr,hasReference=Number.isFinite(reference);historicalPeakPoint=historical.point;
   const peakButton=$("historyPeakScale");peakButton.disabled=!hasReference;peakButton.title=hasReference?(peakScale?"Full scale includes historical peak of "+number(reference)+" MMR; click to fit visible MMR":"Fit visible MMR; click to include historical peak of "+number(reference)+" MMR"):"No historical peak available yet";
   const latest=visible.at(-1),first=visible[0];
   set("historyCurrent",number(all.at(-1)?.mmr));$("historyCurrent").title=all.length?"Latest stored snapshot · "+fmtDate(all.at(-1).t):"No stored MMR";set("historyDelta",deltaText(first&&latest?latest.mmr-first.mmr:NaN));set("historyPeak",number(visible.length?Math.max(...visible.map(p=>p.mmr)):NaN));
@@ -3175,7 +3201,7 @@ function initRecordedHistory(){
   const promotions=visible.filter((p,i)=>i>0&&Number.isInteger(p.tier)&&Number.isInteger(visible[i-1].tier)&&visible[i-1].tier>0&&p.tier>visible[i-1].tier&&p.season&&p.season===visible[i-1].season&&!["season_change","counter_reset"].includes(p.event));
   for(const p of promotions.slice(-8)){const badge=document.createElement("span");badge.textContent="🏆 "+rankName(p.tier)+" · "+fmtDate(p.t);milestones.appendChild(badge);}
   milestones.hidden=!promotions.length;
-  const now=Date.now(),midnight=new Date(now);midnight.setHours(0,0,0,0);
+  const now=activeSeason()&&activeSeason()!==confirmedSeason?(all.at(-1)?.t||Date.now()):Date.now(),midnight=new Date(now);midnight.setHours(0,0,0,0);
   for(const [id,start] of [["historyToday",midnight.getTime()],["historyWeek",now-7*DAY]]){
    const result=periodMatchStats(all,start,now),el=$(id);
    set(id,result.matches?deltaText(result.net):"—");set(id+"Note",(result.matches?result.matches+" observed matches":"No confirmed match interval")+((result.resetIntervals+result.unknownIntervals+result.boundaryIntervals)?" · partial data":""));
@@ -3218,12 +3244,12 @@ function initRecordedHistory(){
   recovery.textContent=drop>0&&latest?"Recovery: "+number(Math.max(0,Math.min(drop,latest.mmr-trough)))+" / "+number(drop)+" MMR since observed drawdown":"Recovery: no recorded drawdown in this window";
 
   const compact=document.getElementById("personalDashboard")?.dataset.view==="overview";
-  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=43,r=w-15,t=compact?12:25,b=h-(compact?25:35);
+  const w=Math.max(100,plot.clientWidth),h=Math.max(100,svg.clientHeight),l=compact?44:43,r=w-12,t=compact?10:25,b=h-(compact?24:35);
   svg.setAttribute("viewBox","0 0 "+w+" "+h);plotHeight=h;scrub.max=Math.max(0,visible.length-1);scrub.value=Math.max(0,visible.length-1);scrub.disabled=!visible.length;
   const modes=compare?[mode,...[10,11,13].filter(m=>m!==mode)]:[mode],series=modes.map(m=>({m,p:points(m)})).filter(a=>a.p.length);
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":"No recorded snapshots in this range","middle");const [start,end]=windowFor();drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
-  for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-5,yy+4,Math.round(v),"end");}
+  for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
   const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
   const ticks=w>360?4:2,tickLabels=[];for(let i=0;i<=ticks;i++){const at=axis.time(va+(vb-va)*i/ticks),value=axisTime(at);tickLabels.push({i,value});}for(const {i,value} of tickLabels){if(compact&&i>0&&i<ticks&&(value===tickLabels[i-1].value||value===tickLabels.at(-1).value))continue;label(l+(r-l)*i/ticks,h-10,value,i===0?"start":i===ticks?"end":"middle");}
   if(ranks&&!compare&&!compact){
@@ -3244,9 +3270,9 @@ function initRecordedHistory(){
   for(const a of series){
    const c=a.m===mode?"var(--history-line)":palette[a.m];const ps=a.p.map(p=>({x:x(p.t),y:y(p.mmr)}));
    if(a.m===mode)coords=ps;
-   if(compact&&a.m===mode&&ps.length>1){const grad=node("linearGradient",{id:"overviewGraphFill",x1:"0",y1:"0",x2:"0",y2:"1"},defs);node("stop",{offset:"0%","stop-color":c,"stop-opacity":.36},grad);node("stop",{offset:"100%","stop-color":c,"stop-opacity":.015},grad);let run=[];const fillRun=()=>{if(run.length>1)node("path",{d:"M "+run[0].x+" "+b+" L "+run.map(p=>p.x+" "+p.y).join(" L ")+" L "+run.at(-1).x+" "+b+" Z",fill:"url(#overviewGraphFill)","pointer-events":"none"},replaySeries);run=[];};for(let i=0;i<ps.length;i++){if(i&&crossedReset(a.p[i-1],a.p[i]))fillRun();run.push(ps[i]);}fillRun();}
-   for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,reset=crossedReset(a.p[i-1],a.p[i]),stroke=reset?"#ff626b":dynamic&&a.m===mode&&!compare&&!compact?(d>0?"var(--mmr-gain,#45c994)":d<0?"var(--mmr-loss,#f27180)":c):c;const segment=node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":2.4,"stroke-linecap":"round",...((reset||a.p[i].t-a.p[i-1].t>45*60000)?{"stroke-dasharray":"5 5","stroke-opacity":reset?1:.55}:{})},replaySeries);if(reset){const title=node("title",{},segment);title.textContent="Reset interval · observed "+number(a.p[i-1].mmr)+" → "+number(a.p[i].mmr)+" MMR · not a single-match result";}}
-   if(ps.length<=45||compact){const stride=compact?Math.max(1,Math.ceil(ps.length/36)):1;for(let i=0;i<ps.length;i+=stride){const p=ps[i];node("circle",{cx:p.x,cy:p.y,r:compact?2.2:ps.length<16?3.2:2,fill:c,stroke:compact?"var(--text)":"var(--panel2)","stroke-width":compact?.6:1},replaySeries);}}
+   if(compact&&a.m===mode&&ps.length>1){const grad=node("linearGradient",{id:"overviewGraphFill",gradientUnits:"userSpaceOnUse",x1:0,y1:t,x2:0,y2:b},defs);node("stop",{offset:"0%","stop-color":c,"stop-opacity":.27},grad);node("stop",{offset:"100%","stop-color":c,"stop-opacity":.015},grad);let run=[];const fillRun=()=>{if(run.length>1)node("path",{d:"M "+run[0].x+" "+b+" L "+run.map(p=>p.x+" "+p.y).join(" L ")+" L "+run.at(-1).x+" "+b+" Z",fill:"url(#overviewGraphFill)","pointer-events":"none"},replaySeries);run=[];};for(let i=0;i<ps.length;i++){if(i&&crossedReset(a.p[i-1],a.p[i]))fillRun();run.push(ps[i]);}fillRun();}
+   for(let i=1;i<ps.length;i++){const p=ps[i-1],q=ps[i],d=a.p[i].mmr-a.p[i-1].mmr,reset=crossedReset(a.p[i-1],a.p[i]),stroke=reset?"#ff626b":dynamic&&a.m===mode&&!compare&&!compact?(d>0?"var(--mmr-gain,#45c994)":d<0?"var(--mmr-loss,#f27180)":c):c;const segment=node("line",{x1:p.x,y1:p.y,x2:q.x,y2:q.y,stroke,"stroke-width":compact?1.8:2.4,"stroke-linecap":"round",...((reset||(!compact&&a.p[i].t-a.p[i-1].t>45*60000))?{"stroke-dasharray":"5 5","stroke-opacity":reset?1:.55}:{})},replaySeries);if(reset){const title=node("title",{},segment);title.textContent="Reset interval · observed "+number(a.p[i-1].mmr)+" → "+number(a.p[i].mmr)+" MMR · not a single-match result";}}
+   if(ps.length<=45||compact){const stride=compact?Math.max(1,Math.ceil(ps.length/18)):1;let previousX=-Infinity;for(let i=0;i<ps.length;i+=stride){const p=ps[i];if(compact&&p.x-previousX<13)continue;previousX=p.x;node("circle",{cx:p.x,cy:p.y,r:compact?1.8:ps.length<16?3.2:2,fill:c,stroke:compact?"var(--text)":"var(--panel2)","stroke-width":compact?.4:1},replaySeries);}}
    if(ps.length){const p=ps.at(-1);node("circle",{cx:p.x,cy:p.y,r:4.3,fill:c,stroke:"var(--panel2)","stroke-width":1.5},replaySeries);}
   }
   drawResetMarkers(start,end,l,r,t,b,x);
@@ -3275,13 +3301,13 @@ function initRecordedHistory(){
  root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));render();}));
  $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
  for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
- root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{clearSeasonScope();custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");render();});});
  $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
- window.addEventListener("rl-historical-peaks-updated",()=>{renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode));if(playTimer===null&&!replayActive&&entranceFrame===null)render();});
+ window.addEventListener("rl-historical-peaks-updated",()=>{syncSeasonPicker();renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode));if(playTimer===null&&!replayActive&&entranceFrame===null)render();});
   $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,all=filtered(mode),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
  const mini=$("historyMinimap");let drag=null,dragFrame=0;
  mini.tabIndex=0;mini.setAttribute("aria-label","Timeline navigator: drag viewport or its edges; use arrow keys to pan");
@@ -3340,7 +3366,7 @@ function initRecordedHistory(){
  rangePanel.querySelectorAll("[data-range-days]").forEach(b=>b.addEventListener("click",()=>pickDays(Number(b.dataset.rangeDays))));
  rangePanel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeRange(true);}else if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!rangeApply.disabled){e.preventDefault();rangeApply.click();}});
  root.querySelectorAll("[data-history-range]").forEach(b=>b.addEventListener("click",()=>closeRange()));
- rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;clearSeasonScope();custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
+ rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);render();});
  pickDays(7);
  function updateSelection(){
   const panel=$("historySelection"),a=$("historySelectionStart"),b=$("historySelectionEnd");
