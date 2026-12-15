@@ -29,7 +29,7 @@ var modelSources=map[int]string{
 22: "https://www.reddit.com/r/RocketLeague/comments/1u46v1d/season_22_rank_distribution/",
 23: "https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/",
 }
-const rankModelVersion="historical-weighted-v1"
+const rankModelVersion="historical-validated-v1"
 type rankModelRow struct {
  Tier int `json:"tier"`
  Percent float64 `json:"percent"`
@@ -49,6 +49,7 @@ type rankModelResult struct {
  SourceURLs []string `json:"source_urls"`
  BaselineSeasons []int `json:"baseline_seasons"`
  Weights []float64 `json:"weights"`
+ Strategy string `json:"strategy"`
  Confidence string `json:"confidence"`
  LiveCalibration bool `json:"live_calibration"`
  LiveCalibrationReason string `json:"live_calibration_reason"`
@@ -83,7 +84,7 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
  if exact,ok:=modelHistorical[season][playlist];ok{
   // Preserve the published percentages to their original precision. Normalize
   // only for the cumulative statistic, since the printed source rounds tiers.
-  a=exact;d.Source="Psyonix";d.SourceURLs=[]string{modelSources[season]};d.BaselineSeasons=[]int{season};d.Weights=[]float64{1};d.Confidence="official historical";d.SeasonVerified=true;d.PlaylistVerified=true;d.CollectionMethod="official-historical"
+  a=exact;d.Source="Psyonix";d.SourceURLs=[]string{modelSources[season]};d.BaselineSeasons=[]int{season};d.Weights=[]float64{1};d.Confidence="official historical";d.Strategy="published table";d.SeasonVerified=true;d.PlaylistVerified=true;d.CollectionMethod="official-historical"
  }else{
   // No estimates for unknown/future seasons or unidentified historical gaps.
   if season!=active||season<=23{return d,fmt.Errorf("No verified historical distribution for this season")}
@@ -97,6 +98,17 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
  actual,e:=modelNormalize(modelHistorical[23][playlist]);if e!=nil{return d,e}
  latest,e:=modelNormalize(modelHistorical[22][playlist]);if e!=nil{return d,e}
  d.BacktestSeason=23;d.BacktestMAE=modelMAE(pred,actual);d.BacktestLatestMAE=modelMAE(latest,actual)
+ if d.Estimated{
+  d.Strategy="recency-weighted S21–23"
+  // This single holdout is used for model selection, not an independent
+  // validation of current-season accuracy. Retain all three seasons for the
+  // descriptive historical range even when the most recent baseline wins.
+  if d.BacktestLatestMAE<d.BacktestMAE{
+   d.Strategy="latest official season (S23)"
+   d.Weights=[]float64{0,0,1}
+   a,e=modelNormalize(modelHistorical[23][playlist]);if e!=nil{return d,e}
+  }
+ }
  norm,e:=modelNormalize(a);if e!=nil{return d,e}
  historicalTails:=make([][22]float64,0,3)
  for _,s:=range d.BaselineSeasons{

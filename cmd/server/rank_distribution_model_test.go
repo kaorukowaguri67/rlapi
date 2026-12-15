@@ -6,6 +6,7 @@ func TestRankModelAllPlaylists(t *testing.T){
   sum:=0.0;prev:=101.0
   for i,r:=range d.Ranks{sum+=r.Percent;if r.Tier!=i+1||r.Percent<0||r.TopPercent>prev||r.HistoricalTopLow>r.HistoricalTopHigh{t.Fatal("invalid rank row")};prev=r.TopPercent}
   if math.Abs(sum-100)>1e-8||math.Abs(d.Ranks[0].TopPercent-100)>1e-8{t.Fatal("not normalized")}
+  if d.BacktestLatestMAE<d.BacktestMAE&&(d.Weights[2]!=1||d.Weights[0]!=0||d.Weights[1]!=0){t.Fatal("did not select better historical baseline")}
  }
 }
 func TestRankModelHistoricalAndScope(t *testing.T){
