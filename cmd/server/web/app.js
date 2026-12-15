@@ -1236,6 +1236,29 @@ function playRibbon(onPeak) {
 }
 let fxBusy=false;
 let queuedTheme;
+let themeScrollRelease=null;
+function lockThemeScroll(){
+ if(themeScrollRelease)return;
+ const root=document.documentElement,body=document.body;
+ if(root.classList.contains("boot-scroll-lock"))return;
+ const x=window.scrollX,y=window.scrollY;
+ const prior=body.style.getPropertyValue("--theme-lock-y"),priority=body.style.getPropertyPriority("--theme-lock-y");
+ const block=e=>{if(e.cancelable)e.preventDefault();};
+ const blockKey=e=>{if(["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"," "].includes(e.key))block(e);};
+ body.style.setProperty("--theme-lock-y",(-y)+"px");
+ root.classList.add("theme-scroll-lock");
+ window.addEventListener("wheel",block,{passive:false,capture:true});
+ window.addEventListener("touchmove",block,{passive:false,capture:true});
+ window.addEventListener("keydown",blockKey,true);
+ themeScrollRelease=()=>{
+  root.classList.remove("theme-scroll-lock");
+  if(prior)body.style.setProperty("--theme-lock-y",prior,priority);else body.style.removeProperty("--theme-lock-y");
+  window.removeEventListener("wheel",block,true);window.removeEventListener("touchmove",block,true);window.removeEventListener("keydown",blockKey,true);
+  window.scrollTo({left:x,top:y,behavior:"instant"});
+  themeScrollRelease=null;
+ };
+}
+function releaseThemeScroll(){themeScrollRelease?.();}
 function applyQueuedTheme(){
   if(!queuedTheme)return;
   const next=queuedTheme;
@@ -1252,11 +1275,12 @@ function switchTheme(name) {
   rlPerf.begin("Theme switch "+name,5500);
   if(reduceMotion || name==="purple" || SECRET_THEMES.indexOf(name)<0) { applyTheme(name); return; }
   fxBusy=true;
+  lockThemeScroll();
   const effect=name==="naruto"?playScroll:playRibbon;
   const task=rlPerf.taskStart("Theme transition",12000);
-  effect(()=>applyTheme(name),artwork)
+  Promise.resolve().then(()=>effect(()=>applyTheme(name),artwork))
     .catch(err=>rlPerf.fault("Theme transition failed",err))
-    .finally(()=>{fxBusy=false;rlPerf.taskEnd(task);applyQueuedTheme();});
+    .finally(()=>{fxBusy=false;rlPerf.taskEnd(task);try{applyQueuedTheme();}finally{if(!fxBusy)releaseThemeScroll();}});
 }
 
 /* ---------- Theme popup ---------- */
@@ -3048,6 +3072,17 @@ function initLiveLeaderboard(){
  void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
 }
 
+function trackedTierPositionRange(source,season,playlist,tier){
+ const key=v=>{const m=String(v??"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m?"Season "+Number(m[1]):"";};
+ const confirmed=source?.collection_method==="owner-pasted-table"&&source?.season_confirmation==="owner";
+ if(!season||key(source?.season)!==season||Number(source?.playlist_id)!==playlist||source?.playlist_verified!==true||!(source.season_verified===true||confirmed)||!Number.isInteger(tier)||tier<1||tier>22)return null;
+ const rows=source.ranks,total=source.total_players;
+ if(!Array.isArray(rows)||rows.length!==22||!Number.isSafeInteger(total)||total<=0||new Set(rows.map(r=>r.tier)).size!==22||rows.some(r=>!Number.isInteger(r.tier)||r.tier<1||r.tier>22||!Number.isSafeInteger(r.players)||r.players<0)||rows.reduce((n,r)=>n+r.players,0)!==total)return null;
+ const own=rows.find(r=>r.tier===tier);if(!own||own.players===0)return null;
+ const above=rows.filter(r=>r.tier>tier).reduce((n,r)=>n+r.players,0);
+ return {best:above+1,worst:above+own.players,total};
+}
+
 function initRankingDashboard(){
  const $=id=>document.getElementById(id),root=$("personalDashboard");if(!$("rankingGlobal"))return;
  const modes=[10,11,13],labels={10:"1v1",11:"2v2",13:"3v3"},boards=new Map(),distributions=new Map(),distributionModels=new Map(),positionHistory=new Map();
@@ -3114,12 +3149,17 @@ function initRankingDashboard(){
   const rank=currentRank(selected,s);badge($("rankingGlobalBadge"),rank?.tier);text("rankingGlobalTier",rank?rankName(rank.tier):"—");
   const global=matching?d.groups?.find(g=>g.global&&g.conflict_count===0):null,listed=global?.players||[],cutoff=listed.filter(p=>Number.isFinite(p.mmr)&&Number.isInteger(p.position)).at(-1);
   const below=position===null&&matching&&!d.stale&&cutoff&&Number.isFinite(d.tracked?.mmr)&&d.tracked.mmr<cutoff.mmr;
-  text("rankingPosition",now?"#"+fmt(now):below?"> #"+fmt(cutoff.position):"—");
-  text("rankingPositionNote",now?(position===null||d?.stale||!live?"Last recorded global listed position":"Global listed position"):below?"Below returned global leaderboard · exact rank unknown":!s?"Select a season":matching?"Not listed · exact global rank unavailable":"Awaiting same-season leaderboard");
-  $("rankingPosition").title=below?"Your MMR is below the last returned global leaderboard entry; this is a lower bound, not an exact rank.":"Listed positions are not independently verified worldwide ranks.";
-  setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",now?"#"+fmt(now):"—");setDelta($("rankingCompareDelta"),change,change===null?"":" positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,change===null?"":"%");
+  const estimate=now===null?trackedTierPositionRange(distributions.get(selected)?.data,s,selected,rank?.tier):null;
+  const range=estimate?(estimate.best===estimate.worst?"≈ #"+fmt(estimate.best):"≈ #"+fmt(estimate.best)+"–"+fmt(estimate.worst)):null;
+  const combined=matching&&Number.isInteger(d.combined_position)&&d.combined_position>0?d.combined_position:null;
+  const display=now?"#"+fmt(now):range||(below?"> #"+fmt(cutoff.position):combined?"#"+fmt(combined):matching?"Not listed":"—");
+  const kind=now?"listed":estimate?"estimated":below?"bound":combined?"combined":"unknown";
+  const note=now?(position===null||d?.stale||!live?"Last recorded global listed position":"Global listed position"):estimate?"Estimated rank range · Tracker sample":below?"Outside returned global list":combined?"Combined returned list · not global":!s?"Select a season":matching?"Exact global rank unavailable":"Awaiting same-season leaderboard";
+  const title=estimate?"Rank-tier range among "+fmt(estimate.total)+" Tracker accounts in this season and playlist; not an exact or worldwide rank.":below?"Your MMR is below the last returned global leaderboard entry; this is a lower bound, not an exact rank.":combined?"Position among combined returned platform accounts only.":"Listed positions are not independently verified worldwide ranks.";
+  text("rankingPosition",display);text("rankingPositionNote",note);$("rankingPosition").dataset.kind=kind;$("rankingPosition").title=title;$("rankingPositionNote").title=title;
+  setDelta($("rankingPositionChange"),change,"");text("rankingCompareBefore",base?"#"+fmt(base.position):"—");text("rankingCompareNow",live?display:now?"#"+fmt(now):"—");$("rankingCompareNow").dataset.kind=live?kind:"listed";$("rankingCompareNow").title=live?title:"Last recorded global listed position";setDelta($("rankingCompareDelta"),change,change===null?"":" positions");setDelta($("rankingComparePercent"),change===null?null:Math.round(change/base.position*1000)/10,change===null?"":"%");
   const comparison=$("rankingComparison");comparison.dataset.sign=change>0?"gain":change<0?"loss":"neutral";comparison.title=change===null?"Needs same-season global listed positions now and 7 days ago":"Change in global listed positions over 7 days";if(change===null)text("rankingCompareDelta","Awaiting 7-day data");else $("rankingComparePercent").textContent=(change>0?"▲ +":change<0?"▼ −":"")+Math.abs(change/base.position*100).toFixed(1)+"%";
-  comparison.querySelector(".ranking-compare-row>div:last-child small").textContent=live?"Today":"Last recorded";
+  comparison.querySelector(".ranking-compare-row>div:last-child small").textContent=live?(kind==="estimated"?"Today · estimated":kind==="combined"?"Today · combined":kind==="bound"?"Today · lower bound":"Today"):"Last recorded";
   const svg=$("rankingProgressionGraph"),NS="http://www.w3.org/2000/svg";svg.replaceChildren();
   const el=(tag,attrs,value)=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(value!==undefined)n.textContent=value;svg.append(n);return n;};
   const obs=observations.slice(-90);

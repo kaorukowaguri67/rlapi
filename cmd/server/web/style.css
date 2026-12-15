@@ -2327,12 +2327,12 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 #rankingPercentileValue{color:#f6d878;text-shadow:0 0 16px #e7b74465;font-weight:800;letter-spacing:-.045em;white-space:nowrap}
 #rankingPercentile .ranking-laurel{width:clamp(24px,3.3vw,54px);height:auto;color:#e9c96c;filter:drop-shadow(0 0 5px #bd872c66)}
 #rankingPercentile .ranking-percentile-track{height:14px;position:relative;overflow:visible;border:1px solid color-mix(in srgb,var(--control-accent) 52%,var(--border));background:color-mix(in srgb,var(--control-accent) 12%,var(--panel2));margin:5px 0 9px;box-shadow:inset 0 1px 5px #0005}
-#rankingPercentileFill{position:relative;background:linear-gradient(180deg,#f0b7ff 0%,var(--control-accent) 48%,color-mix(in srgb,var(--control-accent) 72%,#321442) 100%);box-shadow:0 0 10px color-mix(in srgb,var(--control-accent) 80%,transparent),inset 0 1px 2px #fff9;transition:width .35s ease}
+#rankingPercentileFill{position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--control-accent) 65%,white) 0%,var(--control-accent) 48%,color-mix(in srgb,var(--control-accent) 72%,var(--panel2)) 100%);box-shadow:0 0 10px color-mix(in srgb,var(--control-accent) 80%,transparent),inset 0 1px 2px #fff9;transition:width .35s ease}
 #rankingPercentileFill:not([hidden])::after{content:"";position:absolute;right:-1px;top:50%;transform:translateY(-50%);width:13px;height:13px;background:#fff;border-radius:50%;box-shadow:0 0 7px #fff,0 0 14px var(--control-accent)}
 #rankingPercentileFill[hidden]{display:none}
 #rankingPercentile .ranking-percentile-caption{display:flex;align-items:center;justify-content:center;gap:8px;min-height:33px;padding:6px 8px;background:linear-gradient(180deg,color-mix(in srgb,var(--control-accent) 10%,var(--panel2)),var(--panel2));font-size:clamp(11px,1vw,14px)}
-#rankingPercentileCaption svg{width:20px;height:20px;color:#efb8fa;flex:none}
-#rankingPercentileCaption strong{color:#e9a1f8;font-weight:800}
+#rankingPercentileCaption svg{width:20px;height:20px;color:var(--control-accent);flex:none}
+#rankingPercentileCaption strong{color:var(--control-accent);font-weight:800}
 #personalDashboard[data-view="rankings"] #boardRows .ranking-board-change{font-weight:700;text-align:right;padding-right:7px!important;font-variant-numeric:tabular-nums;white-space:nowrap}
 #personalDashboard[data-view="rankings"] #boardRows th:last-child{text-align:right;padding-right:7px}
 #rankingComparison .ranking-compare-change{background:color-mix(in srgb,var(--panel2) 92%,var(--control-accent))}
@@ -2340,3 +2340,9 @@ main:has(#personalDashboard[data-view="history"]){container-type:inline-size}
 #rankingComparison[data-sign="loss"] .ranking-compare-change{border-color:#f1758944;background:color-mix(in srgb,#f17589 9%,var(--panel2))}
 #rankingComparison[data-sign="neutral"] #rankingComparePercent{display:none}
 @media(prefers-reduced-motion:reduce){#rankingPercentileFill{transition:none}}
+
+/* Keep the page at its existing offset throughout selector animations, including iOS rubber-band scrolling. */
+html.theme-scroll-lock,html.theme-scroll-lock body{overflow:hidden!important;overscroll-behavior:none!important;touch-action:none!important;scroll-behavior:auto!important}
+html.theme-scroll-lock body{position:fixed!important;top:var(--theme-lock-y,0px)!important;left:0!important;right:0!important;width:100%!important}
+#rankingPosition[data-kind="estimated"],#rankingPosition[data-kind="unknown"],#rankingPosition[data-kind="combined"],#rankingPosition[data-kind="bound"]{font-size:clamp(18px,2.1vw,34px);white-space:normal;overflow-wrap:anywhere;text-align:center}
+#rankingCompareNow[data-kind="estimated"],#rankingCompareNow[data-kind="unknown"],#rankingCompareNow[data-kind="combined"],#rankingCompareNow[data-kind="bound"]{font-size:clamp(15px,1.3vw,23px);text-align:center;overflow-wrap:anywhere}
