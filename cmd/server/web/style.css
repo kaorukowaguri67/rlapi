@@ -2088,3 +2088,17 @@ main:has(.personal-dashboard){box-sizing:border-box;max-width:100%;min-width:0}
 @media(min-width:701px) and (max-width:999px){#personalDashboard[data-view="history"] .history-timeline-card{grid-column:1/-1;grid-row:1}#personalDashboard[data-view="history"] .history-rank-card{grid-column:1/8;grid-row:2}#personalDashboard[data-view="history"] .history-streak-card{grid-column:8/13;grid-row:2}#personalDashboard[data-view="history"] .history-table-card{grid-column:1/-1;grid-row:3}#personalDashboard[data-view="history"] .history-session-card{grid-column:1/7;grid-row:4}#personalDashboard[data-view="history"] .history-weekly-card{grid-column:7/13;grid-row:4}#personalDashboard[data-view="history"]>.dashboard-history{grid-column:1/-1;grid-row:5}}
 @media(max-width:700px){#personalDashboard[data-view="history"]{--hi-pad:10px;--hi-gap:9px}#personalDashboard[data-view="history"] .history-match-table{font-size:10px}.history-match-table td{padding:5px 2px}.history-match-mode>span{max-width:73px;white-space:normal}.history-rank-art{max-width:100px}.history-table-rank{width:20px;height:20px}#personalDashboard[data-view="history"] .history-timeline-total{font-size:10px}.history-rank-content{min-height:100px}}
 @media(max-width:540px){#personalDashboard[data-view="history"] .dashboard-chart .history-graph-layout{grid-template-columns:minmax(0,1fr)}#personalDashboard[data-view="history"] .history-compact-stats>div{padding:5px;gap:4px}.history-stat-copy small{font-size:9px}.history-stat-copy strong{font-size:15px!important}}
+
+/* Match information remains inside the existing theme-aware modal. */
+.replay-warning-dialog[data-panel="choose"] .replay-warning-icon,.replay-warning-dialog[data-panel="details"] .replay-warning-icon{display:none}
+.replay-warning-dialog [hidden]{display:none!important}
+.replay-warning-dialog .replay-choice-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.replay-modal-details{display:grid;gap:0;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--panel2);overflow:hidden;margin:12px 0}
+.replay-detail-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px}
+.replay-detail-row span{color:var(--muted);flex:0 0 auto}
+.replay-detail-row strong{text-align:right;overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
+.replay-detail-row strong[data-mmr-sign="gain"]{color:#68e5a2}
+.replay-detail-row strong[data-mmr-sign="loss"]{color:#ff8197}
+.replay-modal-details .history-subnote{padding:8px 10px;margin:0}
+.history-activity-copy{min-width:0}
+.history-activity-copy strong{font-variant-numeric:tabular-nums;white-space:normal}
