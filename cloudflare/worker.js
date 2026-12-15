@@ -335,10 +335,10 @@ export default {
     return json({error:"Not found"},404);
   },
   async scheduled(event,env,ctx) {
-    // Existing MMR cron already fires at 03:00 UTC. Daily claim prevents duplicate requests.
-    // Opt in after deployment and source permission are confirmed.
+    // Check eligibility on the existing hourly tick; the durable D1 claim
+    // allows at most one upstream attempt per playlist in any 24-hour period.
     const tick=new Date(event.scheduledTime);
-    if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCHours()===3&&tick.getUTCMinutes()===0){
+    if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCMinutes()===0){
       ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed",String(e))));
     }
     try {
