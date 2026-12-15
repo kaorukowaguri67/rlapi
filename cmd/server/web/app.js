@@ -1823,6 +1823,15 @@ function updateRewards(data) {
     levels&&levels.SeasonLevel!==undefined?formatNumber(levels.SeasonLevel):DASH;
   document.getElementById("rewardWins").textContent=
     levels&&levels.SeasonLevelWins!==undefined?formatNumber(levels.SeasonLevelWins):DASH;
+  const wins=levels?.SeasonLevelWins,number=Number(wins),valid=wins!=null&&wins!==""&&Number.isInteger(number)&&number>=0&&number<=10;
+  const winLabel=document.getElementById("rewardWins");
+  let progress=document.getElementById("rewardProgress");
+  if(!progress&&winLabel){
+    progress=createElement("div","reward-progress");
+    progress.id="rewardProgress";progress.setAttribute("role","progressbar");progress.setAttribute("aria-label","Reward tier wins");progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax","10");progress.appendChild(createElement("span"));
+    winLabel.before(progress);
+  }
+  if(progress){progress.hidden=!valid;if(valid){progress.setAttribute("aria-valuenow",String(number));progress.firstElementChild.style.width=number*10+"%";winLabel.textContent=number+" / 10";}else progress.removeAttribute("aria-valuenow");}
 }
 function renderSkills(skills,data) {
   const mainModes=document.getElementById("mainModes");
