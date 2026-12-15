@@ -3715,7 +3715,7 @@ function initRecordedHistory(){
  function renderHistoryDashboard(){
   const host=$("personalDashboard");if(host?.dataset.view!=="history")return;
   const playlist=Number($("historyRankMode").value)||11,scope=activeSeason(),rows=seasonRows(playlist),intervals=recordedIntervals(rows),latest=rows.at(-1),historical=!!scope&&scope!==confirmedSeason,live=scope&&scope===confirmedSeason?historyLiveRanks.get(playlist):null;
-  const rank=$("historyRankContent"),tier=live?.tier??latest?.tier,mmr=live?.mmr??latest?.mmr;const rankPicker=$("historyRankMode");rankPicker.remove();rank.replaceChildren();
+  const rank=$("historyRankContent"),tier=live?.tier??latest?.tier,mmr=live?.mmr??latest?.mmr;const rankSelect=$("historyRankMode"),rankPicker=rankSelect.closest(".rl-select-wrap")||rankSelect;rankPicker.remove();rank.replaceChildren();
   const rankArt=hx("div","history-rank-art");
   if(Number.isInteger(tier)&&tier>=0&&tier<=22){const emblem=rankBadgeImage(tier,"history-rank-emblem");emblem.loading="eager";rankArt.append(emblem);for(const item of document.querySelectorAll("#featured .overview-laurel")){const leaf=item.cloneNode(true);leaf.classList.add("history-rank-laurel");rankArt.append(leaf);}}
   rank.append(rankArt);
@@ -4228,7 +4228,7 @@ function initThemedDropdowns(){
   el.addEventListener("input",()=>syncProxy(el));el.addEventListener("change",()=>syncProxy(el));
  }
  function syncAll(){
-  for(const [el,p] of proxies){if(!el.isConnected){if(source===el)close(false);proxies.delete(el);p.wrap.remove();}else syncProxy(el);}
+  for(const [el,p] of proxies){if(!el.isConnected||el.parentElement!==p.wrap){if(source===el)close(false);proxies.delete(el);p.wrap.remove();}else syncProxy(el);}
   document.querySelectorAll("select").forEach(enhance);
  }
  function labelOf(el){const aria=el.getAttribute("aria-label");if(aria)return aria;const labelled=el.getAttribute("aria-labelledby");if(labelled){const text=labelled.split(/\s+/).map(id=>document.getElementById(id)?.textContent||"").join(" ").trim();if(text)return text;}const lab=el.labels?.[0];if(lab){const clone=lab.cloneNode(true);clone.querySelectorAll("select,input,button").forEach(n=>n.remove());const txt=clone.textContent.trim();if(txt)return txt;}return "Choose option";}
