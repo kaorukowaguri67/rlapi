@@ -2873,7 +2873,7 @@ function initAutoStats(){
  window.addEventListener("pageshow",()=>{sync();if(available()&&!running)schedule(0);});
  sync();
 }
-function dashboardVisible(panel,view){return view==="overview"&&!["history-only","rankings-only"].includes(panel)||view==="rankings"&&["rankings","rankings-only"].includes(panel)||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&["history","recent","seasons"].includes(panel);}
+function dashboardVisible(panel,view){return view==="overview"&&!["history-only","rankings-only"].includes(panel)||view==="rankings"&&["rankings","rankings-only"].includes(panel)||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&panel==="history";}
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
@@ -3344,6 +3344,8 @@ function initRecordedHistory(){
  projectionPanel.hidden=true;
  projectionPanel.setAttribute("aria-label","Rank target and projection");
  projectionPanel.innerHTML=`
+ <section class="analytics-status" aria-label="Current rank"><h3>Current Status</h3><div class="analytics-rank" id="analyticsRank"></div><div class="analytics-status-grid"><div><small>Current MMR</small><strong id="analyticsCurrent">—</strong></div><div><small>Season Peak</small><strong class="analytics-gold" id="analyticsSeasonPeak">—</strong></div><div><small>Historical Peak</small><strong class="analytics-gold" id="analyticsLifetimePeak">—</strong></div><div><small>Match MMR change</small><strong id="analyticsSeasonChange">—</strong></div></div></section>
+ <section class="analytics-target">
  <div class="projection-head"><div><h3>Target &amp; Projection</h3><small>Based on your recent ranked results</small></div><label>Target rank <select id="projectionTarget" class="dashboard-playlist"></select></label></div>
  <div class="projection-rank"><div class="projection-rank-copy"><small id="projectionCurrentLabel">Current MMR</small><strong id="projectionCurrent">—</strong></div><div class="projection-track"><div class="projection-track-line"><i id="projectionProgress"></i></div><small id="projectionGap">—</small></div><div class="projection-rank-copy"><small id="projectionTargetName">Target</small><strong id="projectionTargetMMR">—</strong></div></div>
  <div class="projection-metrics">
@@ -3351,8 +3353,7 @@ function initRecordedHistory(){
  <div><small>Estimated playtime</small><strong id="projectionTime">—</strong><small>5 min per match · no queue or overtime</small></div>
  <div><small>Required win rate</small><strong id="projectionRequired">—</strong><label>Within <select id="projectionBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select></label></div>
  </div>
- <div class="projection-form"><div><strong>Recent form</strong><small id="projectionFormLabel">—</small></div><div id="projectionForm" class="projection-form-markers" aria-label="Recent classified single-match results"></div><div id="projectionRates">—</div></div>
- <small id="projectionNote" class="projection-note" aria-live="polite"></small>`;
+ <small id="projectionNote" class="projection-note" aria-live="polite"></small></section>`;
  const projectionStyle=document.createElement("style");
  projectionStyle.textContent=`
  #historyProjection[hidden]{display:none!important}
@@ -3385,12 +3386,136 @@ function initRecordedHistory(){
  @media(min-width:1100px){#personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);align-items:start;gap:12px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:2;grid-row:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-metrics{grid-column:1}#personalDashboard[data-view="analytics"] #mmrPreview>.history-time-analysis{grid-column:2}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{grid-template-columns:1fr}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>small:last-child,#personalDashboard[data-view="analytics"] #historyProjection .projection-metrics>div>label{grid-column:1/-1}}
  @media(max-width:500px){.projection-metrics{grid-template-columns:1fr 1fr}.projection-metrics>div:last-child{grid-column:1/-1}.projection-rank-copy strong{font-size:19px}#historyProjection{padding:12px}}
  `;
+ projectionStyle.textContent+=`
+ #personalDashboard[data-view="analytics"]>.dashboard-history{grid-column:1/-1!important;grid-row:auto!important;min-width:0;width:100%;margin:0}
+ #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{display:grid!important;grid-template-columns:minmax(0,1fr);gap:12px;align-items:stretch;padding:0;background:none;border:0;box-shadow:none;margin:0}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:2;min-width:0;margin:0;padding:14px;border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:15px}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:1;grid-row:3;min-width:0}
+ #personalDashboard[data-view="analytics"] #mmrPreview>:is(.history-metrics,.history-time-analysis){display:none!important}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-column:1/-1;grid-row:4}
+ #analyticsNav[hidden],#analyticsBottom[hidden]{display:none!important}
+ #analyticsNav{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:5px;overflow-x:auto;min-width:0;border:1px solid var(--border);background:var(--panel);padding:5px;border-radius:12px}
+ #analyticsNav button{flex:1 0 auto;background:transparent;color:var(--muted);border:1px solid transparent;border-radius:8px;padding:8px 13px;font-size:12px;white-space:nowrap;cursor:pointer}
+ #analyticsNav button[aria-current]{color:var(--text);border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 22%,var(--panel));box-shadow:inset 0 0 12px color-mix(in srgb,var(--control-accent) 20%,transparent)}
+ #personalDashboard[data-view="analytics"] #historyProjection{background:none;border:0;box-shadow:none;padding:0;gap:10px;display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
+ .analytics-status,.analytics-target,.analytics-mini{box-sizing:border-box;min-width:0;padding:13px;border:1px solid color-mix(in srgb,var(--control-accent) 40%,var(--border));border-radius:13px;background:linear-gradient(145deg,color-mix(in srgb,var(--control-accent) 7%,var(--panel)),var(--panel));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--control-accent) 13%,transparent)}
+ .analytics-status h3,.analytics-target h3,.analytics-mini h3{margin:0 0 9px;font-size:15px;line-height:1.2;display:flex;gap:6px;align-items:center;justify-content:space-between}
+ .analytics-status h3:before,.analytics-mini h3:before{content:"";width:3px;height:14px;border-radius:3px;background:var(--control-accent);flex:0 0 3px}
+ .analytics-rank{display:flex;align-items:center;gap:11px;padding:10px;border:1px solid var(--border);border-radius:9px;margin-bottom:8px}
+ .analytics-rank-emblem{width:52px;height:52px;object-fit:contain;flex:0 0 52px}
+ .analytics-rank>div{min-width:0;display:grid;gap:3px}
+ .analytics-rank strong{font-size:17px;line-height:1.15}
+ .analytics-status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .analytics-status-grid>div{display:grid;gap:3px;padding:8px;border:1px solid var(--border);border-radius:8px;min-width:0}
+ .analytics-status-grid strong{font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+ .analytics-gold{color:#e6bd62!important}
+ .analytics-target{display:grid;gap:10px}
+ #historyProjection .projection-head{gap:5px}
+ #historyProjection .projection-rank{gap:7px}
+ #historyProjection .projection-rank-copy strong{font-size:20px}
+ #historyProjection .projection-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #historyProjection .projection-metrics>div{display:flex;gap:4px;padding:7px}
+ #historyProjection .projection-metrics>div:last-child{grid-column:1/-1}
+ #historyProjection .projection-metrics strong{font-size:17px}
+ #historyProjection .projection-note{font-size:10px;line-height:1.3;padding-top:7px}
+ #analyticsBottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+ .analytics-mini{display:flex;flex-direction:column;gap:7px;margin:0!important;overflow:hidden}
+ .analytics-mini h3{justify-content:flex-start;margin:0 0 4px;font-size:14px}
+ .analytics-mini h3 small{margin-left:auto;font-size:10px;font-weight:400}
+ .analytics-mini small,.analytics-mini-footer{font-size:11px;color:var(--muted);line-height:1.35}
+ .analytics-forecast-labels{display:flex;justify-content:space-between;gap:8px}
+ .analytics-forecast-labels>div,.analytics-form-grid>div{display:grid;gap:2px}
+ .analytics-forecast-labels>div:last-child{text-align:right}
+ .analytics-forecast-labels strong,.analytics-form-grid strong{font-size:20px;font-variant-numeric:tabular-nums}
+ #analyticsForecastSvg{width:100%;height:65px;display:block}
+ .analytics-big{font-size:clamp(20px,2.5vw,30px);font-weight:800;margin:9px 0 0}
+ .analytics-swing-track{height:6px;margin:8px 0;background:var(--border);border-radius:12px;overflow:hidden}
+ .analytics-swing-track span{display:block;height:100%;background:var(--control-accent);border-radius:12px}
+ #analyticsHoursRows{display:grid;gap:6px}
+ #analyticsHoursRows>div{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 6px;border-bottom:1px solid var(--border);font-size:11px}
+ #analyticsHoursRows strong{white-space:nowrap;font-size:14px}
+ .analytics-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ #analyticsForm #projectionRates{font-size:10px}
+ #analyticsForm .projection-form-markers{gap:2px;margin:3px 0;min-height:10px}
+ #analyticsForm .projection-form-markers i{height:12px;min-width:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-options{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-options button{font-size:11px;padding:7px 9px}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-summary{gap:8px;margin:8px 0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-number{font-size:clamp(19px,2vw,27px)}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-graph-layout{display:block;min-width:0}
+ #personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:clamp(245px,27vw,390px)}
+ #personalDashboard[data-view="analytics"] .dashboard-chart .history-navigator-controls{gap:5px;flex-wrap:wrap}
+ @media(min-width:900px){
+ #personalDashboard[data-view="analytics"] .dashboard-history #mmrPreview{grid-template-columns:minmax(0,3fr) minmax(240px,1fr)}
+ #personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{grid-column:1;grid-row:2}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#historyProjection{grid-column:2;grid-row:2}
+ #personalDashboard[data-view="analytics"] #mmrPreview>#analyticsBottom{grid-row:3}
+ #analyticsBottom{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #personalDashboard[data-view="analytics"] #historyProjection .projection-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ }
+ @media(max-width:560px){#analyticsBottom{grid-template-columns:1fr}#analyticsNav button{font-size:11px;padding:7px 9px}#personalDashboard[data-view="analytics"] #mmrPreview>.dashboard-chart{padding:10px}#personalDashboard[data-view="analytics"] .dashboard-chart #historySvg{height:260px}}
+ `;
  document.head.append(projectionStyle);
  root.querySelector(".dashboard-chart").after(projectionPanel);
+ const analyticsBottom=document.createElement("section");
+ analyticsBottom.id="analyticsBottom";analyticsBottom.hidden=true;
+ analyticsBottom.innerHTML=`
+ <article class="card analytics-mini" id="analyticsForecast"><h3>Rank Projection <small>Estimate</small></h3><div class="analytics-forecast-labels"><div><small>Current</small><strong id="analyticsForecastCurrent">—</strong></div><div><small>Target</small><strong class="analytics-gold" id="analyticsForecastTarget">—</strong></div></div><svg id="analyticsForecastSvg" viewBox="0 0 240 72" role="img" aria-label="Estimated rank progression"></svg><div class="analytics-mini-footer" id="analyticsForecastCaption">Not enough data</div></article>
+ <article class="card analytics-mini" id="analyticsVolatility"><h3>MMR Volatility</h3><div class="analytics-big" id="analyticsSwing">—</div><small>Standard deviation of single-match MMR change</small><div class="analytics-swing-track"><span id="analyticsSwingBar"></span></div><div class="analytics-mini-footer" id="analyticsSwingNote">No single-match sample</div></article>
+ <article class="card analytics-mini" id="analyticsHours"><h3>Peak Time Windows</h3><small>Net MMR per recorded match</small><div id="analyticsHoursRows"></div><div class="analytics-mini-footer" id="analyticsHoursNote">Selected graph period</div></article>
+ <article class="card analytics-mini" id="analyticsForm"><h3>Recent Form <small>Last 20 intervals</small></h3><div id="projectionForm" class="projection-form-markers" aria-label="Recent match results"></div><div class="analytics-form-grid"><div><strong id="analyticsFormRate">—</strong><small>Classified win rate</small></div><div><strong id="analyticsFormNet">—</strong><small>MMR per match</small></div></div><div id="projectionRates">—</div><small id="projectionFormLabel">—</small></article>`;
+ root.append(analyticsBottom);
+ const analyticsNav=document.createElement("nav");
+ analyticsNav.id="analyticsNav";analyticsNav.hidden=true;analyticsNav.setAttribute("aria-label","Analytics sections");
+ for(const [label,id] of [["MMR Graph","mmrPreview"],["Rank Target","historyProjection"],["Projection","analyticsForecast"],["Volatility","analyticsVolatility"],["Peak Hours","analyticsHours"],["Recent Form","analyticsForm"]]){
+  const b=document.createElement("button");b.type="button";b.textContent=label;b.dataset.section=id;b.addEventListener("click",()=>{analyticsNav.querySelectorAll("button").forEach(el=>el.removeAttribute("aria-current"));b.setAttribute("aria-current","true");$(id)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});});analyticsNav.append(b);
+ }
+ analyticsNav.firstElementChild.setAttribute("aria-current","true");root.prepend(analyticsNav);
+ function renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope){
+  const rank=$("analyticsRank"),tier=useLive?live.tier:latest?.tier,modeName=({10:"1v1",11:"2v2",13:"3v3"})[mode];
+  rank.replaceChildren();
+  if(Number.isInteger(tier)&&tier>0&&tier<=22)rank.append(rankBadgeImage(tier,"analytics-rank-emblem"));
+  const copy=document.createElement("div"),name=document.createElement("strong"),sub=document.createElement("small");
+  name.textContent=Number.isInteger(tier)?rankName(tier):"Rank unavailable";sub.textContent=modeName+" · "+(scope||"All seasons")+(useLive?"":" · Recorded");copy.append(name,sub);rank.append(copy);
+  set("analyticsCurrent",number(current));const p=visiblePeakPoint(rows),stored=verifiedPeaks.get(mode),hp=historicalPeakRecord(filtered(mode),stored);
+  const scopedPeak=validHistoricalPeak(stored)&&scope&&seasonKey(stored.season)===scope?Number(stored.peak_mmr):NaN;
+  const seasonPeak=Math.max(p?.mmr??-Infinity,Number.isFinite(scopedPeak)?scopedPeak:-Infinity,Number.isFinite(current)?current:-Infinity);
+  set("analyticsSeasonPeak",number(seasonPeak));set("analyticsLifetimePeak",number(hp.mmr));
+  const seasonStats=periodMatchStats(rows,rows[0]?.t??0,rows.at(-1)?.t??0);
+  set("analyticsSeasonChange",seasonStats.matches?deltaText(seasonStats.net):"—");historySign($("analyticsSeasonChange"),seasonStats.net);
+  set("analyticsForecastCurrent",number(current));set("analyticsForecastTarget",number(targetMMR));
+  const chart=$("analyticsForecastSvg");chart.replaceChildren();
+  const forecastAllowed=scope&&scope===confirmedSeason&&seasonVerified&&Number.isFinite(current)&&Number.isFinite(targetMMR)&&targetMMR>current&&result.ready&&Number.isFinite(result.eta)&&result.eta>0;
+  if(forecastAllowed){
+   node("path",{d:"M10 58 H230",stroke:"var(--border)","stroke-dasharray":"3 4",fill:"none"},chart);
+   node("path",{d:"M10 58 L230 12 L230 62 L10 62 Z",fill:"var(--control-accent)","fill-opacity":.12},chart);
+   node("path",{d:"M10 58 L230 12",stroke:"var(--control-accent)","stroke-width":2.5,"stroke-dasharray":"5 4",fill:"none"},chart);
+   node("circle",{cx:10,cy:58,r:4,fill:"var(--control-accent)"},chart);node("circle",{cx:230,cy:12,r:5,fill:"#e6bd62"},chart);
+   set("analyticsForecastCaption","Now → ~"+number(result.eta)+" matches · "+estimatedPlaytime(result.eta));
+  }else{
+   node("path",{d:"M10 58 H230",stroke:"var(--border)","stroke-dasharray":"4 5",fill:"none"},chart);
+   const message=node("text",{x:120,y:32,"text-anchor":"middle",fill:"var(--muted)","font-size":11},chart);
+   message.textContent=!scope||scope!==confirmedSeason||!seasonVerified?"Current season only":Number.isFinite(current)&&Number.isFinite(targetMMR)&&current>=targetMMR?"MMR target reached":result.ready?"No positive pace":"Insufficient data";
+   set("analyticsForecastCaption","No forecast drawn");
+  }
+  const singles=recent.filter(m=>m.count===1&&Number.isFinite(m.delta)),d=singles.map(m=>m.delta),avg=d.length?d.reduce((x,y)=>x+y,0)/d.length:NaN;
+  const sigma=d.length>=2?Math.sqrt(d.reduce((x,y)=>x+(y-avg)**2,0)/d.length):NaN;
+  set("analyticsSwing",Number.isFinite(sigma)?"±"+sigma.toFixed(1)+" MMR":"—");$("analyticsSwingBar").style.width=Number.isFinite(sigma)?Math.min(100,sigma/25*100)+"%":"0%";set("analyticsSwingNote",d.length>=2?d.length+" single-match intervals":"Need 2 single-match intervals");
+  const [from,to]=baseWindow(),stats=timeOfDayStats(rows,from,to),names=["Late night","Morning","Afternoon","Evening"],icons=["☾","◒","☀","◓"],hours=$("analyticsHoursRows");
+  hours.replaceChildren();const ordered=stats.buckets.filter(g=>g.count>0).sort((a,b)=>b.net/b.count-a.net/a.count).slice(0,2);
+  for(const g of ordered){const line=document.createElement("div"),label=document.createElement("span"),value=document.createElement("strong"),n=g.net/g.count;label.textContent=icons[g.hour/6]+" "+names[g.hour/6]+" · "+g.count+" matches";value.textContent=(n>0?"+":"")+n.toFixed(1);historySign(value,n);line.append(label,value);hours.append(line);}
+  if(!ordered.length){const empty=document.createElement("small");empty.textContent="No reliably timed matches";hours.append(empty);}
+  set("analyticsHoursNote","Selected graph period"+(stats.excluded?" · "+stats.excluded+" unassigned matches":""));
+  const tail=recent.slice(-20),classified=tail.filter(m=>m.count===1&&["Win","Loss"].includes(m.outcome)),winCount=classified.filter(m=>m.outcome==="Win").length;
+  set("analyticsFormRate",classified.length?(100*winCount/classified.length).toFixed(1)+"%":"—");
+  const formCount=tail.reduce((n,m)=>n+m.count,0),formNet=tail.reduce((n,m)=>n+m.delta,0);
+  set("analyticsFormNet",formCount?(formNet>0?"+":"")+(formNet/formCount).toFixed(1):"—");historySign($("analyticsFormNet"),formNet);
+ }
+
  $("projectionTarget").addEventListener("change",()=>{projectionTargets.set(mode,Number($("projectionTarget").value));renderRankProjection();});
  $("projectionBudget").addEventListener("change",()=>{projectionBudget=Number($("projectionBudget").value)||20;renderRankProjection();});
  function renderRankProjection(){
-  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;if(!active)return;
+  const active=$("personalDashboard")?.dataset.view==="analytics";projectionPanel.hidden=!active;analyticsBottom.hidden=!active;analyticsNav.hidden=!active;if(!active)return;
   const rows=seasonRows(mode),scope=activeSeason(),latest=rows.at(-1),live=scope&&scope===confirmedSeason&&seasonVerified?historyLiveRanks.get(mode):null;
   const useLive=live&&!live.stale&&Number.isFinite(live.mmr),current=useLive?live.mmr:latest?.mmr;
   const targets=rankGuides[mode]||[],picker=$("projectionTarget"),sig=JSON.stringify(targets);
@@ -3408,6 +3533,7 @@ function initRecordedHistory(){
   const sample=strict?verified:usable;
   const wins=sample.filter(m=>m.outcome==="Win").map(m=>m.delta),losses=sample.filter(m=>m.outcome==="Loss").map(m=>-m.delta);
   const result=calculateRankProjection(current,targetMMR,wins,losses,projectionBudget);
+  renderAnalyticsCards(rows,current,targetMMR,latest,live,useLive,result,recent,scope);
   const pct=p=>Number.isFinite(p)?(p*100).toFixed(1)+"%":"—",duration=n=>n===null||!Number.isFinite(n)?"—":estimatedPlaytime(n);
   const form=$("projectionForm");form.replaceChildren();for(const m of recent.slice(-20)){const bar=document.createElement("i");bar.dataset.result=m.outcome;bar.dataset.inferred=String(!m.confirmed);bar.title=m.outcome+" · "+deltaText(m.delta)+" MMR · "+(m.confirmed?"Streak-supported":"Inferred or grouped");form.append(bar);}
   set("projectionFormLabel",sample.length?sample.length+" eligible intervals":"No eligible matches");
