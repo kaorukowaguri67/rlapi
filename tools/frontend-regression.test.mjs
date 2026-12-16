@@ -150,3 +150,33 @@ test('Smart Fit stays enabled across graph modes and range analysis has no zoom 
  assert.ok(js.includes('$("raStart").addEventListener'));
  assert.ok(js.includes('$("raEnd").addEventListener'));
 });
+
+test('installation theme is independent from the installed dashboard theme',()=>{
+ const early=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.rlPWAIconTheme'));
+ assert.ok(early);
+ function evaluate({query='',gate=false,installed=false,prefs={}}={}){
+  const attributes={},links={},storage=new Map(Object.entries(prefs));
+  const root={classList:{contains:c=>gate&&c==='mobile-install-gate',add(){}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v};
+  const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+  const document={documentElement:root,querySelector:()=>({setAttribute(){}}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
+  const window={matchMedia:()=>({matches:installed})};
+  vm.runInNewContext(early,{window,document,localStorage,sessionStorage:{getItem:()=>null},navigator:{standalone:installed},location:{pathname:'/',search:query},URLSearchParams});
+  return {window,attributes,links,storage};
+ }
+ const picked=evaluate({query:'?icon=purple',gate:true,prefs:{rlPwaTheme:'kaoruko',rlTheme:'bw'}});
+ assert.equal(picked.attributes['data-theme'],'purple');
+ assert.equal(picked.links.pwaTouchIcon,'/pwa-icons/purple-180.png');
+ assert.equal(picked.links.pwaManifest,'/manifest.webmanifest?icon=purple');
+ assert.equal(picked.storage.get('rlInstallTheme'),'purple');
+ assert.equal(picked.storage.get('rlPwaTheme'),'kaoruko');
+ const installed=evaluate({query:'?icon=purple',installed:true,prefs:{rlPwaTheme:'naruto'}});
+ assert.equal(installed.attributes['data-theme'],'naruto');
+ assert.equal(installed.links.pwaTouchIcon,'/pwa-icons/purple-180.png');
+ const firstLaunch=evaluate({query:'?icon=kaoruko',installed:true});
+ assert.equal(firstLaunch.attributes['data-theme'],'kaoruko');
+ const desktop=evaluate({query:'?icon=purple'});
+ assert.equal(desktop.attributes['data-theme'],'bw');
+ assert.equal(desktop.window.rlPWAThemeContext,undefined);
+ assert.ok(html.includes('data-install-theme="purple"')&&html.includes('>Nebula</span>'));
+ assert.ok(js.includes('preferenceSet("rlPwaTheme",next)'));
+});
