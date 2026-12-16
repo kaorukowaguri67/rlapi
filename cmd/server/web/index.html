@@ -12,6 +12,9 @@
 <title>Rocket League Stats</title>
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
+html.external-resume #loadingScreen{display:none!important}
+html.external-resume .reveal-item{animation:none!important;transition:none!important}
+
 html.debug-entry #perfLogin:not([hidden]){display:block}
 html.boot-scroll-lock,html.boot-scroll-lock body{overflow:hidden!important;overscroll-behavior:none!important}
 html.boot-scroll-lock body{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;touch-action:none}
@@ -34,6 +37,15 @@ html.mobile-install-gate{overflow-x:hidden}
     return publicPage&&!installed&&phone;
   };
   if(window.rlNeedsMobileInstall()){root.classList.add("mobile-install-gate");return;}
+  // A social-browser round trip can recreate an iOS standalone document.
+  // Consume only a recent, explicit external-link handoff, not a normal launch.
+  try{
+    var handoff=Number(sessionStorage.getItem("rlExternalHandoffV1"));
+    sessionStorage.removeItem("rlExternalHandoffV1");
+    if((navigator.standalone===true||matchMedia("(display-mode: standalone)").matches)&&handoff>0&&Date.now()>=handoff&&Date.now()-handoff<1800000){
+      root.classList.add("external-resume");
+    }
+  }catch(_){}
   root.classList.add("boot-scroll-lock");
   var previous=null;
   try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}
