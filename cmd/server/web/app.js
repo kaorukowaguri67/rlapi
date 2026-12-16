@@ -2719,6 +2719,19 @@ const loaderFinished=new Promise(resolve=>{
   clock.addEventListener("animationend",onEnd);
   const timer=setTimeout(finish,LOADER_MS+1200);
 });
+async function warmStartupImages(){
+  let timer;
+  try{
+    const images=[...document.querySelectorAll("main img[src], #avatarImg")].filter(img=>!img.closest("[hidden]"));
+    const work=images.map(async img=>{
+      img.loading="eager";
+      if(!img.getAttribute("src")&&img.dataset.src)img.src=img.dataset.src;
+      if(img.getAttribute("src")&&typeof img.decode==="function")await img.decode();
+    });
+    await Promise.race([Promise.allSettled(work),new Promise(resolve=>{timer=setTimeout(resolve,700);})]);
+  }catch(_){/* Optional visual warmup cannot trigger boot recovery. */}
+  finally{clearTimeout(timer);}
+}
 let initialLoadFinished=false;
 document.addEventListener("rl:boot-recovered",()=>{
   katana.stop?.();
@@ -2743,7 +2756,11 @@ async function finishInitialLoading(success=true,stale=false) {
   initialLoadFinished=true;
   window.rlBoot?.mark?.("Loader finish requested");
   rlPerf.begin("Initial loading / reveal",LOADER_MS+1600);
+  // Warm the rendered assets without changing dashboard initialization order.
+  // Asset failures must never interrupt startup.
+  const assets=success?warmStartupImages():Promise.resolve();
   if(!katana.active&&!sharinganLoader&&success)await loaderFinished;
+  await assets;
   const loader=document.getElementById("loadingScreen");
   let fade=reduceMotion?0:600;
   if(katana.active){
@@ -2933,7 +2950,10 @@ async function loadProfile() {
     if(!response.ok) return;
     const info=await response.json();
     if(info.name) document.getElementById("playerName").textContent=info.name;
-    if(info.avatar)img.src=info.avatar;
+    if(info.avatar&&img&&img.getAttribute("src")!==info.avatar){
+      const next=new Image();next.src=info.avatar;
+      try{if(typeof next.decode==="function")await next.decode();else await new Promise((resolve,reject)=>{if(next.complete){next.naturalWidth?resolve():reject();return;}next.onload=resolve;next.onerror=reject;});img.src=info.avatar;}catch(_){}
+    }
   } catch (_) { /* keep the built-in name and avatar */ }
   finally {if(img&&!img.hasAttribute("src"))img.src=img.dataset.src;}
 }
