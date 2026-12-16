@@ -337,10 +337,11 @@ const rlPerf=(()=>{
       const data=await r.json();if(!data.success||!Array.isArray(data.collectors))throw Error("Invalid response");
       const now=Number(data.sampled_at)||Date.now()/1000;
       const lines=data.collectors.map(c=>{
-        const age=c.last_success==null?null:Math.max(0,now-c.last_success),late=age===null||age>300;
+        const threshold=c.name==="mmr"?300:26*3600;
+        const age=c.last_success==null?null:Math.max(0,now-c.last_success),late=age===null||age>threshold;
         const state=c.status==="ok"&&!late?"OK":late?"STALE":"WARNING";
         const date=v=>v==null?"Never confirmed":new Date(v*1000).toLocaleString();
-        return state+" · "+(c.name==="mmr"?"MMR history":c.name)+"\nLast attempt: "+date(c.last_attempt)+"\nLast success: "+date(c.last_success)+"\nConsecutive failures: "+c.consecutive_failures+" · "+c.status;
+        return state+" · "+({mmr:"MMR history",rankings:"Daily rankings",distribution_10:"Rank distribution · 1v1",distribution_11:"Rank distribution · 2v2",distribution_13:"Rank distribution · 3v3"}[c.name]||c.name)+"\nLast attempt: "+date(c.last_attempt)+"\nLast success: "+date(c.last_success)+"\nConsecutive failures: "+c.consecutive_failures+" · "+c.status;
       });
       if(enabled)el.textContent=lines.length?lines.join("\n\n"):"No collector observations recorded yet.";
     }catch(e){if(enabled)el.textContent="Health unavailable: "+e.message+" · previous success cannot be confirmed.";}
