@@ -1043,33 +1043,78 @@ func assetsHandler() http.Handler {
 	})
 }
 
-// A single shared cache for the fixed Twitch channel. Independent of game auth.
+// Twitch status is independent of game auth. Unknown is not offline.
 var twitchLiveCache struct {
-	mu sync.Mutex
-	expires time.Time
-	live bool
+ mu sync.Mutex
+ expires, confirmed, tokenExpires time.Time
+ live bool
+ token string
 }
 var twitchStatusClient = &http.Client{Timeout: 5*time.Second}
 var twitchUptimePattern = regexp.MustCompile(`(?i)^[0-9]+ (?:days?|hours?|minutes?|seconds?)(?:,? [0-9]+ (?:days?|hours?|minutes?|seconds?))*$`)
 
-func twitchLiveHandler(w http.ResponseWriter, r *http.Request) {
-	twitchLiveCache.mu.Lock()
-	if time.Now().After(twitchLiveCache.expires) {
-		live := false
-		resp, err := twitchStatusClient.Get("https://decapi.me/twitch/uptime/il3mrr")
-		if err == nil {
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024))
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK && readErr == nil {
-				live = twitchUptimePattern.MatchString(strings.TrimSpace(string(body)))
-			}
-		}
-		twitchLiveCache.live = live
-		twitchLiveCache.expires = time.Now().Add(time.Minute)
-	}
-	live := twitchLiveCache.live
-	twitchLiveCache.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]bool{"live":live, "preview":twitchLivePreviewActive(time.Now())})
+func twitchHelixStatus(ctx context.Context, id, secret string) (bool, error) {
+ if twitchLiveCache.token == "" || time.Now().After(twitchLiveCache.tokenExpires) {
+  form := url.Values{"client_id":{id},"client_secret":{secret},"grant_type":{"client_credentials"}}
+  req, err := http.NewRequestWithContext(ctx,http.MethodPost,"https://id.twitch.tv/oauth2/token",strings.NewReader(form.Encode()))
+  if err != nil { return false, err }
+  req.Header.Set("Content-Type","application/x-www-form-urlencoded")
+  resp, err := twitchStatusClient.Do(req)
+  if err != nil { return false, err }
+  defer resp.Body.Close()
+  var token struct { AccessToken string `json:"access_token"`; ExpiresIn int `json:"expires_in"` }
+  if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body,16384)).Decode(&token)!=nil || token.AccessToken=="" || token.ExpiresIn<=0 { return false,fmt.Errorf("Twitch token unavailable") }
+  twitchLiveCache.token=token.AccessToken
+  twitchLiveCache.tokenExpires=time.Now().Add(time.Duration(token.ExpiresIn)*time.Second-time.Minute)
+ }
+ req,err:=http.NewRequestWithContext(ctx,http.MethodGet,"https://api.twitch.tv/helix/streams?user_login=il3mrr",nil)
+ if err!=nil{return false,err}
+ req.Header.Set("Client-Id",id)
+ req.Header.Set("Authorization","Bearer "+twitchLiveCache.token)
+ resp,err:=twitchStatusClient.Do(req)
+ if err!=nil{return false,err}
+ defer resp.Body.Close()
+ if resp.StatusCode==401{twitchLiveCache.token=""}
+ var result struct { Data []struct { Type string `json:"type"` } `json:"data"` }
+ if resp.StatusCode!=200||json.NewDecoder(io.LimitReader(resp.Body,65536)).Decode(&result)!=nil||result.Data==nil{return false,fmt.Errorf("Twitch status unavailable")}
+ return len(result.Data)>0&&result.Data[0].Type=="live",nil
+}
+func twitchFallbackStatus(ctx context.Context)(bool,error){
+ req,err:=http.NewRequestWithContext(ctx,http.MethodGet,"https://decapi.me/twitch/uptime/il3mrr",nil)
+ if err!=nil{return false,err}
+ resp,err:=twitchStatusClient.Do(req)
+ if err!=nil{return false,err}
+ defer resp.Body.Close()
+ body,err:=io.ReadAll(io.LimitReader(resp.Body,1024))
+ if resp.StatusCode!=200||err!=nil{return false,fmt.Errorf("Twitch fallback unavailable")}
+ value:=strings.TrimSpace(string(body))
+ if twitchUptimePattern.MatchString(value){return true,nil}
+ if strings.EqualFold(value,"il3mrr is offline")||strings.EqualFold(value,"il3mrr is offline."){return false,nil}
+ return false,fmt.Errorf("Unrecognized Twitch status")
+}
+func twitchLiveHandler(w http.ResponseWriter,r *http.Request){
+ twitchLiveCache.mu.Lock()
+ if time.Now().After(twitchLiveCache.expires){
+  ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second)
+  id,secret:=os.Getenv("TWITCH_CLIENT_ID"),os.Getenv("TWITCH_CLIENT_SECRET")
+  var live bool
+  var err error
+  if id!=""&&secret!=""{live,err=twitchHelixStatus(ctx,id,secret)}else{live,err=twitchFallbackStatus(ctx)}
+  cancel()
+  if err==nil{
+   twitchLiveCache.live=live
+   twitchLiveCache.confirmed=time.Now()
+   twitchLiveCache.expires=time.Now().Add(30*time.Second)
+  }else{
+   twitchLiveCache.expires=time.Now().Add(10*time.Second)
+   log.Print("Twitch status lookup unavailable; retaining last confirmed state")
+  }
+ }
+ known:=!twitchLiveCache.confirmed.IsZero()&&time.Since(twitchLiveCache.confirmed)<5*time.Minute
+ live:=known&&twitchLiveCache.live
+ twitchLiveCache.mu.Unlock()
+ w.Header().Set("Cache-Control","no-store")
+ writeJSON(w,http.StatusOK,map[string]bool{"live":live,"known":known,"preview":twitchLivePreviewActive(time.Now())})
 }
 
 // History pages contain repeated field names and compress efficiently. Keep
