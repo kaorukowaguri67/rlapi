@@ -806,11 +806,11 @@ function preferenceSet(key,value) {
   window.rlPreferenceCookieSet?.(key,value);
 }
 function unlockedThemes() {
-  if(window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install")return SECRET_THEMES.slice();
+  const publicPwaThemes=window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install"?["kaoruko","naruto","purple"]:[];
   const raw=preferenceGet(PREF_UNLOCK_KEY);
   const list=raw?raw.split(","):[];
   if(preferenceGet("rlThemeUnlocked")==="1" && list.indexOf("kaoruko")<0) list.push("kaoruko");
-  return list.filter(t=>SECRET_THEMES.indexOf(t)>=0);
+  return [...new Set([...list,...publicPwaThemes])].filter(t=>SECRET_THEMES.indexOf(t)>=0);
 }
 function unlockTheme(name) {
   const list=unlockedThemes();
@@ -833,7 +833,7 @@ function updatePicker() {
     btn.setAttribute("aria-pressed",name===current?"true":"false");
   });
   const more=document.getElementById("pickMore");
-  if(more) more.hidden=allUnlocked();
+  if(more) more.hidden=allUnlocked()&&window.rlPWAThemeContext!=="app";
 }
 function prepareThemeArtwork(name) {
   const background=document.querySelector(".bg-"+name);
@@ -1408,13 +1408,13 @@ function showThemeView(view) {
     if(themeModal.classList.contains("open")&&target) target.focus();
   });
 }
-function openThemeModal() {
+function openThemeModal(view) {
   lastFocus=document.activeElement;
   document.body.classList.add("theme-picker-open");
   themeModal.classList.add("open");
   themeModal.setAttribute("aria-hidden","false");
   document.body.classList.add("modal-open");
-  showThemeView(isUnlocked()?"pick":"unlock");
+  showThemeView(view==="unlock"?"unlock":isUnlocked()?"pick":"unlock");
 }
 function closeThemeModal() {
   document.body.classList.remove("theme-picker-open");
@@ -3057,6 +3057,7 @@ function initSettingsPanel(){
  $("settingsClose")?.addEventListener("click",close);
  settings.addEventListener("click",e=>{if(e.target===settings)close();});
  $("themeToggle")?.addEventListener("click",()=>{settings.open=false;});
+ $("settingsDiscoverThemes")?.addEventListener("click",()=>{settings.open=false;openThemeModal("unlock");});
  $("perfOpen")?.addEventListener("click",()=>{settings.open=false;});
  settings.addEventListener("toggle",()=>{if(settings.open){const el=$("settingsThemeName");if(el)el.textContent=({bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"})[currentTheme()]||currentTheme();}});
  check("settingsBackground","rlBackground",on=>{root.classList.toggle("rl-background-off",!on);syncEmbers();});
