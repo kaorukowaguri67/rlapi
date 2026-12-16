@@ -1,0 +1,17 @@
+name: Go vulnerability scan
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '18 4 * * 2'
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
