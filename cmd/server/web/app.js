@@ -2759,8 +2759,12 @@ async function finishInitialLoading(success=true,stale=false) {
   // Warm the rendered assets without changing dashboard initialization order.
   // Asset failures must never interrupt startup.
   const assets=success?warmStartupImages():Promise.resolve();
+  // Begin optional dashboard preparation only after primary stats have rendered.
+  const extras=success?startDashboardExtras():Promise.resolve();
   if(!katana.active&&!sharinganLoader&&success)await loaderFinished;
   await assets;
+  await Promise.race([extras,new Promise(resolve=>setTimeout(resolve,900))]);
+  if(window.rlBoot?.state.recovered)return;
   const loader=document.getElementById("loadingScreen");
   let fade=reduceMotion?0:600;
   if(katana.active){
@@ -3127,17 +3131,22 @@ function initPersonalDashboard(){
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleRecordedRankAnimations();});
  host.classList.add("dashboard-enhanced");
 }
-let extrasStarted=false;
+let extrasStarted=false,extrasReady=Promise.resolve();
 function startDashboardExtras(){
-  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return;
+  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return extrasReady;
   extrasStarted=true;
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
-    void loadProfile();
-    void updateTwitchLive();
-    setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
-  }));
+  extrasReady=new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const tasks=[];
+    try{
+      for(const init of [initPersonalDashboard,initRecordedHistory,initLiveLeaderboard,initRankingDashboard,initAutoStats]){
+        try{tasks.push(Promise.resolve(init()));}catch(err){try{rlPerf.fault("Live dashboard initialization failed",err);}catch(_){}}
+      }
+      tasks.push(loadProfile(),updateTwitchLive());
+      setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
+      document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
+    }finally{Promise.allSettled(tasks).then(resolve);}
+  })));
+  return extrasReady;
 }
 if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
@@ -3281,7 +3290,8 @@ function initLiveLeaderboard(){
   root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
- void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+ const initial=Promise.allSettled([getSeason(),load()]);setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+ return initial;
 }
 
 function trackedTierPositionRange(source,season,playlist,tier){
@@ -4424,7 +4434,8 @@ function initRecordedHistory(){
  });
  document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings")requestAnimationFrame(render);});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
- render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
+ render();const initial=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
+ return initial;
 }
 
 /* Shared theme-aware single-select menu. Native selects remain the data source. */
