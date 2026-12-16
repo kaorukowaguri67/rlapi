@@ -116,7 +116,17 @@ window.cakeFallback=function(img){
   window.rlSyncChromeColor=function(){
     var active=root.getAttribute("data-theme")||"bw";
     var boot=root.classList.contains("boot-scroll-lock");
-    var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":"#000000"):(chromeColors[active]||chromeColors.bw);
+    var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":active==="bw"?"#000000":chromeColors[active]||chromeColors.bw):(chromeColors[active]||chromeColors.bw);
+    // CSS owns theme colors once it has loaded. The initial inline fallback
+    // remains available before CSS and on engines without computed styles.
+    if(root.classList.contains("theme-css-ready")&&typeof window.getComputedStyle==="function"){
+      try{
+        var styles=window.getComputedStyle(root);
+        var palette=styles.getPropertyValue(boot?"--boot-edge":"--bg").trim();
+        if(palette==="var(--bg)")palette=styles.getPropertyValue("--bg").trim();
+        if(palette&&window.CSS&&window.CSS.supports("color",palette))color=palette;
+      }catch(_){}
+    }
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
@@ -124,6 +134,10 @@ window.cakeFallback=function(img){
 })();
 </script>
 <link rel="stylesheet" href="/static/style.css">
+<script>
+document.documentElement.classList.add("theme-css-ready");
+window.rlSyncChromeColor?.();
+</script>
 <noscript><style>main{visibility:visible!important}.reveal-item{opacity:1!important}#loadingScreen{display:none}</style></noscript>
 <style>
 html.boot-recovered #loadingScreen{display:none!important}
