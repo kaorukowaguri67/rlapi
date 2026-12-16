@@ -3007,3 +3007,9 @@ html.boot-scroll-lock[data-theme="kaoruko"] body.revealed .bg-kaoruko{opacity:1}
 /* Generic loading variants follow the active palette, including future themes. */
 :root:not([data-theme="bw"]):not([data-theme="kaoruko"]):not([data-theme="naruto"]) #loadingScreen{background:radial-gradient(ellipse at 50% 55%,var(--glow),var(--boot-edge) 75%);--lt:var(--text);--ls:var(--muted)}
 html[data-app-mode="standalone"].boot-scroll-lock #loadingScreen:not([hidden]){bottom:calc(-1 * env(safe-area-inset-bottom,0px))}
+
+/* Keep the browser-painted safe areas in the same color as the active theme transition. */
+html.theme-scroll-lock{background:var(--theme-transition-edge,var(--bg))!important}
+html.theme-scroll-lock body{background-color:var(--theme-transition-edge,var(--bg))!important}
+html[data-app-mode="standalone"].theme-scroll-lock #fxCanvas,html[data-app-mode="standalone"].theme-scroll-lock #scrollFx{bottom:calc(-1 * env(safe-area-inset-bottom,0px));height:calc(100% + env(safe-area-inset-bottom,0px))}
+@media(display-mode:standalone){html.theme-scroll-lock #fxCanvas,html.theme-scroll-lock #scrollFx{bottom:calc(-1 * env(safe-area-inset-bottom,0px));height:calc(100% + env(safe-area-inset-bottom,0px))}}
