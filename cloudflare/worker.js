@@ -49,9 +49,24 @@ function historyConfirm(db,player,record,at){
   const equal=keys.map(k=>k+" IS ?").join(" AND ");
   return db.prepare("UPDATE mmr_history SET last_confirmed_at=? WHERE id=(SELECT id FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1) AND COALESCE(last_confirmed_at,observed_at) < ? AND matches_played IS NOT NULL AND ? IS NOT NULL AND "+equal).bind(at,player,record.playlist_id,at,record.matches_played,...keys.map(k=>record[k]));
 }
+// Official calendar labels are derived on read, never written to historical rows.
+// S24: https://www.rocketleague.com/news/rocket-league-heads-to-the-streets-in-season-24
+// S25: https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280
+// Observed reset precedes advertised launch: leave the entire transition hour unknown.
+const season24Start=Date.parse("2026-09-23T16:00:00Z")/1000;
+const seasonTransitionStart=Date.parse("2026-12-14T16:00:00Z")/1000;
+const season25Start=Date.parse("2026-12-14T17:00:00Z")/1000;
+const season25VerifiedThrough=Date.parse("2026-12-17T00:00:00Z")/1000;
+function historicalSeason(row){
+  if(row.season&&row.season!=="Season unknown")return {...row,season_source:"recorded"};
+  const at=row.observed_at;
+  const season=at>=season24Start&&at<seasonTransitionStart?"Season 24":
+    at>=season25Start&&at<season25VerifiedThrough?"Season 25":null;
+  return {...row,season,season_source:season?"official_calendar":"unknown"};
+}
 function historyEvents(rows){
   const previous=new Map();
-  return rows.map(row=>{
+  return rows.map(historicalSeason).map(row=>{
     const old=previous.get(row.playlist_id);previous.set(row.playlist_id,row);
     let event="baseline",matches=null,delta=old?row.mmr-old.mmr:null,outcome=null;
     if(old){
