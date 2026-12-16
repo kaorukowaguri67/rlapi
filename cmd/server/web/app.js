@@ -832,7 +832,8 @@ function applyTheme(name) {
   if(window.rlPWAThemeContext==="app")preferenceSet("rlPwaTheme",next);
   else if(window.rlPWAThemeContext!=="install")preferenceSet(PREF_THEME_KEY,next);
   const meta=document.querySelector('meta[name="theme-color"]');
-  if(meta) meta.setAttribute("content",THEME_COLORS[next]);
+  if(window.rlSyncChromeColor)window.rlSyncChromeColor();
+  else if(meta) meta.setAttribute("content",THEME_COLORS[next]);
   updatePicker();
   syncEmbers();
 }
@@ -2771,7 +2772,7 @@ function renderTwitchLive(status){
  const link=document.getElementById("twitchLive"),label=document.getElementById("twitchLiveText");if(!link)return;
  const live=status.live===true,preview=!live&&status.preview===true;
  link.hidden=!live&&!preview;link.dataset.preview=String(preview);
- if(label)label.textContent=preview?"LIVE preview":"LIVE";
+ if(label)label.textContent="LIVE";
  link.setAttribute("aria-label",preview?"Twitch LIVE layout preview — stream may be offline":"il3mrr is live on Twitch — watch stream");
 }
 async function updateTwitchLive() {
