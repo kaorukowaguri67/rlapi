@@ -2764,6 +2764,14 @@ async function finishInitialLoading(success=true,stale=false) {
   applyQueuedTheme();
 }
 let twitchCheckPending=false;
+let twitchPreviewExpires=0,twitchPreviewTimer=0;
+function renderTwitchLive(status){
+ const link=document.getElementById("twitchLive"),label=document.getElementById("twitchLiveText");if(!link)return;
+ const live=status.live===true,preview=!live&&status.preview===true;
+ link.hidden=!live&&!preview;link.dataset.preview=String(preview);
+ if(label)label.textContent=preview?"LIVE preview":"LIVE";
+ link.setAttribute("aria-label",preview?"Twitch LIVE layout preview — stream may be offline":"il3mrr is live on Twitch — watch stream");
+}
 async function updateTwitchLive() {
   const link=document.getElementById("twitchLive");
   if(!link||twitchCheckPending) return;
@@ -2774,10 +2782,31 @@ async function updateTwitchLive() {
     const response=await fetch("/twitch-live",{cache:"no-store",signal:controller.signal});
     if(!response.ok) throw new Error("Live status unavailable");
     const status=await response.json();
-    link.hidden=status.live!==true;
-  } catch (_) { link.hidden=true; }
+    renderTwitchLive(status);
+  } catch (_) { renderTwitchLive({}); }
   finally { clearTimeout(timer); twitchCheckPending=false; }
 }
+const twitchPreviewButton=document.getElementById("perfTwitchPreview"),twitchPreviewNote=document.getElementById("perfTwitchPreviewStatus");
+async function refreshTwitchPreview(change=false){
+ if(!twitchPreviewButton||twitchPreviewButton.disabled)return;
+ twitchPreviewButton.disabled=true;
+ try{
+  const options={cache:"no-store",credentials:"same-origin"};
+  if(change){options.method="POST";options.headers={"Content-Type":"application/json"};options.body=JSON.stringify({enabled:twitchPreviewButton.getAttribute("aria-pressed")!=="true"});}
+  const response=await fetch("/debug/twitch-preview",options);
+  if(!response.ok)throw Error("Owner sign-in required or preview unavailable");
+  const status=await response.json(),on=status.enabled===true;
+  twitchPreviewButton.setAttribute("aria-pressed",String(on));
+  twitchPreviewButton.textContent=on?"Disable LIVE preview":"Enable LIVE preview";
+  if(twitchPreviewNote)twitchPreviewNote.textContent=on?"Visible to all dashboard visitors until "+new Date(status.expiresAt).toLocaleTimeString()+".":"Preview off. Genuine Twitch status only.";
+  clearTimeout(twitchPreviewTimer);
+  if(on)twitchPreviewTimer=setTimeout(()=>void refreshTwitchPreview(),Math.max(1000,new Date(status.expiresAt).getTime()-Date.now()+100));
+  if(change&&!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void updateTwitchLive();
+ }catch(error){if(twitchPreviewNote)twitchPreviewNote.textContent=error.message;}
+ finally{twitchPreviewButton.disabled=false;}
+}
+twitchPreviewButton?.addEventListener("click",()=>void refreshTwitchPreview(true));
+document.querySelector('[data-perf-tab="tools"]')?.addEventListener("click",()=>void refreshTwitchPreview());
 let peakSyncTimer=0,peakSyncAttempts=0;
 function schedulePeakSync(status){
   if(document.documentElement.classList.contains("mobile-install-gate"))return;
@@ -3083,6 +3112,8 @@ function startDashboardExtras(){
     try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
     void loadProfile();
     void updateTwitchLive();
+    setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
   }));
 }
 if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
