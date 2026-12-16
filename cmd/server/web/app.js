@@ -837,7 +837,7 @@ function applyTheme(name) {
 /* ---------- Chakra particles (hidden dark theme only) ---------- */
 const embersCanvas=document.getElementById("embers");
 let embersCtx, chakra=[], embersRAF=0, embersLast=0, embersStop=0, ew=0, eh=0;
-let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe");
+let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe,.mobile-install-gate");
 function uncoverNarutoBackground() {
   narutoIntroCovered=false;
   document.documentElement.classList.remove("naruto-intro-covered");
@@ -2764,7 +2764,7 @@ async function finishInitialLoading(success=true,stale=false) {
   applyQueuedTheme();
 }
 let twitchCheckPending=false;
-let twitchPreviewExpires=0,twitchPreviewTimer=0;
+let twitchPreviewTimer=0;
 function renderTwitchLive(status){
  const link=document.getElementById("twitchLive"),label=document.getElementById("twitchLiveText");if(!link)return;
  const live=status.live===true,preview=!live&&status.preview===true;
