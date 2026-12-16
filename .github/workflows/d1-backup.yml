@@ -1,0 +1,37 @@
+name: Encrypted D1 backup
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 5 * * 0'
+permissions:
+  contents: read
+concurrency: d1-export
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/master' && vars.D1_BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify isolated restore and encrypt
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          D1_EXPORT_TOKEN: ${{ secrets.D1_EXPORT_TOKEN }}
+          RECIPIENT: ${{ secrets.D1_BACKUP_PUBLIC_KEY }}
+        run: |
+          umask 077
+          export BACKUP_PUBLIC_KEY_FILE="$RUNNER_TEMP/recipient.asc"
+          printf '%s\n' "$RECIPIENT" > "$BACKUP_PUBLIC_KEY_FILE"
+          python3 tools/d1_backup.py
+          sha256sum -c history.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            history.sql.gpg
+            history.sha256
+          retention-days: 28
+          if-no-files-found: error

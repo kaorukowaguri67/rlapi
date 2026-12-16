@@ -294,3 +294,60 @@ test('settings preserves existing control IDs and excludes public animation cust
 test('local default preferences are wired to graph, playlist and startup controls',()=>{for(const id of ["settingsPlaylist","settingsSeason","settingsStartup","settingsGraphColors","settingsGraphRanks"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(js.includes('preferenceGet("rlDefaultSeason")==="all"'));assert.ok(js.includes('preferenceSet("rlGoalTarget"+mode'));assert.ok(js.includes('preferenceSet("rlGoalRate"+mode'));assert.ok(js.includes('const view=preferenceGet("rlStartupTab")'));});
 
 test('settings dropdown interaction does not close the settings panel and season follows verification',()=>{assert.ok(js.includes('closest(".modal-backdrop,#rlSelectMenu")'));assert.ok(js.includes('if(!e.detail?.settingsDefault)selectedSeason='));assert.ok(js.includes('detail:{settingsDefault:true}'));});
+
+test("graph envelope keeps extrema, resets and endpoints without mutating exact data",()=>{
+ const start=js.indexOf(" function graphEnvelope("),end=js.indexOf(" function peakAxisBounds(",start);
+ const sample=vm.runInNewContext(js.slice(start,end)+";graphEnvelope");
+ const rows=Array.from({length:100000},(_,i)=>({mmr:i===222?10:i===401?1999:1000,i}));
+ const selected=sample(rows,rows.map(r=>({x:r.i/100})),(_,p)=>p.i===4567);
+ assert.ok(selected.length<=4004);
+ for(const i of [0,222,401,4566,4567,99999])assert.ok(selected.includes(rows[i]));
+ assert.equal(rows.length,100000);
+});
+test("background resolution ignores isolated drops and avoids oscillation",()=>{
+ const start=js.indexOf("function emberResolution("),end=js.indexOf("const emberPressure=",start);
+ const sample=vm.runInNewContext(js.slice(start,end)+";emberResolution()");
+ const frames=(count,ms)=>{let result;while(count--)result=sample(ms);return result;};
+ assert.equal(frames(80,30),false);
+ assert.equal(frames(500,16),false);
+ assert.equal(frames(250,32),true);
+ assert.equal(frames(1200,16),true);
+ assert.equal(frames(1200,16),false);
+});
+
+test("standalone pulls exclude graph gestures and dismiss settings",()=>{
+ const src=fs.readFileSync("cmd/server/web/pwa.js","utf8");
+ const listeners={},clicks=[],indicator={style:{},setAttribute(){}};
+ const doc={createElement:()=>indicator,body:{append(){},classList:{contains:()=>true}},
+  addEventListener:(event,fn)=>listeners[event]=fn,querySelector:()=>null,
+  getElementById:id=>({click:()=>clicks.push(id)})};
+ const window={addEventListener(){},scrollY:0};
+ const navigator={onLine:true};
+ vm.runInNewContext(src.slice(src.indexOf(" const indicator="),src.indexOf(" let prompt=")),{window,document:doc,standalone:()=>true,navigator});
+ function drag(type,x=0){
+  const target={closest:selector=>selector.includes(type)?{scrollTop:0}:null};
+  listeners.touchstart({target,touches:[{clientX:0,clientY:0}]});
+  listeners.touchmove({touches:[{clientX:x,clientY:110}]});
+  listeners.touchend();
+  assert.equal(indicator.hidden,true);
+ }
+ drag("svg");drag(".history-plot");drag(".none",70);
+ assert.deepEqual(clicks,[]);
+ drag(".none");drag(".dashboard-settings-panel");
+ navigator.onLine=false;drag(".none");
+ assert.deepEqual(clicks,["refresh","settingsClose"]);
+});
+
+test("service worker activation requires explicit action and retains unrelated caches",async()=>{
+ const handlers={},removed=[];let activations=0,claims=0;
+ const self={addEventListener:(name,fn)=>handlers[name]=fn,skipWaiting:async()=>activations++,clients:{claim:async()=>claims++}};
+ vm.runInNewContext(fs.readFileSync("cmd/server/web/sw.js","utf8"),{self,caches:{
+  keys:async()=>["rl-stats-pwa-old","another-app","rl-stats-pwa-__RL_PWA_VERSION__"],delete:async k=>removed.push(k)
+ }});
+ let done;
+ handlers.message({data:{type:"other"}});assert.equal(activations,0);
+ handlers.message({data:{type:"RL_PWA_ACTIVATE"},waitUntil:p=>done=p});await done;
+ handlers.activate({waitUntil:p=>done=p});await done;
+ assert.equal(activations,1);assert.equal(claims,1);
+ assert.deepEqual(removed,["rl-stats-pwa-old"]);
+});

@@ -1,6 +1,7 @@
 (()=>{"use strict";
  const publicPage=location.pathname==="/"||location.pathname==="/stats";
  if(!publicPage||document.documentElement.matches(".debug-entry,.login-required,.debug-test"))return;
+ try{sessionStorage.removeItem("rlOfflineLastAttempt");}catch{}
  const install=document.getElementById("pwaInstall"),update=document.getElementById("pwaUpdate"),note=document.getElementById("pwaNote"),offline=document.getElementById("pwaConnection");
  if(document.documentElement.getAttribute("data-tablet")==="true"){if(install)install.hidden=true;if(update)update.hidden=true;document.documentElement.dataset.appMode="browser";return;}
  const displayModes=[window.matchMedia("(display-mode: standalone)"),window.matchMedia("(display-mode: fullscreen)")];
@@ -22,6 +23,40 @@
   // Changing only the manifest DOM link can leave Chrome with a stale prompt.
   if(current.searchParams.get("icon")!==selectedIcon)select(selectedIcon);
  }
+ // Standalone pull gesture starts only on non-interactive page chrome.
+ const indicator=document.createElement("div");
+ indicator.setAttribute("role","status");
+ indicator.style.cssText="position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;z-index:10000;background:var(--panel2,#171727);color:var(--control-accent,var(--accent,#ddd));border:1px solid currentColor;border-radius:24px;padding:8px 16px;pointer-events:none";
+ indicator.hidden=true;document.body.append(indicator);
+ let gesture=null;
+ function cancel(){gesture=null;indicator.hidden=true;}
+ document.addEventListener("touchstart",e=>{
+  cancel();
+  if(!standalone()||e.touches.length!==1||!document.body.classList.contains("revealed")||e.target.closest("button,a,input,select,textarea,svg,canvas,[role=slider],.history-plot,[contenteditable]"))return;
+  const settings=e.target.closest(".dashboard-settings-panel");
+  if(settings?!settings.scrollTop:window.scrollY<=0&&!document.querySelector("dialog[open],details#dashboardSettings[open]")){
+   const t=e.touches[0];gesture={x:t.clientX,y:t.clientY,settings,ready:false};
+  }
+ },{passive:true});
+ document.addEventListener("touchmove",e=>{
+  if(!gesture)return;
+  const t=e.touches[0],dy=t.clientY-gesture.y;
+  if(e.touches.length!==1||dy<0||Math.abs(t.clientX-gesture.x)>20||(gesture.settings?gesture.settings.scrollTop:window.scrollY)>0)return cancel();
+  if(dy<8)return;
+  if(e.cancelable)e.preventDefault();
+  const ready=dy>=88;
+  if(ready&&!gesture.ready)navigator.vibrate?.(8);
+  gesture.ready=ready;
+  indicator.hidden=false;
+  indicator.textContent=ready?(gesture.settings?"Release to close":"Release to refresh"):"↓";
+  indicator.style.transform="translate(-50%,"+Math.min(48,dy*.5)+"px)";
+ },{passive:false});
+ document.addEventListener("touchcancel",cancel);
+ document.addEventListener("touchend",()=>{
+  if(gesture?.ready&&(gesture.settings||navigator.onLine!==false))document.getElementById(gesture.settings?"settingsClose":"refresh")?.click();
+  cancel();
+ });
+ window.addEventListener("pagehide",cancel);
  let prompt=null,registration=null,requested=false,lastUpdate=0;
  function status(message){if(note)note.textContent=message;if(gateNote&&gateAtBoot)gateNote.textContent=message;}
  function syncInstall(){const installed=standalone();document.documentElement.dataset.appMode=installed?"standalone":"browser";if(install)install.hidden=installed;if(gateAction)gateAction.hidden=!prompt||installed;if(modeNote)modeNote.textContent=installed?"Installed app · standalone mode":"Browser mode · install from Safari to remove the address bar.";}
@@ -46,7 +81,7 @@
  window.rlPWARecord=(at,ranks)=>{
   if(!Number.isFinite(at)||at<=0||!Array.isArray(ranks))return;
   const clean=ranks.filter(r=>[10,11,13].includes(r.playlist)&&Number.isFinite(r.mmr)&&typeof r.rank==="string").map(r=>({playlist:r.playlist,mmr:r.mmr,rank:r.rank.slice(0,80)}));
-  if(!clean.length)return;
+  if(clean.length!==3||new Set(clean.map(r=>r.playlist)).size!==3||clean.some(r=>!r.rank||r.mmr<0||r.mmr>10000)||at>Date.now()+600000)return;
   try{const previous=JSON.parse(localStorage.getItem("rlPwaPublicRanksV1")||"null");if(previous&&previous.at>at)return;localStorage.setItem("rlPwaPublicRanksV1",JSON.stringify({at,ranks:clean}));}catch(_){}
  };
  if(!("serviceWorker" in navigator)||!window.isSecureContext){status("App installation support depends on your browser.");return;}

@@ -1,9 +1,9 @@
 name: Dashboard browser smoke tests
 on:
   push:
-    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', '.github/workflows/dashboard-browser-smoke.yml']
+    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
   pull_request:
-    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', '.github/workflows/dashboard-browser-smoke.yml']
+    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
 jobs:
   browser:
     runs-on: ubuntu-24.04
@@ -12,7 +12,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-      - run: npm install --no-save --no-package-lock playwright@1.56.1
+          node-version: '24'
+      - run: npm install --no-save --no-package-lock playwright@1.66.0
       - run: npx playwright install --with-deps chromium webkit
       - run: node tools/dashboard-browser-smoke.mjs
+      - run: node --test tools/live-dashboard-regression.test.mjs
+      - run: node tools/service-worker-smoke.mjs

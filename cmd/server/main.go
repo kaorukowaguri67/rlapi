@@ -284,7 +284,8 @@ func (a *App) fetchStatsSnapshot() (*statsSnapshot, error) {
 	defer cancel()
 	started:=time.Now()
 	result, err := a.rpc.GetPlayerSkill(ctx, rlapi.PlayerID(rankPlayerID))
-	dependencyResult("PsyNet player skill",started,err)
+	if err==nil && (result==nil || !completeCompetitiveSkills(result.Skills)) {err=fmt.Errorf("incomplete competitive skills")}
+ dependencyResult("PsyNet player skill",started,err)
 	if err != nil { return nil, err }
 	raw, err := json.Marshal(result)
 	if err != nil { return nil, err }
@@ -321,7 +322,7 @@ func (a *App) sharedStats(ctx context.Context) (*statsSnapshot, bool, error) {
 					c.retryAt = time.Time{}
 					c.failures = 0
 				} else {
-					log.Printf("Statistics refresh failed: %v", err)
+					log.Print("Statistics refresh failed")
 					if c.failures<3 {c.failures++}
 					c.retryAt = time.Now().Add(statsRecoveryDelay(c.failures))
 				}
@@ -736,7 +737,13 @@ func adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		expected := os.Getenv("WEBADMIN_PASSWORD")
 		_, password, ok := r.BasicAuth()
-		if expected == "" || !ok || password != expected {
+		w.Header().Set("Cache-Control", "private, no-store")
+        if site:=r.Header.Get("Sec-Fetch-Site");site=="cross-site" || site=="same-site" {
+            http.Error(w, "Same-origin administration required", http.StatusForbidden)
+            return
+        }
+        got,want:=sha256.Sum256([]byte(password)),sha256.Sum256([]byte(expected))
+        if expected == "" || !ok || subtle.ConstantTimeCompare(got[:],want[:])!=1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rocket League API"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
@@ -1068,7 +1075,7 @@ func historyBridge(method string, payload interface{}) (output []byte, resultErr
  if base == "" || secret == "" { return nil, fmt.Errorf("history bridge not configured") }
  endpoint := base + "/internal/history"
  var body io.Reader
- if method == http.MethodGet { endpoint += "?player_id=" + url.QueryEscape(rankPlayerID) } else {
+ if method == http.MethodGet { endpoint += "?player_id=" + url.QueryEscape(rankPlayerID); if cursor,ok:=payload.(string);ok {endpoint+="&cursor="+url.QueryEscape(cursor)} } else {
   data, err := json.Marshal(payload); if err != nil { return nil, err }; body = strings.NewReader(string(data))
  }
  req, err := http.NewRequest(method, endpoint, body); if err != nil { return nil, err }
@@ -1076,7 +1083,9 @@ func historyBridge(method string, payload interface{}) (output []byte, resultErr
  req.Header.Set("Content-Type", "application/json")
  resp, err := bridgeClient.Do(req); if err != nil { return nil, err }; defer resp.Body.Close()
  if resp.StatusCode != http.StatusOK { return nil, fmt.Errorf("history bridge HTTP %d", resp.StatusCode) }
- return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+ data, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+ if err!=nil || len(data)>4<<20 || !json.Valid(data) {return nil,fmt.Errorf("invalid history bridge response")}
+ return data,nil
 }
 
 
@@ -1198,6 +1207,10 @@ func perfRouteName(path string) string {
 }
 func perfMiddleware(next http.Handler) http.Handler {
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("X-Content-Type-Options","nosniff")
+  w.Header().Set("Referrer-Policy","strict-origin-when-cross-origin")
+  w.Header().Set("Content-Security-Policy","base-uri 'self'; object-src 'none'; frame-ancestors 'self'")
+  if strings.HasPrefix(r.URL.Path,"/internal/") || strings.HasPrefix(r.URL.Path,"/debug/") {w.Header().Set("Cache-Control","private, no-store")}
   if strings.HasPrefix(r.URL.Path,"/debug/") {next.ServeHTTP(w,r);return}
   start:=time.Now();pw:=&perfWriter{ResponseWriter:w,started:start}
   perfState.Lock();perfState.active++;perfState.Unlock()
@@ -1241,8 +1254,13 @@ func perfSnapshot(a *App) map[string]interface{} {
   a.stats.mu.Unlock()
  }else{cache["busy"]=true}
  var connected interface{}
- if a.mu.TryLock(){connected=a.rpc!=nil && a.rpc.IsConnected() && time.Now().Before(a.expiresAt);a.mu.Unlock()}
- return map[string]interface{}{"beta":true,"dependencies":dependencySnapshot(),"revision":os.Getenv("RENDER_GIT_COMMIT"),"sampled_at":time.Now().UTC(),"uptime_seconds":time.Since(perfStarted).Seconds(),"requests":count,"server_errors":failures,"bytes":bytes,"in_flight":active,"routes":routes,"go_version":runtime.Version(),"logical_cpus":runtime.NumCPU(),"gomaxprocs":runtime.GOMAXPROCS(0),"goroutines":runtime.NumGoroutine(),"heap_bytes":memory.HeapAlloc,"heap_reserved_bytes":memory.HeapSys,"runtime_sys_bytes":memory.Sys,"gc_cycles":memory.NumGC,"gc_pause_total_ms":float64(memory.PauseTotalNs)/1e6,"go_cpu_seconds":cpu,"go_capacity_seconds":capacity,"game_connected":connected,"cache":cache}
+ var auth map[string]interface{}
+ if a.mu.TryLock(){
+  connected=a.rpc!=nil && a.rpc.IsConnected() && time.Now().Before(a.expiresAt)
+  auth=map[string]interface{}{"epic":a.epicStatus,"bridge":a.bridgeStatus,"manual_required":a.manualRequired,"save_pending":a.persistPending}
+  a.mu.Unlock()
+ }
+ return map[string]interface{}{"beta":true,"dependencies":dependencySnapshot(),"revision":os.Getenv("RENDER_GIT_COMMIT"),"sampled_at":time.Now().UTC(),"uptime_seconds":time.Since(perfStarted).Seconds(),"requests":count,"server_errors":failures,"bytes":bytes,"in_flight":active,"routes":routes,"go_version":runtime.Version(),"logical_cpus":runtime.NumCPU(),"gomaxprocs":runtime.GOMAXPROCS(0),"goroutines":runtime.NumGoroutine(),"heap_bytes":memory.HeapAlloc,"heap_reserved_bytes":memory.HeapSys,"runtime_sys_bytes":memory.Sys,"gc_cycles":memory.NumGC,"gc_pause_total_ms":float64(memory.PauseTotalNs)/1e6,"go_cpu_seconds":cpu,"go_capacity_seconds":capacity,"game_connected":connected,"auth":auth,"cache":cache}
 }
 
 // dashboardVisitorMode keeps owner authentication exclusive to diagnostic routes.
@@ -1281,8 +1299,14 @@ func main() {
 		log.Fatal(err)
 	}
 	staticHandler := http.FileServer(http.FS(staticFS))
+ assetVersions:=make(map[string]string)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The CSS and JS can be cached independently from the dynamic HTML.
+		// Never return new bytes under a previous build's immutable key.
+        if expected,ok:=assetVersions[r.URL.Path];ok && r.URL.Query().Has("v") && r.URL.Query().Get("v")!=expected {
+            w.Header().Set("Cache-Control","no-store")
+            http.Error(w,"Asset revision unavailable. Reload the dashboard.",http.StatusConflict)
+            return
+        }
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		staticHandler.ServeHTTP(w, r)
 	})))
@@ -1300,7 +1324,8 @@ func main() {
 			log.Fatal(err)
 		}
 		sum := sha256.Sum256(data)
-		path := "/static/" + name
+		assetVersions[name]=fmt.Sprintf("%x",sum[:12])
+  path := "/static/" + name
 		versionedHTML = strings.ReplaceAll(versionedHTML, path, fmt.Sprintf("%s?v=%x", path, sum[:12]))
 	}
 	// The sign-in response omits the dashboard markup and its asset references.
@@ -1458,6 +1483,7 @@ func main() {
    Success bool `json:"success"`
    SampledAt int64 `json:"sampled_at"`
    Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
+   SuspiciousCounters *int64 `json:"suspicious_counters"`
    DuplicateTimestampRows int64 `json:"duplicate_timestamp_rows"`
    Playlists []struct{PlaylistID int `json:"playlist_id"`;Total int64 `json:"total"`;Newest *int64 `json:"newest"`} `json:"playlists"`
   }
@@ -1476,7 +1502,7 @@ func main() {
   if err!=nil {writeJSON(w,503,map[string]string{"error":"Collector health unavailable"});return}
   defer resp.Body.Close()
   if resp.StatusCode!=200 {writeJSON(w,503,map[string]string{"error":fmt.Sprintf("Collector health bridge HTTP %d",resp.StatusCode)});return}
-  var data struct {Success bool `json:"success"`;Collectors []struct{Name string `json:"name"`;LastAttempt int64 `json:"last_attempt"`;LastSuccess *int64 `json:"last_success"`;Status string `json:"status"`;ConsecutiveFailures int `json:"consecutive_failures"`} `json:"collectors"`;SampledAt int64 `json:"sampled_at"`}
+  var data struct {Success bool `json:"success"`;Collectors []struct{Failures []struct{At int64 `json:"at"`;Status string `json:"status"`} `json:"failures"`;Name string `json:"name"`;LastAttempt *int64 `json:"last_attempt"`;LastSuccess *int64 `json:"last_success"`;Status string `json:"status"`;ConsecutiveFailures int `json:"consecutive_failures"`} `json:"collectors"`;SampledAt int64 `json:"sampled_at"`}
   if json.NewDecoder(io.LimitReader(resp.Body,16384)).Decode(&data)!=nil||!data.Success{writeJSON(w,503,map[string]string{"error":"Invalid collector health response"});return}
   writeJSON(w,200,data)
  }))
@@ -1590,7 +1616,7 @@ func main() {
     "reward_level":snapshot.rewards.SeasonLevel, "reward_wins":snapshot.rewards.SeasonLevelWins,
    })
   }
-  if len(records)==0 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"No valid competitive records"}); return }
+  if len(records)!=3 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Incomplete competitive records"}); return }
   data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
   if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
@@ -1612,7 +1638,13 @@ func main() {
   writeJSON(w,http.StatusOK,map[string]string{"season":season})
  })
  mux.HandleFunc("GET /mmr-history",func(w http.ResponseWriter,r *http.Request){
-  data,err:=historyBridge(http.MethodGet,nil)
+  var page interface{}
+  if r.URL.Query().Has("cursor") {
+   cursor:=r.URL.Query().Get("cursor")
+   if len(cursor)>50 || strings.Trim(cursor,"0123456789.")!="" {writeJSON(w,400,map[string]string{"error":"Invalid cursor"});return}
+   page=cursor
+  }
+  data,err:=historyBridge(http.MethodGet,page)
   if err!=nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"History unavailable"});return}
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(data)
  })
