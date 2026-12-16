@@ -16,11 +16,22 @@ html.debug-entry #perfLogin:not([hidden]){display:block}
 html.boot-scroll-lock,html.boot-scroll-lock body{overflow:hidden!important;overscroll-behavior:none!important}
 html.boot-scroll-lock body{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;touch-action:none}
 html.boot-scroll-lock #loadingScreen{touch-action:none;overscroll-behavior:none}
+#installGate{display:none}
+html.mobile-install-gate #installGate{display:block}
+html.mobile-install-gate main,html.mobile-install-gate #loadingScreen,html.mobile-install-gate .mobile-dashboard-nav{display:none!important}
+html.mobile-install-gate{overflow-x:hidden}
 </style>
 <script>
 (function(){
   var root=document.documentElement;
-  if(root.matches(".debug-entry,.login-required"))return;
+  if(root.matches(".debug-entry,.login-required,.debug-test"))return;
+  window.rlNeedsMobileInstall=function(){
+    var publicPage=location.pathname==="/"||location.pathname==="/stats";
+    var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
+    var phone=/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent||"");
+    return publicPage&&!installed&&(phone||window.matchMedia("(max-width:700px)").matches);
+  };
+  if(window.rlNeedsMobileInstall()){root.classList.add("mobile-install-gate");return;}
   root.classList.add("boot-scroll-lock");
   var previous=null;
   try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}
@@ -75,7 +86,7 @@ window.cakeFallback=function(img){
   var chromeColors={bw:"#050505",kaoruko:"#24151e",naruto:"#030303",purple:"#0d0913"};
   var themeMeta=document.querySelector('meta[name="theme-color"]');
   if(themeMeta)themeMeta.setAttribute("content",chromeColors[t]);
-  if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe"))root.classList.add("naruto-intro-covered");
+  if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate"))root.classList.add("naruto-intro-covered");
 })();
 </script>
 <link rel="stylesheet" href="/static/style.css">
@@ -127,7 +138,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     if(!document.hidden&&!delegated&&!state.ready&&!state.recovered)scheduleFrame();
   });
   function recover(reason){
-    if(state.ready||state.recovered||document.documentElement.classList.contains("debug-entry"))return;
+    if(state.ready||state.recovered||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return;
     mark("Recovery: "+reason);state.recovered=true;state.reason=reason;persist();
     clearTimeout(timer);
     document.documentElement.classList.add("boot-recovered");
@@ -158,7 +169,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     collectFrame:function(now){if(testMode&&delegated)collectFrame(now);},
     resetFrame:function(){prevFrame=0;}
   };
-  if(!document.documentElement.classList.contains("debug-entry"))timer=setTimeout(function(){recover("Startup timeout");},authMode||testMode?45000:110000);
+  if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))timer=setTimeout(function(){recover("Startup timeout");},authMode||testMode?45000:110000);
   window.addEventListener("error",function(e){
     var target=e.target,src=e.filename||(target&&target.tagName==="SCRIPT"?target.src:"");
     if(src&&/\/static\/app\.js(?:[?#]|$)/.test(src)){state.errors++;if(!state.ready)recover("Application script error");}
@@ -326,6 +337,44 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <div class="cloud" style="--w:20vw;--y:15%;--o:.14;--d:90s;--dl:-50s;--b:0px;--x:85vw"><svg viewBox="0 0 240 140"><use href="#akCloud"/></svg></div>
 </div>
 <canvas id="embers" aria-hidden="true"></canvas>
+
+<section id="installGate" class="install-gate" aria-labelledby="installGateTitle">
+  <div class="install-gate-top"><span class="install-gate-brand"><img src="/static/rl-shield-padded.svg" alt="" width="40" height="40"> RL Stats</span><button id="installGateTheme" class="install-gate-theme" type="button" aria-label="Change theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></div>
+  <div class="install-gate-hero">
+    <div class="install-gate-art" aria-hidden="true">
+      <div class="install-phone"><div class="install-phone-notch"></div><div class="install-phone-icons"><i></i><i></i><i></i><i></i><i></i><span class="install-phone-app"><img src="/pwa-icon-192.png" alt=""></span><i></i><i></i></div><div class="install-phone-dock"></div></div>
+      <div class="install-art-arrow"><svg viewBox="0 0 56 40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 34C18 34 26 11 48 9m-12-5 13 5-9 10"/></svg></div>
+    </div>
+    <p class="install-eyebrow">YOUR STATS · ANYWHERE</p>
+    <h1 id="installGateTitle">A better experience,<br>right on your home screen.</h1>
+    <p class="install-gate-sub">Install RL Stats to unlock the dedicated mobile dashboard, smooth animations and a full-screen app experience.</p>
+  </div>
+  <div class="install-guide" data-install-platform="ios">
+    <h2>Install on iPhone or iPad</h2>
+    <p class="install-guide-intro">Use Safari. If you're in another app's browser, open this link in Safari first.</p>
+    <ol class="install-steps">
+      <li><span class="install-step-num">1</span><div><strong>Tap Share</strong><p>Find the share icon in Safari's toolbar or menu.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21V4m-6 6 6-6 6 6M10 14H6v14h20V14h-4"/></svg></span></li>
+      <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
+      <li><span class="install-step-num">2</span><div><strong>Add to Home Screen</strong><p>Scroll through the Share menu, then select this option.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5"/><path d="M16 10v12m-6-6h12"/></svg></span></li>
+      <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
+      <li><span class="install-step-num">3</span><div><strong>Tap Add, then open RL Stats</strong><p>Enable Open as Web App if shown. Launch the new icon from your home screen.</p></div><span class="install-step-icon"><img src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
+    </ol>
+  </div>
+  <div class="install-guide" data-install-platform="android" hidden>
+    <h2>Install on Android</h2>
+    <p class="install-guide-intro">Open this link in Chrome or a browser that supports web app installation.</p>
+    <ol class="install-steps">
+      <li><span class="install-step-num">1</span><div><strong>Open the browser menu</strong><p>Tap the three dots in the browser toolbar.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><circle cx="16" cy="7" r="2"/><circle cx="16" cy="16" r="2"/><circle cx="16" cy="25" r="2"/></svg></span></li>
+      <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
+      <li><span class="install-step-num">2</span><div><strong>Install app / Add to Home screen</strong><p>Choose Install if offered and confirm.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M16 4v16m-6-6 6 6 6-6M6 23v5h20v-5"/></svg></span></li>
+      <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
+      <li><span class="install-step-num">3</span><div><strong>Open RL Stats from your home screen</strong><p>The installed app opens the mobile dashboard directly.</p></div><span class="install-step-icon"><img src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
+    </ol>
+  </div>
+  <button id="installGateAction" class="install-gate-action" type="button" hidden>Install RL Stats <span aria-hidden="true">↓</span></button>
+  <p id="installGateNote" class="install-gate-note" role="status" aria-live="polite"></p>
+  <div class="install-guide-footer"><span>Free · No app store required</span><span>Already installed? Open RL Stats from your home screen.</span></div>
+</section>
 
 <main>
 <header class="personal-header">
