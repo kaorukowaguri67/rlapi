@@ -31,7 +31,7 @@ import (
 	"github.com/dank/rlapi"
 )
 
-//go:embed web/index.html web/style.css web/app.js web/rl-shield.webp web/rl-shield-padded.svg web/manifest.webmanifest web/sw.js web/pwa-offline.html web/pwa.js
+//go:embed web/index.html web/style.css web/app.js web/rl-shield.webp web/rl-shield-padded.svg web/manifest.webmanifest web/sw.js web/pwa-offline.html web/pwa.js web/pwa-icons/*.png
 var dashboardFiles embed.FS
 
 var rankPlayerID = os.Getenv("RL_PLAYER_ID")
@@ -1293,6 +1293,7 @@ func main() {
 		if className != "" {
 			page = strings.Replace(page, `<html lang="en">`, `<html lang="en" class="`+className+`">`, 1)
 		}
+		if r.URL.Path=="/"||r.URL.Path=="/stats"{page=pwaPageHead(page,r.URL.Query().Get("icon"))}
 		_, _ = io.WriteString(w, strings.ReplaceAll(page, "{{TRACKER_URL}}", trackerURL()))
 	}
 

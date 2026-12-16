@@ -15,8 +15,10 @@ self.addEventListener("message",event=>{if(event.data?.type==="RL_PWA_ACTIVATE")
 self.addEventListener("fetch",event=>{
  const req=event.request,url=new URL(req.url);
  if(req.method!=="GET"||url.origin!==self.location.origin)return;
- // Only public, query-free dashboard navigation. Never cache HTML, login, debug or data responses.
- if(req.mode==="navigate"&&(url.pathname==="/"||url.pathname==="/stats")&&!url.search){
+ // Only public dashboard launches, including the four validated icon selections.
+ // Never cache HTML, login, debug or data responses.
+ const installLaunch=!url.search||/^\?icon=(bw|kaoruko|naruto|purple)$/.test(url.search);
+ if(req.mode==="navigate"&&(url.pathname==="/"||url.pathname==="/stats")&&installLaunch){
   event.respondWith((async()=>{
    try{const response=await fetch(req,{cache:"no-store"});if(response.status<500)return response;}catch(_){}
    const cache=await caches.open(CACHE);

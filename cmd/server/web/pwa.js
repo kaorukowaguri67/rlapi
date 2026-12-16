@@ -10,6 +10,17 @@
  const guidePlatform=android&&!ios?"android":"ios";
  document.querySelectorAll("[data-install-platform]").forEach(el=>el.hidden=el.dataset.installPlatform!==guidePlatform);
  const gateAtBoot=document.documentElement.classList.contains("mobile-install-gate");
+ const selectedIcon=window.rlPWAIconTheme||"bw";
+ if(gateAtBoot){
+  const names={bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"};
+  const current=new URL(location.href);
+  const select=key=>{if(!Object.hasOwn(names,key))return;const next=new URL(location.href);next.searchParams.set("icon",key);try{localStorage.setItem("rlInstallTheme",key);}catch(_){}if(next.href!==location.href)location.replace(next.href);};
+  document.querySelectorAll("[data-install-theme]").forEach(button=>{const key=button.dataset.installTheme;button.setAttribute("aria-pressed",String(key===selectedIcon));button.addEventListener("click",()=>select(key));});
+  document.querySelectorAll("[data-install-preview]").forEach(img=>img.src="/pwa-icons/"+selectedIcon+"-192.png");
+  // Navigate to a server-rendered variant before offering the native install prompt.
+  // Changing only the manifest DOM link can leave Chrome with a stale prompt.
+  if(current.searchParams.get("icon")!==selectedIcon)select(selectedIcon);
+ }
  let prompt=null,registration=null,requested=false,lastUpdate=0;
  function status(message){if(note)note.textContent=message;if(gateNote&&gateAtBoot)gateNote.textContent=message;}
  function syncInstall(){const installed=standalone();document.documentElement.dataset.appMode=installed?"standalone":"browser";if(install)install.hidden=installed;if(gateAction)gateAction.hidden=!prompt||installed;if(modeNote)modeNote.textContent=installed?"Installed app · standalone mode":"Browser mode · install from Safari to remove the address bar.";}

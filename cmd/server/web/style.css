@@ -2963,3 +2963,19 @@ html.mobile-install-gate body.modal-open #installGate{filter:blur(5px)}
  .personal-header .dashboard-tools #refresh,.personal-header .dashboard-settings>summary{width:38px;min-width:38px;height:38px;min-height:38px}
 }
 .twitch-live[data-preview="true"]{border-style:dashed}
+/* Artwork picker: theme and home screen icon are chosen together on install. */
+.install-gate-tag{font-size:11px;color:var(--muted);border:1px solid var(--border);padding:6px 9px;border-radius:8px}
+.install-icon-picker{padding:14px 12px;margin:0 0 14px;border:1px solid var(--border);border-radius:16px;background:var(--panel);box-shadow:0 8px 24px var(--shadow)}
+.install-icon-picker h2{font-size:15px;margin:0 0 4px;line-height:1.3}
+.install-icon-picker>p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.4}
+.install-icon-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.install-icon-options button{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:4px 3px 6px;border:1px solid transparent;border-radius:13px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}
+.install-icon-options button img{width:100%;height:auto;aspect-ratio:1;object-fit:contain;display:block;border-radius:12px}
+.install-icon-options button span{font-size:10px;line-height:1.25;text-align:center;font-weight:650;overflow-wrap:anywhere}
+.install-icon-options button[aria-pressed="true"]{border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 11%,var(--panel2));color:var(--text);box-shadow:0 0 16px var(--feature-glow)}
+.install-icon-options button i{position:absolute;right:2px;top:2px;display:none;width:18px;height:18px;align-items:center;justify-content:center;border-radius:50%;background:var(--control-accent);color:var(--control-ink);font-size:12px;font-style:normal;font-weight:800;box-shadow:0 0 0 2px var(--panel)}
+.install-icon-options button[aria-pressed="true"] i{display:flex}
+.install-icon-options button:focus-visible{outline:2px solid var(--control-accent);outline-offset:2px}
+.install-icon-picker>small{display:block;color:var(--muted);font-size:11px;margin:10px 0 0;line-height:1.35}
+.install-step-icon svg{stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:no-preference){.install-icon-options button{transition:background .2s ease,border-color .2s ease,transform .16s ease}.install-icon-options button:active{transform:scale(.96)}}

@@ -787,6 +787,7 @@ function preferenceSet(key,value) {
   try { sessionStorage.setItem(key,value); } catch (_) {}
 }
 function unlockedThemes() {
+  if(window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install")return SECRET_THEMES.slice();
   const raw=preferenceGet(PREF_UNLOCK_KEY);
   const list=raw?raw.split(","):[];
   if(preferenceGet("rlThemeUnlocked")==="1" && list.indexOf("kaoruko")<0) list.push("kaoruko");
@@ -809,6 +810,7 @@ function updatePicker() {
   document.querySelectorAll("[data-theme-choice]").forEach(btn=>{
     const name=btn.getAttribute("data-theme-choice");
     btn.hidden=name!=="bw" && !isUnlocked(name);
+    if(window.rlPWAThemeContext==="app"){const label={bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"}[name];if(label){const swatch=btn.querySelector(".swatch");btn.replaceChildren(...(swatch?[swatch]:[]),label);}}
     btn.setAttribute("aria-pressed",name===current?"true":"false");
   });
   const more=document.getElementById("pickMore");
@@ -827,7 +829,8 @@ function applyTheme(name) {
   const next=SECRET_THEMES.indexOf(name)>=0 && isUnlocked(name) ? name : "bw";
   prepareThemeArtwork(next);
   document.documentElement.setAttribute("data-theme",next);
-  preferenceSet(PREF_THEME_KEY,next);
+  if(window.rlPWAThemeContext==="app")preferenceSet("rlPwaTheme",next);
+  else if(window.rlPWAThemeContext!=="install")preferenceSet(PREF_THEME_KEY,next);
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta) meta.setAttribute("content",THEME_COLORS[next]);
   updatePicker();
@@ -1445,7 +1448,6 @@ function initAppearance() {
   }
 
   rlPerf.listen(document.getElementById("themeToggle"),"click",openThemeModal,false,"Theme selector");
-  document.getElementById("installGateTheme")?.addEventListener("click",openThemeModal);
   document.getElementById("unlockCancel").addEventListener("click",()=>{
     if(isUnlocked()) showThemeView("pick"); else closeThemeModal();
   });
