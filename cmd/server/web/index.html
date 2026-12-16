@@ -114,10 +114,17 @@ window.cakeFallback=function(img){
   window.rlSyncChromeColor=function(){
     var active=root.getAttribute("data-theme")||"bw";
     var boot=root.classList.contains("boot-scroll-lock");
-    var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":"#000000"):(chromeColors[active]||chromeColors.bw);
+    var color=chromeColors[active]||chromeColors.bw;
+    // CSS is the source of truth once loaded, including future theme names.
+    if(typeof getComputedStyle==="function"){
+      var style=getComputedStyle(root);
+      var value=style.getPropertyValue(boot?"--loader-edge":"--bg").trim();
+      if(value&& !value.includes("var("))color=value;
+    }
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
+  document.addEventListener("DOMContentLoaded",window.rlSyncChromeColor,{once:true});
   if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate"))root.classList.add("naruto-intro-covered");
 })();
 </script>
