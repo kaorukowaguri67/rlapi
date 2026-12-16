@@ -855,6 +855,26 @@ var themeKeys = []struct{ Theme, Env string }{
 	{"purple", "THEME_SECRET_CODE_PURPLE"},
 }
 
+// themeResetBridge stores revocation generations outside the Render process.
+func themeResetBridge(method, theme string) ([]byte,error) {
+ base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
+ secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+ if base==""||secret=="" {return nil,fmt.Errorf("theme reset bridge not configured")}
+ var body io.Reader
+ if method==http.MethodPost {data,_:=json.Marshal(map[string]string{"theme":theme});body=strings.NewReader(string(data))}
+ req,err:=http.NewRequest(method,base+"/internal/theme-resets",body);if err!=nil{return nil,err}
+ req.Header.Set("Authorization","Bearer "+secret);req.Header.Set("Content-Type","application/json")
+ resp,err:=bridgeClient.Do(req);if err!=nil{return nil,err};defer resp.Body.Close()
+ if resp.StatusCode!=200{return nil,fmt.Errorf("theme reset bridge HTTP %d",resp.StatusCode)}
+ return io.ReadAll(io.LimitReader(resp.Body,4096))
+}
+func themeResetResponse(w http.ResponseWriter,method,theme string){
+ w.Header().Set("Cache-Control","no-store")
+ data,err:=themeResetBridge(method,theme)
+ if err!=nil{writeJSON(w,503,map[string]string{"error":"Theme reset storage unavailable"});return}
+ w.Header().Set("Content-Type","application/json");_,_=w.Write(data)
+}
+
 // themeUnlockHandler checks the submitted key against the keys in the
 // environment (THEME_SECRET_CODE, THEME_SECRET_CODE_NARUTO and THEME_SECRET_CODE_PURPLE).
 // The secret never appears in the page or in any response.
@@ -908,7 +928,11 @@ func themeUnlockHandler(limiter *unlockLimiter) http.HandlerFunc {
 		}
 
 		limiter.reset(ip)
-		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "theme": matched})
+		data,err:=themeResetBridge(http.MethodGet,"")
+        if err!=nil{writeJSON(w,503,map[string]string{"error":"Theme reset storage unavailable"});return}
+        var state struct{Epochs map[string]int `json:"epochs"`}
+        if json.Unmarshal(data,&state)!=nil||state.Epochs==nil{writeJSON(w,503,map[string]string{"error":"Theme reset storage unavailable"});return}
+        writeJSON(w,http.StatusOK,map[string]interface{}{"ok":true,"theme":matched,"epoch":state.Epochs[matched]})
 	}
 }
 
@@ -1317,6 +1341,14 @@ func main() {
 
 	// Secret-key check for the hidden themes (keys live in THEME_SECRET_CODE, THEME_SECRET_CODE_NARUTO and THEME_SECRET_CODE_PURPLE).
 	mux.HandleFunc("POST /unlock-theme", themeUnlockHandler(limiter))
+ mux.HandleFunc("GET /theme-resets",func(w http.ResponseWriter,r *http.Request){themeResetResponse(w,http.MethodGet,"")})
+ mux.HandleFunc("POST /debug/theme-resets",ownerDashboardOnly(func(w http.ResponseWriter,r *http.Request){
+  if !debugSameOrigin(r){writeJSON(w,403,map[string]string{"error":"Invalid origin"});return}
+  r.Body=http.MaxBytesReader(w,r.Body,1024)
+  var body struct{Theme string `json:"theme"`}
+  if json.NewDecoder(r.Body).Decode(&body)!=nil||(body.Theme!="all"&&body.Theme!="kaoruko"&&body.Theme!="naruto"&&body.Theme!="purple"){writeJSON(w,400,map[string]string{"error":"Invalid theme"});return}
+  themeResetResponse(w,http.MethodPost,body.Theme)
+ }))
 
 	// Opt-in debug endpoint. Only aggregate, non-secret process measurements.
 	mux.HandleFunc("POST /debug/login",debugLogin)
