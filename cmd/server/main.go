@@ -1430,6 +1430,22 @@ func main() {
 			"note":"Typed statistics may default to zero when upstream fields are absent; URL presence does not prove download access.",
 		})
 	}))
+ mux.HandleFunc("GET /debug/collector-health",ownerDashboardOnly(func(w http.ResponseWriter,r *http.Request){
+  base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
+  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+  if base==""||secret=="" {writeJSON(w,503,map[string]string{"error":"Collector health bridge not configured"});return}
+  ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,base+"/internal/collector-health",nil)
+  if err!=nil {writeJSON(w,503,map[string]string{"error":"Collector health unavailable"});return}
+  req.Header.Set("Authorization","Bearer "+secret)
+  resp,err:=bridgeClient.Do(req)
+  if err!=nil {writeJSON(w,503,map[string]string{"error":"Collector health unavailable"});return}
+  defer resp.Body.Close()
+  if resp.StatusCode!=200 {writeJSON(w,503,map[string]string{"error":fmt.Sprintf("Collector health bridge HTTP %d",resp.StatusCode)});return}
+  var data struct {Success bool `json:"success"`;Collectors []struct{Name string `json:"name"`;LastAttempt int64 `json:"last_attempt"`;LastSuccess *int64 `json:"last_success"`;Status string `json:"status"`;ConsecutiveFailures int `json:"consecutive_failures"`} `json:"collectors"`;SampledAt int64 `json:"sampled_at"`}
+  if json.NewDecoder(io.LimitReader(resp.Body,16384)).Decode(&data)!=nil||!data.Success{writeJSON(w,503,map[string]string{"error":"Invalid collector health response"});return}
+  writeJSON(w,200,data)
+ }))
 	mux.HandleFunc("GET /debug/performance",func(w http.ResponseWriter,r *http.Request){
 	 if !debugAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
 	 writeJSON(w,http.StatusOK,perfSnapshot(app))
@@ -1540,7 +1556,7 @@ func main() {
     "reward_level":snapshot.rewards.SeasonLevel, "reward_wins":snapshot.rewards.SeasonLevelWins,
    })
   }
-  if len(records)==0 { writeJSON(w,http.StatusOK,map[string]int{"changed":0}); return }
+  if len(records)==0 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"No valid competitive records"}); return }
   data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
   if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
