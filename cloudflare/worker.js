@@ -454,6 +454,20 @@ function verifyTrackerIdentity(html,id){
  return {playlist_verified:matching.length===1&&matching[0]===id&&(!visible||visibleID===id),reported_playlist:visible,reported_playlist_id:visibleID,latest_season_claim:latestSeason,season:seasons.length===1?seasons[0]:null,season_verified:seasons.length===1};
 }
 
+// Durable collector health, independent of Render restarts. No tokens or player IDs.
+let collectorHealthSchema;
+function ensureCollectorHealth(db){
+ if(!collectorHealthSchema)collectorHealthSchema=db.prepare("CREATE TABLE IF NOT EXISTS collector_health (name TEXT PRIMARY KEY, last_attempt INTEGER NOT NULL, last_success INTEGER, status TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0)").run().catch(e=>{collectorHealthSchema=undefined;throw e;});
+ return collectorHealthSchema;
+}
+async function recordCollectorHealth(db,name,at,status){
+ await ensureCollectorHealth(db);
+ await db.prepare("INSERT INTO collector_health(name,last_attempt,last_success,status,consecutive_failures) VALUES(?,?,CASE WHEN ?='ok' THEN ? ELSE NULL END,?,CASE WHEN ?='ok' THEN 0 ELSE 1 END) ON CONFLICT(name) DO UPDATE SET last_attempt=excluded.last_attempt,last_success=CASE WHEN excluded.status='ok' THEN MAX(COALESCE(collector_health.last_success,0),excluded.last_attempt) ELSE collector_health.last_success END,status=excluded.status,consecutive_failures=CASE WHEN excluded.status='ok' THEN 0 ELSE collector_health.consecutive_failures+1 END WHERE excluded.last_attempt>collector_health.last_attempt").bind(name,at,status,at,status,status).run();
+}
+async function safeCollectorHealth(db,name,at,status){
+ try{await recordCollectorHealth(db,name,at,status);}catch(e){console.warn("Collector health write failed",name);}
+}
+
 export default {
   async fetch(request,env) {
     const url = new URL(request.url);
@@ -551,6 +565,15 @@ export default {
       }
       return json({error:"Method not allowed"},405);
     }
+    if(url.pathname==="/internal/collector-health"){
+      if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      try{
+        await ensureCollectorHealth(env.DB);
+        const rows=await env.DB.prepare("SELECT name,last_attempt,last_success,status,consecutive_failures FROM collector_health ORDER BY name").all();
+        return json({success:true,collectors:rows.results,sampled_at:Math.floor(Date.now()/1000)});
+      }catch(e){return json({error:"Collector health unavailable"},503);}
+    }
     if (url.pathname === "/internal/history") {
       const expected = env.AUTH_BRIDGE_SECRET;
       if (!expected || request.headers.get("Authorization") !== "Bearer " + expected) return json({error:"Unauthorized"},401);
@@ -614,12 +637,18 @@ export default {
     if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCMinutes()===0){
       ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed",String(e))));
     }
+    const at=Math.floor(event.scheduledTime/1000);
+    let status="network_error";
     try {
       const response = await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr", {
         method:"POST", headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET}, signal:AbortSignal.timeout(55000)
       });
-      if (!response.ok) throw new Error("Collector HTTP "+response.status);
+      if(!response.ok){status="http_"+response.status;throw Error("Collector HTTP "+response.status);}
+      const result=await response.json();
+      if(result.success!==true){status="unconfirmed";throw Error("Collector did not confirm history write");}
+      status="ok";
       console.log("MMR collection completed");
     } catch(error) {console.error("MMR collection failed:",String(error));}
+    finally {await safeCollectorHealth(env.DB,"mmr",at,status);}
   }
 };
