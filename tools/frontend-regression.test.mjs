@@ -245,3 +245,18 @@ test('peak entrance shares Native Flow without blur or sheen',()=>{
  assert.ok(style.includes('.revealed .featured::before { animation:none; }'));
  assert.ok(style.includes('.featured.reveal-item.no-enter{animation:none!important}'));
 });
+
+test('personal season picker excludes untracked historical distribution seasons',()=>{
+ const start=js.indexOf(' function knownSeasons()'),end=js.indexOf(' function syncSeasonPicker()',start);
+ assert.ok(start>0&&end>start);
+ const context={confirmedSeason:'Season 25',data:[{season:'Season 24'},{season:'Season 23'}],verifiedPeaks:new Map(),seasonKey:s=>s,seasonSort:(a,b)=>Number(b.slice(7))-Number(a.slice(7))};
+ const result=vm.runInNewContext(js.slice(start,end)+';selectableSeasons()',context);
+ assert.deepEqual(Array.from(result),['Season 25','Season 24']);
+});
+test('rank goal keeps a stable match horizon and batches slider updates',()=>{
+ assert.ok(js.includes('const horizon=goalBudget;'));
+ assert.ok(js.includes('current-model.loss*horizon'));
+ assert.ok(js.includes('current+model.gain*horizon'));
+ assert.ok(js.includes('if(!goalInputFrame)goalInputFrame=requestAnimationFrame'));
+ assert.ok(js.includes('model.gap/model.drift'));
+});

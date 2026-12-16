@@ -3451,10 +3451,10 @@ function initRecordedHistory(){
  const seasonRows=m=>filtered(m).filter(p=>!activeSeason()||seasonKey(p.season)===activeSeason());
  const seasonSort=(a,b)=>Number(b.slice(7))-Number(a.slice(7));
  function knownSeasons(){
-  return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(Boolean))].sort(seasonSort);
+  return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(s=>s&&Number(s.slice(7))>=24))].sort(seasonSort);
  }
- // Official distribution history is available even if personal MMR was not recorded.
- function selectableSeasons(){const known=knownSeasons();if($("personalDashboard")?.dataset.view!=="rankings")return known;return [...new Set([...known,"Season 21","Season 22","Season 23",...(Number(confirmedSeason.slice(7))>=24?["Season 24"]:[])])].sort(seasonSort);}
+ // Personal dashboard only lists recorded seasons and the verified current season.
+ function selectableSeasons(){return knownSeasons();}
  function syncSeasonPicker(){
   if(!seasonPicker)return;
   const verified=seasonKey($("currentSeasonLabel")?.textContent),previous=confirmedSeason;
@@ -3571,7 +3571,7 @@ function initRecordedHistory(){
  const required=Number.isFinite(gap)?gap===0?0:(gap/budget+loss)/(gain+loss):NaN;
  return {gain,loss,n,recent,breakEven,gap,rate,drift,recentDrift,matches,required,fallback:!wins.length||!losses.length,lowSample:n<10||wins.length<3||losses.length<3};
 }
- const goalTargets=new Map(),goalRates=new Map();let goalBudget=20;
+ const goalTargets=new Map(),goalRates=new Map();let goalBudget=20,goalInputFrame=0,goalSampleCache=null;
  const goal=document.createElement("section");goal.id="rankGoal";goal.className="card";goal.hidden=true;goal.setAttribute("aria-label","Rank goal and forecast");
  goal.innerHTML=`
  <div class="goal-heading"><div><h3>Rank Goal</h3><small id="goalScope">Estimated progression</small></div><label>Target <select id="goalTarget" class="dashboard-playlist"></select></label></div>
@@ -3591,7 +3591,7 @@ function initRecordedHistory(){
    <div class="goal-chart-note" id="goalChartNote">—</div>
   </div>
  </div>
- <div class="goal-footer"><div><label for="goalBudget">Win rate required within </label><select id="goalBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select><strong id="goalRequired">—</strong></div><details><summary>Estimate details</summary><small id="goalNote"></small></details></div>`;
+ <div class="goal-footer"><div><label for="goalBudget">Forecast horizon · win rate required within </label><select id="goalBudget" class="dashboard-playlist"><option value="10">10 matches</option><option value="20" selected>20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select><strong id="goalRequired">—</strong></div><details><summary>Estimate details</summary><small id="goalNote"></small></details></div>`;
  const goalCSS=document.createElement("style");goalCSS.textContent=`
  #rankGoal[hidden]{display:none!important}
  #personalDashboard[data-view="analytics"]{display:block;min-width:0}
@@ -3643,8 +3643,11 @@ function initRecordedHistory(){
   if(picker.dataset.options!==sig){picker.replaceChildren(...targets.map(([v,name])=>{const o=document.createElement("option");o.value=String(v);o.textContent=name+" · "+number(v);return o;}));picker.dataset.options=sig;}
   const chosen=goalTargets.get(mode)??targets.find(([v])=>v>current)?.[0]??targets.at(-1)?.[0];picker.value=String(chosen);
   const target=targets.find(([v])=>v===Number(picker.value)),targetMMR=target?.[0];
-  const intervals=recordedIntervals(rows).filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0))).slice(-50);
-  const model=calculateRankProjection(current,targetMMR,intervals.filter(m=>m.outcome==="Win").map(m=>m.delta),intervals.filter(m=>m.outcome==="Loss").map(m=>-m.delta),goalBudget,goalRates.get(mode)??null);
+  if(!goalSampleCache||goalSampleCache.data!==data||goalSampleCache.mode!==mode||goalSampleCache.scope!==scope){
+   const intervals=recordedIntervals(rows).filter(m=>m.count===1&&((m.outcome==="Win"&&m.delta>0)||(m.outcome==="Loss"&&m.delta<0))).slice(-50);
+   goalSampleCache={data,mode,scope,wins:intervals.filter(m=>m.outcome==="Win").map(m=>m.delta),losses:intervals.filter(m=>m.outcome==="Loss").map(m=>-m.delta)};
+  }
+  const model=calculateRankProjection(current,targetMMR,goalSampleCache.wins,goalSampleCache.losses,goalBudget,goalRates.get(mode)??null);
   const {gain,loss,n,recent,gap,rate,drift,recentDrift,matches,required}=model,pct=v=>Number.isFinite(v)?(v*100).toFixed(1).replace(/\.0$/,"")+"%":"—";
   set("goalScope",(scope||"All recorded seasons")+" · "+(useLive?"Current rating":"Recorded rating"));
   set("goalCurrent",number(current));set("goalRankName",target?.[1]||"Target");set("goalTargetMMR",number(targetMMR));
@@ -3669,14 +3672,16 @@ function initRecordedHistory(){
    if(goalChartFrame)cancelAnimationFrame(goalChartFrame);goalChartFrame=0;goalChartState=null;goalChartParts=null;goalChartKey="";
    chart.replaceChildren();node("text",{x:300,y:100,"text-anchor":"middle",fill:"var(--muted)","font-size":13},chart).textContent="No recorded MMR";set("goalChartNote","Choose a playlist with recorded rating.");return;
   }
-  const horizon=model.matches!==null&&model.matches>0?Math.min(150,Math.max(goalBudget,Math.ceil(model.matches/10)*10)):goalBudget;
+  // The selected match budget is the graph horizon, not a moving forecast estimate.
+  const horizon=goalBudget;
   const selectedEnd=current+model.drift*horizon,recentEnd=Number.isFinite(model.recentDrift)?current+model.recentDrift*horizon:current;
-  const low=Math.min(current,target,selectedEnd,recentEnd),high=Math.max(current,target,selectedEnd,recentEnd),raw=Math.max(20,high-low),step=raw<=50?10:raw<=125?25:raw<=250?50:raw<=500?100:Math.ceil(raw/4/100)*100;
+  // Reserve the full range of slider outcomes so the axes never jump while dragging.
+  const low=Math.min(current,target,current-model.loss*horizon),high=Math.max(current,target,current+model.gain*horizon),raw=Math.max(20,high-low),step=raw<=50?10:raw<=125?25:raw<=250?50:raw<=500?100:Math.ceil(raw/4/100)*100;
   const lo=Math.floor((low-step*.2)/step)*step,hi=Math.max(lo+step*4,Math.ceil((high+step*.2)/step)*step);
-  const next={current,target,horizon,lo,hi,drift:model.drift,recentDrift:Number.isFinite(model.recentDrift)?model.recentDrift:0,hasRecent:Number.isFinite(model.recentDrift)?1:0,hit:model.matches!==null&&model.matches>0&&model.matches<=horizon?model.matches:0};
+  const next={current,target,horizon,lo,hi,drift:model.drift,recentDrift:Number.isFinite(model.recentDrift)?model.recentDrift:0,hasRecent:Number.isFinite(model.recentDrift)?1:0,hit:model.matches!==null&&model.matches>0&&model.matches<=horizon?model.gap/model.drift:0};
   const key=JSON.stringify(next);
   chart.setAttribute("aria-label","Expected MMR from "+number(current)+" to "+number(selectedEnd)+" after "+horizon+" matches; target "+number(target));
-  set("goalChartNote",model.matches===0?"MMR target reached":model.matches===null?"No upward path at this win rate · adjust the slider":model.matches>horizon?"Showing first "+horizon+" matches · target is beyond the chart":"Expected "+number(selectedEnd)+" MMR after "+horizon+" matches");
+  set("goalChartNote",model.matches===0?"MMR target reached":model.matches===null?"No upward path at this win rate · adjust the slider":"Expected "+number(selectedEnd)+" MMR after "+horizon+" matches"+(model.matches>horizon?" · target needs ~"+number(model.matches)+" matches":""));
   if(key===goalChartKey&&goalChartParts)return;
   goalChartKey=key;
   const l=56,r=584,t=16,b=172;
@@ -3699,17 +3704,17 @@ function initRecordedHistory(){
    p.selectedLine.setAttribute("d","M"+l+" "+startY+" L"+r+" "+endY);
    p.recentLine.setAttribute("d","M"+l+" "+startY+" L"+r+" "+y(v.current+v.recentDrift*v.horizon));p.recentLine.setAttribute("opacity",String(v.hasRecent));
    p.targetLine.setAttribute("y1",String(y(v.target)));p.targetLine.setAttribute("y2",String(y(v.target)));
-   p.startDot.setAttribute("cy",String(startY));p.hitDot.setAttribute("cx",String(l+(r-l)*v.hit/Math.max(1,v.horizon)));p.hitDot.setAttribute("cy",String(y(v.current+v.drift*v.hit)));p.hitDot.setAttribute("opacity",v.hit>0?String(Math.min(1,v.hit)):"0");
+   p.startDot.setAttribute("cy",String(startY));p.hitDot.setAttribute("cx",String(l+(r-l)*v.hit/Math.max(1,v.horizon)));p.hitDot.setAttribute("cy",String(y(v.target)));p.hitDot.setAttribute("opacity",v.hit>0?String(Math.min(1,v.hit)):"0");
    goalChartState=v;
   }
   if(goalChartFrame)cancelAnimationFrame(goalChartFrame);goalChartFrame=0;
-  if(!goalChartState||reduceMotion||$("goalRate").matches(":active")||document.hidden){paint(next);return;}
+  if(!goalChartState||reduceMotion||$("goalRate").matches(":active")||document.hidden||document.documentElement.classList.contains("native-flow-active")||goalChartState.lo!==next.lo||goalChartState.hi!==next.hi||goalChartState.horizon!==next.horizon){paint(next);return;}
   const from={...goalChartState},began=performance.now(),duration=uiMotion.duration("panel")||220;
   const tick=now=>{const q=Math.max(0,Math.min(1,(now-began)/duration)),ease=1-Math.pow(1-q,3),v={};for(const k of Object.keys(next))v[k]=from[k]+(next[k]-from[k])*ease;paint(v);if(q<1)goalChartFrame=requestAnimationFrame(tick);else{goalChartFrame=0;paint(next);}};
   goalChartFrame=requestAnimationFrame(tick);
  }
  $("goalTarget").addEventListener("change",()=>{goalTargets.set(mode,Number($("goalTarget").value));renderRankProjection();});
- $("goalRate").addEventListener("input",()=>{goalRates.set(mode,Number($("goalRate").value)/100);renderRankProjection();});
+ $("goalRate").addEventListener("input",()=>{const rate=Number($("goalRate").value)/100;goalRates.set(mode,rate);set("goalRateValue",Math.round(rate*100)+"%");if(!goalInputFrame)goalInputFrame=requestAnimationFrame(()=>{goalInputFrame=0;renderRankProjection();});});
  $("goalAuto").addEventListener("click",()=>{goalRates.set(mode,"auto");renderRankProjection();});
  $("goalRecent").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});
  goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.addEventListener("click",()=>{goalRates.set(mode,Number(b.dataset.goalRate)/100);renderRankProjection();}));
