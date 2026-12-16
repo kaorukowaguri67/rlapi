@@ -2913,3 +2913,53 @@ html[data-app-mode="standalone"]{background-color:var(--bg)}
 }
 #pwaMode{color:var(--muted);font-size:12px;line-height:1.4}
 #pwaMode:empty{display:none}
+
+/* Mobile browser onboarding; inherits the saved dashboard palette and artwork. */
+html.mobile-install-gate #installGate{display:block;position:relative;z-index:1;width:min(100%,460px);margin:auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(26px + env(safe-area-inset-bottom));color:var(--text)}
+.install-gate-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.install-gate-brand{display:flex;align-items:center;gap:9px;font-size:19px;font-weight:800;letter-spacing:-.03em}
+.install-gate-brand img{object-fit:contain}
+.install-gate-theme{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text)}
+.install-gate-theme svg{width:21px;height:21px}
+.install-gate-hero{text-align:center;padding:24px 0 21px}
+.install-gate-art{height:140px;position:relative;display:grid;place-items:center;margin-bottom:16px}
+.install-phone{position:relative;width:90px;height:140px;padding:23px 10px 12px;border:2px solid var(--control-accent);border-radius:19px;background:linear-gradient(155deg,var(--panel2),var(--bg));box-shadow:0 0 30px var(--feature-glow),0 10px 25px var(--shadow);transform:rotate(-7deg)}
+.install-phone-notch{position:absolute;top:6px;left:32%;width:36%;height:5px;border-radius:8px;background:var(--border)}
+.install-phone-icons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.install-phone-icons i,.install-phone-app{aspect-ratio:1;border-radius:5px;background:color-mix(in srgb,var(--control-accent) 15%,var(--panel2));border:1px solid var(--border)}
+.install-phone-app{display:grid;place-items:center;outline:2px solid var(--control-accent);outline-offset:2px}
+.install-phone-app img{display:block;width:100%;height:100%;border-radius:4px}
+.install-phone-dock{position:absolute;bottom:7px;left:12px;right:12px;height:17px;border-radius:6px;background:var(--panel2);border:1px solid var(--border)}
+.install-art-arrow{position:absolute;top:27px;left:calc(50% + 36px);width:55px;color:var(--control-accent);transform:rotate(150deg)}
+.install-art-arrow svg{display:block;width:100%}
+.install-eyebrow{font-size:10px;letter-spacing:.17em;font-weight:800;color:var(--control-accent);margin:0 0 8px}
+.install-gate h1{font-size:clamp(25px,7vw,33px);line-height:1.16;letter-spacing:-.045em;margin:0}
+.install-gate-sub{max-width:330px;margin:12px auto 0;color:var(--muted);font-size:14px;line-height:1.5}
+.install-guide{padding:16px;border:1px solid var(--border);border-radius:16px;background:color-mix(in srgb,var(--panel) 97%,var(--bg));box-shadow:0 8px 28px var(--shadow)}
+.install-guide h2{font-size:16px;margin:0 0 6px}
+.install-guide-intro{font-size:12px;line-height:1.45;color:var(--muted);margin:0 0 14px}
+.install-steps{list-style:none;padding:0;margin:0;display:grid;gap:5px}
+.install-steps>li:not(.install-step-arrow){display:grid;grid-template-columns:25px minmax(0,1fr) 42px;gap:9px;align-items:center;padding:10px 8px;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
+.install-step-num{display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--border-hover);border-radius:50%;font-weight:750;font-size:12px;color:var(--control-accent)}
+.install-steps strong{font-size:13px;line-height:1.25;display:block}
+.install-steps p{font-size:11px;line-height:1.4;color:var(--muted);margin:4px 0 0}
+.install-step-icon{display:grid;place-items:center;width:42px;height:42px;color:var(--control-accent)}
+.install-step-icon svg{width:28px;height:28px}
+.install-step-icon img{border-radius:9px}
+.install-step-arrow{display:flex;justify-content:center;height:17px;color:var(--control-accent)}
+.install-step-arrow svg{width:17px;height:17px}
+.install-gate-action{width:100%;min-height:46px;margin-top:12px;border:1px solid var(--border-hover);border-radius:12px;background:var(--control-accent);color:var(--control-ink);font-size:15px;font-weight:750}
+.install-gate-note{font-size:12px;line-height:1.4;color:var(--muted);text-align:center;margin:12px 0 0}
+.install-gate-note:empty{display:none}
+.install-guide-footer{display:grid;gap:5px;margin-top:15px;text-align:center;color:var(--muted);font-size:11px;line-height:1.45}
+html.mobile-install-gate body.modal-open #installGate{filter:blur(5px)}
+@media(prefers-reduced-motion:no-preference){html.mobile-install-gate .install-step-arrow svg{animation:installGuideArrow 2.2s ease-in-out infinite}}
+@keyframes installGuideArrow{0%,100%{transform:translateY(-1px);opacity:.65}50%{transform:translateY(2px);opacity:1}}
+/* Avoid an oversized full-width season field on phones. */
+@media(max-width:700px){
+ .personal-header .dashboard-tools{display:flex;justify-content:flex-end;align-items:center;gap:6px;width:auto}
+ .personal-header .dashboard-tools #currentSeasonLabel{flex:0 0 100%;text-align:right}
+ .personal-header .dashboard-tools #dashboardSeasonPicker{width:auto;min-width:0;max-width:116px;min-height:36px;font-size:13px;padding:6px 23px 6px 8px;flex:0 1 auto}
+ .personal-header .dashboard-tools #refresh,.personal-header .dashboard-settings>summary{width:38px;min-width:38px;height:38px;min-height:38px}
+}
+.twitch-live[data-preview="true"]{border-style:dashed}
