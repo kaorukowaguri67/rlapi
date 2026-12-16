@@ -288,3 +288,5 @@ test('match interval cache preserves classification and invalidates with a new r
  const read=vm.runInNewContext(js.slice(start,end)+';recordedIntervals',{crossedReset:(a,b)=>b.event==='season_change',observationStart:a=>a.t});
  const rows=[{t:1,mmr:100},{t:2,mmr:109,event:'single_match',matches_delta:1},{t:3,mmr:100,event:'single_match',matches_delta:1}];const out=read(rows);assert.equal(read(rows),out);assert.equal(out[0].outcome,'Win');assert.equal(out[1].outcome,'Loss');assert.notEqual(read(rows.slice()),out);
 });
+
+test('settings preserves existing control IDs and excludes public animation customization',()=>{for(const id of ["themeToggle","dashboardDefaultRange","dashboardMotion","dashboardEntrance","autoStatsRefresh","dashboardZoom","pwaInstall","pwaUpdate","perfOpen","settingsClearCache","settingsReducedMotion"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(html.includes('id="dashboardMotion" hidden'));assert.ok(js.includes('if(!name.startsWith("rl-stats-pwa-"))continue'));assert.ok(js.includes('pathname==="/pwa-offline"'));});

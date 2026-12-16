@@ -307,7 +307,7 @@ const rlPerf=(()=>{
     if(labTab==="server"&&!compact)rows("perfRoutes",server?.routes?.length?server.routes.map(r=>[r.route,r.requests,r.server_errors+" / "+r.client_errors,ms(r.avg_ms),ms(r.p95_ms),ms(r.max_ms)]):[["No server sample","—","—","—","—","—"]]);
     if(labTab==="device"&&!compact){$("perfDevice").textContent=device();$("perfNetwork").textContent=networkText();}if(labTab==="server"&&!compact)$("perfServer").textContent=serverText();
     $("perfStatus").textContent=(serverError||"Sampling enabled · updates every second")+" · "+(document.hidden?"paused in background":"visible tab");
-    $("perfUpdated").textContent=server?"Server · "+new Date(server.sampled_at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true}):"Awaiting server";
+    $("perfUpdated").textContent=server?"Server · "+new Date(server.sampled_at).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"}):"Awaiting server";
     renderExtra();
     if(labTab!=="overview")return;
     const canvas=$("perfFrameGraph"),ctx=canvas?.getContext("2d");if(ctx){
@@ -927,7 +927,7 @@ function emberFrame(ts) {
 }
 emberFrame=rlPerf.wrap("Theme embers",emberFrame);
 function syncEmbers() {
-  const on=currentTheme()==="naruto" && !narutoIntroCovered && !reduceMotion && !document.hidden;
+  const on=currentTheme()==="naruto" && !narutoIntroCovered && !reduceMotion && !document.hidden&&!document.documentElement.matches(".rl-background-off,.rl-render-light");
   if(on) {
     clearTimeout(embersStop);
     embersStop=0;
@@ -2965,7 +2965,7 @@ async function loadStats(initial=false,automatic=false) {
     stale=Boolean(data.StatsStale);
     const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
     if(!simulation&&!stale&&!Number.isNaN(fetched.getTime()))window.rlPWARecord?.(fetched.getTime(),data.Skills.map(skill=>({playlist:Number(skill.Playlist),mmr:numericMMR(skill),rank:rankName(skill.Tier)})));
-    const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true});
+    const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});
     status.textContent=(data.StatsStale?"Cached statistics (live update unavailable)":"Updated")+" "+time+" \u00b7 "+data.Skills.length+" playlists loaded";
   } catch(err) {
     rlPerf.networkResult(diagnosticPath,diagnosticStatus,err.name==="AbortError"?"Timeout":diagnosticStatus>=400?"HTTP failure":"Response or render failure",performance.now()-apiStarted);
@@ -3022,7 +3022,7 @@ rlPerf.listen(document.getElementById("refresh"),"click",()=>loadStats(false),fa
 function initAutoStats(){
  const toggle=document.getElementById("autoStatsRefresh"),manual=document.getElementById("refresh"),note=document.getElementById("autoStatsNote");
  if(!toggle||!manual||!note)return;
- let enabled=false,timer=0,running=false,failures=0;
+ let enabled=preferenceGet("rlAutoRefresh")==="1",timer=0,running=false,failures=0;
  const delay=30000;
  function clear(){if(timer)clearTimeout(timer);timer=0;}
  function available(){return enabled&&!document.hidden&&!document.documentElement.classList.contains("debug-entry");}
@@ -3039,13 +3039,36 @@ function initAutoStats(){
   catch{failures=Math.min(3,failures+1);}
   finally{running=false;sync();schedule(Math.min(120000,delay*Math.max(1,2**failures)));}
  }
- toggle.addEventListener("click",()=>{enabled=!enabled;failures=0;sync();clear();if(enabled&&!running)schedule(0);});
+ toggle.addEventListener("click",()=>{enabled=!enabled;preferenceSet("rlAutoRefresh",enabled?"1":"0");failures=0;sync();clear();if(enabled&&!running)schedule(0);});
  document.addEventListener("visibilitychange",()=>{clear();sync();if(available()&&!running)schedule(0);});
  window.addEventListener("pagehide",clear);
  window.addEventListener("pageshow",()=>{sync();if(available()&&!running)schedule(0);});
- sync();
+ sync();if(available())schedule();
 }
 function dashboardVisible(panel,view){return view==="overview"&&!["history-only","rankings-only"].includes(panel)||view==="rankings"&&["rankings","rankings-only"].includes(panel)||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&panel==="history";}
+function initSettingsPanel(){
+ const $=id=>document.getElementById(id),root=document.documentElement,settings=$("dashboardSettings"),status=$("settingsStatus");
+ if(!settings)return;
+ const defaults={rlBackground:"1",rlDensity:"default",rlTimeFormat:"12",rlGoalBudget:"20",rlAutoRefresh:"0",rlRenderQuality:"auto",rlPageZoom:"0",rlMotion:"full",rlDefaultHistoryRange:"7",rlGraphEntrance:"1"};
+ const pref=key=>preferenceGet(key)??defaults[key];
+ const select=(id,key,apply)=>{const el=$(id);if(!el)return;el.value=pref(key);el.addEventListener("change",()=>{preferenceSet(key,el.value);apply?.(el.value);});};
+ const check=(id,key,apply)=>{const el=$(id);if(!el)return;el.checked=pref(key)==="1";el.addEventListener("change",()=>{preferenceSet(key,el.checked?"1":"0");apply?.(el.checked);});};
+ const close=()=>{settings.open=false;settings.querySelector("summary")?.focus({preventScroll:true});};
+ $("settingsClose")?.addEventListener("click",close);
+ $("themeToggle")?.addEventListener("click",()=>{settings.open=false;});
+ $("perfOpen")?.addEventListener("click",()=>{settings.open=false;});
+ settings.addEventListener("toggle",()=>{if(settings.open){const el=$("settingsThemeName");if(el)el.textContent=({bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"})[currentTheme()]||currentTheme();}});
+ check("settingsBackground","rlBackground",on=>{root.classList.toggle("rl-background-off",!on);syncEmbers();});
+ select("settingsDensity","rlDensity",v=>root.classList.toggle("rl-density-compact",v==="compact"));
+ select("settingsQuality","rlRenderQuality",v=>{root.classList.toggle("rl-render-light",v==="light");syncEmbers();});
+ select("settingsTime","rlTimeFormat",()=>{if(status)status.textContent="Time format saved. Applied to newly rendered timestamps.";});
+ select("settingsGoalBudget","rlGoalBudget");
+ const motion=$("dashboardMotion"),reduced=$("settingsReducedMotion");if(motion&&reduced){reduced.checked=motion.value!=="full";reduced.addEventListener("change",()=>{motion.value=reduced.checked?"reduced":"full";motion.dispatchEvent(new Event("change"));});}
+ if($("settingsZoomRow"))$("settingsZoomRow").hidden=window.rlPWAThemeContext!=="app";
+ const version=$("settingsVersion");if(version){const src=document.querySelector('script[src*="/static/app.js"]')?.src||"";const build=new URL(src||location.href,location.href).searchParams.get("v");version.textContent=build?"Build "+build.slice(0,8):"Web edition";}
+ $("settingsClearCache")?.addEventListener("click",async e=>{const button=e.currentTarget;button.disabled=true;try{if(!("caches" in window))throw Error("Cache storage is unavailable.");let removed=0;for(const name of await caches.keys()){if(!name.startsWith("rl-stats-pwa-"))continue;const cache=await caches.open(name);for(const request of await cache.keys()){if(new URL(request.url).pathname==="/pwa-offline")continue;if(await cache.delete(request))removed++;}}if(status)status.textContent=removed?"Temporary files cleared. Preferences and recorded stats are safe.":"No temporary files to clear.";}catch(err){if(status)status.textContent="Unable to clear temporary files on this device.";}finally{button.disabled=false;}});
+ $("settingsReset")?.addEventListener("click",()=>{if(!window.confirm("Reset dashboard preferences? Your theme, unlocked themes and recorded statistics will be kept."))return;for(const [key,value] of Object.entries(defaults))preferenceSet(key,value);location.reload();});
+}
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
@@ -3152,6 +3175,7 @@ function initPersonalDashboard(){
  rankDialog?.addEventListener("close",()=>{rankDetails?.setAttribute("aria-expanded","false");scheduleRecordedRankAnimations();});
  document.addEventListener("rl:dashboard-view",()=>scheduleRecordedRankAnimations());
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleRecordedRankAnimations();});
+ initSettingsPanel();
  host.classList.add("dashboard-enhanced");
 }
 let extrasStarted=false,extrasReady=Promise.resolve(),extrasShellReady=Promise.resolve();
@@ -3307,7 +3331,7 @@ function initLiveLeaderboard(){
   const seq=++request;status.textContent="Refreshing live leaderboard…";
   try{
    const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
-   latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=historicRanking()?"No historical leaderboard available":(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
+   latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=historicRanking()?"No historical leaderboard available":(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
  }
  document.addEventListener("rl:dashboard-view",()=>{if(rankingView()){if(beforeRankingPlatform===null)beforeRankingPlatform=selectedPlatform;}else if(beforeRankingPlatform!==null){beforeRankingPlatform=null;}page=0;if(latest)render();});
@@ -3448,7 +3472,7 @@ function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
  let data=[],mode=11,days=Number(preferenceGet("rlDefaultHistoryRange"))||7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,historicalPeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
- const number=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
+ const number=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
  const set=(id,text)=>{const e=$(id);if(e&&e.textContent!==String(text))e.textContent=text;};
@@ -3595,7 +3619,7 @@ function initRecordedHistory(){
  const required=Number.isFinite(gap)?gap===0?0:(gap/budget+loss)/(gain+loss):NaN;
  return {gain,loss,n,recent,breakEven,gap,rate,drift,recentDrift,matches,required,fallback:!wins.length||!losses.length,lowSample:n<10||wins.length<3||losses.length<3};
 }
- const goalTargets=new Map(),goalRates=new Map();let goalBudget=20,goalInputFrame=0,goalSampleCache=null,goalRateDragging=false;
+ const goalTargets=new Map(),goalRates=new Map();let goalBudget=[10,20,50,100].includes(Number(preferenceGet("rlGoalBudget")))?Number(preferenceGet("rlGoalBudget")):20,goalInputFrame=0,goalSampleCache=null,goalRateDragging=false;
  const goal=document.createElement("section");goal.id="rankGoal";goal.className="card";goal.hidden=true;goal.setAttribute("aria-label","Rank goal and forecast");
  goal.innerHTML=`
  <div class="goal-heading"><div><h3>Rank Goal</h3><small id="goalScope">Estimated progression</small></div><label>Target <select id="goalTarget" class="dashboard-playlist"></select></label></div>
@@ -3744,7 +3768,8 @@ function initRecordedHistory(){
  $("goalAuto").addEventListener("click",()=>{goalRates.set(mode,"auto");renderRankProjection();});
  $("goalRecent").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});
  goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.addEventListener("click",()=>{goalRates.set(mode,Number(b.dataset.goalRate)/100);renderRankProjection();}));
- $("goalBudget").addEventListener("change",()=>{goalBudget=Number($("goalBudget").value)||20;renderRankProjection();});
+ $("goalBudget").addEventListener("change",()=>{goalBudget=Number($("goalBudget").value)||20;preferenceSet("rlGoalBudget",String(goalBudget));const pref=$("settingsGoalBudget");if(pref)pref.value=String(goalBudget);renderRankProjection();});
+ $("settingsGoalBudget")?.addEventListener("change",e=>{goalBudget=Number(e.target.value)||20;renderRankProjection();});
  function latestSession(all){
   let session=null;
   for(let i=1;i<all.length;i++){
@@ -3856,7 +3881,7 @@ function initRecordedHistory(){
   const mini=$("historyMiniSvg"),[start,end]=baseWindow(),axis=navigatorScale(),p=graphRows(mode,start,end),width=Math.max(100,$("historyMinimap").clientWidth||300),height=56;
   mini.replaceChildren();mini.setAttribute("viewBox","0 0 "+width+" "+height);mini.setAttribute("preserveAspectRatio","none");
   const ruler=$("historyMiniRuler");
-  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric"});});
+  if(ruler)Array.from(ruler.children).forEach((el,i)=>{const at=axis.time(i/2);el.textContent=new Date(at).toLocaleString(undefined,end-start<=DAY?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"}:{month:"short",day:"numeric"});});
   const x=t=>width*axis.fraction(t);
   for(let i=1;i<4;i++)node("line",{x1:width*i/4,x2:width*i/4,y1:0,y2:height,stroke:"var(--border)","stroke-opacity":.55},mini);
   if(p.length){
@@ -4069,7 +4094,7 @@ function initRecordedHistory(){
   const recentMode=Number($("overviewRecentMode")?.value)||mode,seasonMode=Number($("overviewSeasonMode")?.value)||mode;all=seasonRows(recentMode);stored=verifiedPeaks.get(seasonMode);
   recent.replaceChildren();seasons.replaceChildren();const changes=[];
   for(let i=1;i<all.length;i++){const p=all[i],prev=all[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;if(crossedReset(prev,p)||!["single_match","multiple_matches"].includes(p.event)||!Number.isInteger(count)||count<1||!Number.isFinite(delta))continue;changes.push({p,prev,count,delta});}
-  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));const stamp=new Date(p.t).toLocaleString("en-US",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});time.className="recent-time";const exact=document.createElement("span"),relative=document.createElement("span");exact.className="recent-exact";exact.textContent=stamp;relative.className="recent-relative";relative.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":ago<43200?Math.floor(ago/1440)+"d ago":ago<525600?Math.floor(ago/43200)+"mo ago":Math.floor(ago/525600)+"y ago";time.append(exact,relative);time.title="Snapshot observed "+stamp+"; actual match time may be earlier";info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
+  for(const {p,prev,count,delta} of changes.slice(-4).reverse()){const row=document.createElement("div");row.className="dashboard-recent-row";const info=document.createElement("div"),title=document.createElement("strong"),time=document.createElement("small");const streak=p.win_streak==null||p.win_streak===""?NaN:Number(p.win_streak),oldStreak=prev.win_streak==null||prev.win_streak===""?NaN:Number(prev.win_streak);const confirmed=count===1&&Number.isFinite(streak)&&Number.isFinite(oldStreak)&&streak!==0&&streak!==oldStreak;const outcome=count===1?(confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown"):count+" matches";title.textContent=outcome;title.dataset.result=outcome.toLowerCase();title.title=count!==1?"Multiple matches between observations":confirmed?"Result indicated by recorded win streak":"Estimated from MMR change; result not independently verified";const ago=Math.max(0,Math.floor((Date.now()-p.t)/60000));const stamp=new Date(p.t).toLocaleString("en-US",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});time.className="recent-time";const exact=document.createElement("span"),relative=document.createElement("span");exact.className="recent-exact";exact.textContent=stamp;relative.className="recent-relative";relative.textContent=ago<1?"Just now":ago<60?ago+"m ago":ago<1440?Math.floor(ago/60)+"h ago":ago<43200?Math.floor(ago/1440)+"d ago":ago<525600?Math.floor(ago/43200)+"mo ago":Math.floor(ago/525600)+"y ago";time.append(exact,relative);time.title="Snapshot observed "+stamp+"; actual match time may be earlier";info.append(title);const change=document.createElement("span");change.className="recent-delta";change.dataset.mmrSign=delta>0?"gain":delta<0?"loss":"neutral";change.textContent=deltaText(delta);const transition=document.createElement("span");transition.textContent=number(prev.mmr)+" → "+number(p.mmr);row.append(info,change,transition,time);recent.append(row);}
   if(!changes.length){const empty=document.createElement("p");empty.className="dashboard-empty";empty.textContent=loaded?"No recorded match changes":"Loading recorded changes…";recent.append(empty);}
   const bySeason=new Map();function addPeak(season,mmr,t){if(!season||/unknown|unspecified/i.test(season)||!Number.isFinite(mmr))return;const match=String(season).match(/^(?:Season\s*|S\s*)?(\d+)$/i);if(match)season="Season "+Number(match[1]);const old=bySeason.get(season);if(!old||mmr>old.mmr)bySeason.set(season,{season,mmr,t});}
   for(const p of filtered(seasonMode))addPeak(p.season,p.mmr,p.t);if(validHistoricalPeak(stored))addPeak(stored.season,Math.round(Number(stored.peak_mmr)),peakRecordedTime(stored));
@@ -4179,7 +4204,7 @@ function initRecordedHistory(){
    const short=end-start<=DAY,span=r-l,count=Math.max(1,Math.min(short?3:4,Math.floor(span/100))),used=[];
    const ticks=Array.from({length:count+1},(_,i)=>({i,at:axis.time(i/count)}));
    function put({i,at}){
-    const xx=l+span*i/count,date=new Date(at),dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true}),lines=short?[dateLabel,timeLabel]:[dateLabel],key=lines.join(" "),anchor=i===0?"start":i===count?"end":"middle";
+    const xx=l+span*i/count,date=new Date(at),dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"}),lines=short?[dateLabel,timeLabel]:[dateLabel],key=lines.join(" "),anchor=i===0?"start":i===count?"end":"middle";
     if(used.some(p=>p.key===key))return;
     const width=Math.max(...lines.map(line=>line.length))*6,left=anchor==="start"?xx:anchor==="end"?xx-width:xx-width/2,right=left+width;
     if(used.some(p=>left<p.right+8&&right>p.left-8))return;
@@ -4193,12 +4218,12 @@ function initRecordedHistory(){
   if(!series.length){label(w/2,h/2,failed?"History unavailable":!loaded?"Loading recorded history…":savedForScope&&!all.length?"Saved peak only · "+number(Math.round(Number(storedPeak.peak_mmr)))+" MMR":all.length?"No snapshots in selected date range":"No recorded snapshots in this season / playlist","middle");const [start,end]=windowFor();if(overviewView)drawOverviewRangeTicks(start,end,navigatorScale());drawResetMarkers(start,end,l,r,t,b);set("historyDetail","No points in selected period");updateSelection();return;}
   const [start,end]=windowFor(),values=series.flatMap(a=>a.p.map(p=>p.mmr)),{lo,hi,step}=peakAxisBounds(values,peakScale,reference),axis=navigatorScale(),[va,vb]=viewportFractions(),x=at=>l+(r-l)*(axis.fraction(at)-va)/Math.max(1e-9,vb-va),y=v=>b-(b-t)*(v-lo)/(hi-lo);
   for(let v=lo;v<=hi;v+=step){const yy=y(v);node("line",{x1:l,x2:r,y1:yy,y2:yy,stroke:"var(--border)","stroke-opacity":compact?.35:1,...(!compact?{"stroke-dasharray":"3 5"}:{})});label(l-7,yy+4,number(Math.round(v)),"end");}
-  const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:true}:{})});
+  const short=end-start<=DAY,axisTime=at=>new Date(at).toLocaleString(undefined,short?{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"}:{month:"short",day:"numeric",...(end-start<3*DAY?{hour:"numeric",hour12:preferenceGet("rlTimeFormat")!=="24"}:{})});
   const ticks=compact?Math.max(1,Math.min(4,Math.floor((r-l)/105))):Math.max(1,Math.min(short?6:5,Math.floor((r-l)/(short?100:84)))),tickLabels=[];
   const intraday=end-start<=DAY||(historyView&&visible.length>0&&new Date(visible[0].t).toDateString()===new Date(visible.at(-1).t).toDateString()),splitDate=historyView&&intraday&&visible.length>0&&new Date(visible[0].t).toDateString()!==new Date(visible.at(-1).t).toDateString();
   for(let i=0;i<=ticks;i++){
    const at=axis.time(va+(vb-va)*i/ticks),date=new Date(at);
-   const dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true});
+   const dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});
    const value=compact?(intraday?(splitDate?dateLabel+" "+timeLabel:timeLabel):dateLabel):axisTime(at);
    tickLabels.push({i,value,dateLabel,timeLabel});
   }
@@ -4215,7 +4240,7 @@ function initRecordedHistory(){
     if(occupied.some(p=>left<p.right+9&&right>p.left-9)){group.remove();return;}
     occupied.push({left,right});
    };
-   const observedTicks=visible.map(p=>{const date=new Date(p.t),dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true});return {at:p.t,dateLabel,timeLabel,value:intraday?(splitDate?dateLabel+" "+timeLabel:timeLabel):dateLabel};});
+   const observedTicks=visible.map(p=>{const date=new Date(p.t),dateLabel=date.toLocaleDateString("en-US",{month:"short",day:"numeric"}),timeLabel=date.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});return {at:p.t,dateLabel,timeLabel,value:intraday?(splitDate?dateLabel+" "+timeLabel:timeLabel):dateLabel};});
    const unique=[...new Map(observedTicks.map(p=>[p.value,p])).values()];
    if(unique.length){const first=observedTicks[0],last=observedTicks.at(-1),chosen=new Set([first.value,last.value]);place(first);if(last.value!==first.value)place(last);
     for(let i=1;i<ticks;i++){const target=l+(r-l)*i/ticks;const nearest=unique.filter(p=>!chosen.has(p.value)).sort((a,b)=>Math.abs(x(a.at)-target)-Math.abs(x(b.at)-target))[0];if(nearest){chosen.add(nearest.value);place(nearest);}}
@@ -4392,7 +4417,7 @@ function initRecordedHistory(){
   const segments=[];for(let i=1;i<raPoints.length;i++){const p=raPoints[i-1],q=raPoints[i];if(crossedReset(p,q))continue;const line=node("line",{x1:x(i-1),x2:x(i),y1:y(p.mmr),y2:y(q.mmr),stroke:"var(--history-line,var(--control-accent,var(--accent,#d28af7)))","stroke-width":2.3,"stroke-linecap":"round",...(q.t-p.t>45*60000?{"stroke-dasharray":"4 4"}:{})},chart);segments.push({i,line});}
   const dots=raPoints.map((p,i)=>node("circle",{cx:x(i),cy:y(p.mmr),r:raPoints.length>150?1.3:2.1,fill:"var(--history-line,var(--control-accent,var(--accent,#d28af7)))","pointer-events":"none"},chart));
   const [from,to]=raWindow;for(const reset of resetMarkers())if(reset.t>=from&&reset.t<=to){const xx=l+(r-l)*raAxis(reset.t);node("line",{x1:xx,x2:xx,y1:t,y2:b,stroke:"#ff7385","stroke-dasharray":"4 4"},chart);node("text",{x:xx>r-90?xx-4:xx+4,y:t+10,"text-anchor":xx>r-90?"end":"start",fill:"#ff7385","font-size":10},chart).textContent=reset.name+" reset";}
-  for(let k=0;k<=3;k++){const xx=l+(r-l)*k/3,at=raAxis.time(k/3),d=new Date(at);node("text",{x:xx,y:207,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=d.toLocaleDateString(undefined,{month:"short",day:"numeric"});node("text",{x:xx,y:220,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":10},chart).textContent=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:true});}
+  for(let k=0;k<=3;k++){const xx=l+(r-l)*k/3,at=raAxis.time(k/3),d=new Date(at);node("text",{x:xx,y:207,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":11},chart).textContent=d.toLocaleDateString(undefined,{month:"short",day:"numeric"});node("text",{x:xx,y:220,"text-anchor":k===0?"start":k===3?"end":"middle",fill:"var(--muted)","font-size":10},chart).textContent=d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});}
   const handles=["start","end"].map(kind=>{const g=node("g",{"data-ra-handle":kind},chart);node("line",{x1:0,x2:0,y1:t,y2:b,stroke:"var(--control-accent)","stroke-width":1.5},g);node("rect",{x:-6,y:88,width:12,height:28,rx:5,fill:"var(--control-accent)"},g);node("path",{d:"M-2 96v12 m4 -12v12",stroke:"var(--control-ink,var(--bg))","stroke-width":1.2,fill:"none","pointer-events":"none"},g);return g;});
   raParts={x,shade,segments,handles,dots};
  }

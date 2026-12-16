@@ -3034,3 +3034,29 @@ html.native-flow-active .revealed .featured.reveal-item{animation:none!important
 body.revealed .personal-header .profile-card.reveal-item{animation:none!important;opacity:1;transform:none;translate:none;scale:none}
 html.page-zoom-locked{touch-action:pan-x pan-y;overscroll-behavior-x:none}
 html.page-zoom-locked body{touch-action:pan-x pan-y;overflow-x:clip}
+
+/* Settings: same palette tokens as every dashboard theme. */
+#dashboardSettings[open]::before{content:"";position:fixed;inset:0;background:#0008;z-index:41;pointer-events:none}
+#dashboardSettings .dashboard-settings-panel{position:fixed;inset:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));width:min(560px,calc(100% - 32px));height:max-content;max-height:calc(100dvh - 32px);margin:auto;padding:20px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;border-radius:20px;display:block;background:var(--bg)}
+#dashboardSettings:not([open]) .dashboard-settings-panel{display:none}
+.settings-top{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+#dashboardSettings .settings-top h2{font-size:24px;flex:1}
+#dashboardSettings .settings-top button{width:40px;font-size:25px;line-height:1;padding:7px}
+.settings-top>span{color:var(--muted)}
+.settings-group{margin:0 0 18px}.settings-group h3{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px 12px}
+.settings-card{border:1px solid var(--border);border-radius:14px;background:var(--panel);overflow:hidden;padding:0 12px}
+#dashboardSettings .settings-card>:not([hidden]){min-height:48px;padding:12px 0;border:0;border-radius:0;background:none;box-sizing:border-box;border-bottom:1px solid var(--border);font-size:14px;text-align:left}
+#dashboardSettings .settings-card>:last-child{border-bottom:0}
+#dashboardSettings .settings-row,#dashboardSettings .settings-link{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--text)}
+#dashboardSettings .settings-row select{width:auto;max-width:48%;min-height:32px;font-size:13px;padding:5px 8px}
+#dashboardSettings .settings-row input[type=checkbox]{appearance:auto;flex:none;width:20px;height:20px;margin:0;accent-color:var(--control-accent)}
+#dashboardSettings .settings-link #settingsThemeName{margin-left:auto;color:var(--muted);font-size:13px}
+#dashboardSettings .settings-card>small{display:block;color:var(--muted);min-height:0;font-size:11px}
+#dashboardSettings .settings-card>small:empty,#settingsStatus:empty,#dashboardSettings [hidden]{display:none!important}
+.settings-disclosure summary{cursor:pointer}.settings-disclosure p{font-size:13px;line-height:1.5;color:var(--muted)}
+#settingsStatus{font-size:13px;color:var(--muted);margin:10px 0;position:sticky;bottom:0;padding:10px;background:var(--bg);border-radius:9px}
+@media(max-width:700px){#dashboardSettings .dashboard-settings-panel{inset:0;width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:calc(20px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));}}
+html.rl-background-off .bg-clouds,html.rl-render-light .bg-clouds{display:none!important}
+html.rl-render-light .dashboard-panel{box-shadow:none}
+html.rl-density-compact #personalDashboard{gap:8px}
+html.rl-density-compact .dashboard-panel{padding:10px}
