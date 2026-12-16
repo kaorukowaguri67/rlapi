@@ -3380,13 +3380,29 @@ function initLiveLeaderboard(){
   }
  }
  select.addEventListener("change",()=>{selectedPlatform=select.value;page=0;render();});
- async function getSeason(){try{const r=await fetch("/season",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();season.textContent=d.season||"Season unverified";document.dispatchEvent(new Event("rl:season-label"));document.querySelectorAll("[data-season-caption]").forEach(e=>e.textContent=d.season||"");}catch{season.textContent="Season unavailable";document.dispatchEvent(new Event("rl:season-label"));}}
- async function load(){
-  const seq=++request;status.textContent="Refreshing live leaderboard…";
-  try{
-   const res=await fetch("/leaderboard?playlist="+mode,{cache:"no-store"});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
+ let seasonPending=null,boardPending=null,boardPendingMode=null,boardController=null;
+ function getSeason(){
+  if(seasonPending)return seasonPending;
+  seasonPending=(async()=>{try{
+   const r=await fetch("/season",{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();
+   const d=await r.json(),label=d.season||"Season unverified";
+   if(season.textContent!==label){season.textContent=label;document.dispatchEvent(new Event("rl:season-label"));}
+   document.querySelectorAll("[data-season-caption]").forEach(e=>{if(e.textContent!==(d.season||""))e.textContent=d.season||"";});
+  }catch{if(!/^Season \d+$/.test(season.textContent||"")&&season.textContent!=="Season unavailable"){season.textContent="Season unavailable";document.dispatchEvent(new Event("rl:season-label"));}}})().finally(()=>{seasonPending=null;});
+  return seasonPending;
+ }
+ function load(){
+  if(boardPending&&boardPendingMode===mode)return boardPending;
+  if(boardController)boardController.abort();
+  const controller=new AbortController();boardController=controller;boardPendingMode=mode;
+  const seq=++request,requestedMode=mode;status.textContent="Refreshing live leaderboard…";
+  const timeout=setTimeout(()=>controller.abort(),25000);
+  const task=(async()=>{try{
+   const res=await fetch("/leaderboard?playlist="+requestedMode,{cache:"no-store",signal:controller.signal});if(!res.ok)throw Error();const d=await res.json();if(seq!==request)return;
    latest=d;render();document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:d}}));status.textContent=historicRanking()?"No historical leaderboard available":(d.stale?"Cached · refresh failed":"Updated")+" · "+new Date(d.fetched_at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:preferenceGet("rlTimeFormat")!=="24"});
   }catch{if(seq!==request)return;if(!latest){rows.replaceChildren();position.textContent="Your position is unavailable";select.disabled=true;}status.textContent=latest?"Cached leaderboard · refresh failed":"Live leaderboard unavailable · retry with Refresh.";}
+  })().finally(()=>{clearTimeout(timeout);if(boardController===controller){boardController=null;boardPending=null;boardPendingMode=null;}});
+  boardPending=task;return task;
  }
  document.addEventListener("rl:dashboard-view",()=>{if(rankingView()){if(beforeRankingPlatform===null)beforeRankingPlatform=selectedPlatform;}else if(beforeRankingPlatform!==null){beforeRankingPlatform=null;}page=0;if(latest)render();});
   document.getElementById("dashboardSeasonPicker")?.addEventListener("change",()=>{if(rankingView()&&latest)render();});
