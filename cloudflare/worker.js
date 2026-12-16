@@ -16,6 +16,7 @@ async function ensureHistorySchema(db) {
       try {await db.prepare("ALTER TABLE mmr_history ADD COLUMN "+name+" "+type).run();}
       catch(err){const refreshed=await db.prepare("PRAGMA table_info(mmr_history)").all();if(!refreshed.results.some(c=>c.name===name))throw err;}
     }
+    await db.prepare("CREATE INDEX IF NOT EXISTS history_pages ON mmr_history(player_id,observed_at,id)").run();
     await db.prepare("CREATE INDEX IF NOT EXISTS mmr_history_lookup ON mmr_history(player_id, playlist_id, observed_at DESC, id DESC)").run();
   })().catch(err=>{historySchemaReady=undefined;throw err;});
   return historySchemaReady;
@@ -55,7 +56,7 @@ function historyEvents(rows){
     let event="baseline",matches=null,delta=old?row.mmr-old.mmr:null,outcome=null;
     if(old){
       if(old.season&&row.season&&old.season!==row.season)event="season_change";
-      else if(old.matches_played==null||row.matches_played==null)event="unknown_interval";
+      else if(!old.season||!row.season||old.matches_played==null||row.matches_played==null)event="unknown_interval";
       else if(row.matches_played<old.matches_played)event="counter_reset";
       else {
         matches=row.matches_played-old.matches_played;
@@ -70,6 +71,30 @@ function historyEvents(rows){
     const confirmed=old&&Number.isSafeInteger(old.last_confirmed_at)&&old.last_confirmed_at>=old.observed_at&&old.last_confirmed_at<row.observed_at?old.last_confirmed_at:null;
     return {...row,event,matches_delta:matches,mmr_delta:delta,outcome,interval_start_at:old?(confirmed??old.observed_at):null};
   });
+}
+
+// Keyset pages use an immutable high-water id. Seed each playlist from
+// its predecessor so page boundaries do not turn matches into baselines.
+async function historyPage(db,player,cursor){
+ const fields="id,playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",");
+ // A one-part cursor asks whether the append-only history has changed.
+ // Confirmations alone do not create new events. Send their timestamps separately.
+ const known=cursor&&!cursor.includes(".")?Number(cursor):null;
+ if(known!==null)cursor="";
+ const [at,id,high]=cursor?cursor.split(".").map(Number):[0,0,
+   (await db.prepare("SELECT COALESCE(MAX(id),0) AS high FROM mmr_history").first()).high];
+ if(![at,id,high].every(Number.isSafeInteger)||id>high)throw Error("Invalid cursor");
+ if(known===high){
+  const latest=await Promise.all([10,11,13].map(mode=>db.prepare("SELECT playlist_id,observed_at,last_confirmed_at FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode).first()));
+  return {success:true,schema_version:3,revision:high,unchanged:true,latest:latest.filter(Boolean)};
+ }
+ const {results}=await db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND (observed_at,id)>(?,?) AND id<=? ORDER BY observed_at,id LIMIT 1001").bind(player,at,id,high).all();
+ const more=results.length>1000;
+ if(more)results.pop();
+ const last=results.at(-1);
+ const prior=cursor?(await Promise.all([10,11,13].map(mode=>db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND playlist_id=? AND (observed_at,id)<=(?,?) AND id<=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode,at,id,high).first()))).filter(Boolean):[];
+ return {success:true,schema_version:3,revision:high,next:more?[last.observed_at,last.id,high].join("."):null,
+   history:historyEvents([...prior,...results]).slice(prior.length).map(({id,...row})=>row)};
 }
 
 async function refreshEOS(env) {
@@ -96,7 +121,7 @@ async function refreshEOS(env) {
     } finally {clearTimeout(timeout);}
     const responseText = await response.text();
     if (!response.ok) {
-      console.error("EOS refresh failed:",response.status,responseText);
+      console.error("EOS refresh failed:",response.status);
       return {success:false,status:502,error:"EOS rejected the refresh request",upstream_status:response.status};
     }
     const token = JSON.parse(responseText);
@@ -307,7 +332,7 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
       if(!manual)await safeCollectorHealth(env.DB,"distribution_"+id,claim.attempted_at,outcome==="ok"?"ok":outcome==="Season number unverified"?"season_unverified":"playlist_unverified");
       console.log("Distribution collected",id,dataset.total_players);
     }catch(e){
-      const status=String(e?.message||"Collection failed").slice(0,160);
+      const status=e?.name==="TimeoutError"?"Collection timeout":"Collection failed";
       await env.DB.prepare(manual?"UPDATE rank_distribution_debug_attempt SET status=? WHERE playlist_id=? AND attempted_at=?":"UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(status,id,claim.attempted_at).run();
       if(!manual)await safeCollectorHealth(env.DB,"distribution_"+id,claim.attempted_at,"collection_failed");
       console.warn("Distribution collection failed",id,status);
@@ -361,7 +386,7 @@ async function distributionImportRoute(request,env,url,json){
   catch(e){return json({error:String(e.message||"Invalid import").slice(0,200)},400);}
   await env.DB.prepare("INSERT OR REPLACE INTO rank_distribution_manual_import(playlist_id,season,fetched_at,payload) VALUES (?,?,?,?)").bind(id,d.season,d.fetched_at,JSON.stringify(d)).run();
   return json({status:"saved",data:d});
- }catch(e){console.error("Manual distribution import failed",String(e));return json({error:"Manual import storage unavailable"},503);}
+ }catch(e){console.error("Manual distribution import failed");return json({error:"Manual import storage unavailable"},503);}
 }
 
 async function distributionDebugRoute(request,env,url,json){
@@ -386,7 +411,7 @@ async function distributionDebugRoute(request,env,url,json){
       playlists.push({playlist_id:id,attempted:attempted.includes(id),status,last_attempt:useManual?manual.attempted_at:s.last_attempt,last_attempt_status:useManual?manual.status:s.last_attempt_status,attempt_source:useManual?"manual":"automatic",next_eligible_at:next,eligible:next===null||now>=next,next_automatic_at:s.last_attempt===null?null:s.last_attempt+86400,manual_cooldown_seconds:distributionDebugCooldown,picker_diagnostics:data?.picker_diagnostics??null,embedded_state:data?.embedded_state??null,collection_method:data?.collection_method??"raw-html (previous)",season:data?.season??null,season_verified:data?.season_verified===true,playlist_verified:data?.playlist_verified===true,reported_playlist:data?.reported_playlist??null,latest_season_claim:data?.latest_season_claim===true,total_players:data?.total_players??null,fetched_at:data?.fetched_at??null,rank_count:Array.isArray(data?.ranks)?data.ranks.length:0});
     }
     return json({enabled,mode:request.method==="POST"?"update":"status",playlists});
-  }catch(e){console.error("Distribution debug failed",String(e));return json({error:"Distribution debug unavailable"},503);}
+  }catch(e){console.error("Distribution debug failed");return json({error:"Distribution debug unavailable"},503);}
 }
 
 let rankingSchemaReady;
@@ -412,8 +437,8 @@ async function rankingSnapshotRoute(request,env,url,json){
   if(request.method==="POST"){
    let snapshot;try{snapshot=validateRankingSnapshot(await request.json());}catch(e){return json({error:"Invalid snapshot"},400);}
    const {playlist,day,season,observed_at,scope,position,ratings}=snapshot;
-   await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
-   return json({status:"recorded"});
+   const write=await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
+   return json({status:write.meta?.changes===1?"recorded":"already_recorded"});
   }
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
   const playlist=Number(url.searchParams.get("playlist"));if(![10,11,13].includes(playlist))return json({error:"Invalid playlist"},400);
@@ -423,9 +448,9 @@ async function rankingSnapshotRoute(request,env,url,json){
    const r=await env.DB.prepare("SELECT playlist_id,season,observed_at,scope,position,payload FROM ranking_daily_snapshot WHERE playlist_id=? AND season=? AND observed_at BETWEEN ? AND ? ORDER BY observed_at DESC LIMIT 1").bind(playlist,season,now-8*86400,now-7*86400).first();
    return json({baseline:r?{playlist:r.playlist_id,season:r.season,observed_at:r.observed_at,scope:r.scope,position:r.position,ratings:JSON.parse(r.payload)}:null});
   }
-  const r=await env.DB.prepare("SELECT season,observed_at,position,scope FROM ranking_daily_snapshot WHERE playlist_id=? AND scope='global_list' AND position IS NOT NULL ORDER BY observed_at DESC LIMIT 3660").bind(playlist).all();
+  const r=await env.DB.prepare("SELECT season,observed_at,position,scope FROM ranking_daily_snapshot WHERE playlist_id=? AND scope='global_list' AND position IS NOT NULL ORDER BY observed_at DESC").bind(playlist).all();
   return json({history:r.results.reverse(),position_scope:"global_list",note:"Listed cross-platform positions only; ranks beyond the returned list are not verified"});
- }catch(e){console.error("Ranking snapshot storage unavailable",String(e));return json({error:"Ranking storage unavailable"},503);}
+ }catch(e){console.error("Ranking snapshot storage unavailable");return json({error:"Ranking storage unavailable"},503);}
 }
 async function collectDailyRankings(env){
  if(!env.AUTH_BRIDGE_SECRET)return;
@@ -464,12 +489,19 @@ function verifyTrackerIdentity(html,id){
 // Durable collector health, independent of Render restarts. No tokens or player IDs.
 let collectorHealthSchema;
 function ensureCollectorHealth(db){
- if(!collectorHealthSchema)collectorHealthSchema=db.prepare("CREATE TABLE IF NOT EXISTS collector_health (name TEXT PRIMARY KEY, last_attempt INTEGER NOT NULL, last_success INTEGER, status TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0)").run().catch(e=>{collectorHealthSchema=undefined;throw e;});
+ if(!collectorHealthSchema)collectorHealthSchema=db.batch([db.prepare("CREATE TABLE IF NOT EXISTS collector_health (name TEXT PRIMARY KEY, last_attempt INTEGER NOT NULL, last_success INTEGER, status TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0)"),
+   db.prepare("CREATE TABLE IF NOT EXISTS collector_failures(name TEXT,at INTEGER,status TEXT,PRIMARY KEY(name,at))")
+ ]).catch(e=>{collectorHealthSchema=undefined;throw e;});
  return collectorHealthSchema;
 }
 async function recordCollectorHealth(db,name,at,status){
  await ensureCollectorHealth(db);
- await db.prepare("INSERT INTO collector_health(name,last_attempt,last_success,status,consecutive_failures) VALUES(?,?,CASE WHEN ?='ok' THEN ? ELSE NULL END,?,CASE WHEN ?='ok' THEN 0 ELSE 1 END) ON CONFLICT(name) DO UPDATE SET last_attempt=excluded.last_attempt,last_success=CASE WHEN excluded.status='ok' THEN MAX(COALESCE(collector_health.last_success,0),excluded.last_attempt) ELSE collector_health.last_success END,status=excluded.status,consecutive_failures=CASE WHEN excluded.status='ok' THEN 0 ELSE collector_health.consecutive_failures+1 END WHERE excluded.last_attempt>collector_health.last_attempt").bind(name,at,status,at,status,status).run();
+ const writes=[db.prepare("INSERT INTO collector_health(name,last_attempt,last_success,status,consecutive_failures) VALUES(?,?,CASE WHEN ?='ok' THEN ? ELSE NULL END,?,CASE WHEN ?='ok' THEN 0 ELSE 1 END) ON CONFLICT(name) DO UPDATE SET last_attempt=excluded.last_attempt,last_success=CASE WHEN excluded.status='ok' THEN MAX(COALESCE(collector_health.last_success,0),excluded.last_attempt) ELSE collector_health.last_success END,status=excluded.status,consecutive_failures=CASE WHEN excluded.status='ok' THEN 0 ELSE collector_health.consecutive_failures+1 END WHERE excluded.last_attempt>collector_health.last_attempt").bind(name,at,status,at,status,status)];
+ if(status!=="ok"){
+  writes.push(db.prepare("INSERT OR IGNORE INTO collector_failures VALUES(?,?,?)").bind(name,at,status));
+  writes.push(db.prepare("DELETE FROM collector_failures WHERE name=? AND at IN (SELECT at FROM collector_failures WHERE name=? ORDER BY at DESC LIMIT -1 OFFSET 20)").bind(name,name));
+ }
+ await db.batch(writes);
 }
 async function safeCollectorHealth(db,name,at,status){
  try{await recordCollectorHealth(db,name,at,status);}catch(e){console.warn("Collector health write failed",name);}
@@ -478,8 +510,8 @@ async function safeCollectorHealth(db,name,at,status){
 export default {
   async fetch(request,env) {
     const url = new URL(request.url);
-    const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
-    const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json",...corsHeaders}});
+    const corsHeaders = url.pathname.startsWith("/internal/")||["/test-db","/add-player","/players"].includes(url.pathname)?{}:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
+    const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...corsHeaders}});
     if (request.method === "OPTIONS") return new Response(null,{headers:corsHeaders});
     // Persistent theme reset generations (D1); authenticated bridge only.
     if (url.pathname === "/internal/theme-resets") {
@@ -506,7 +538,7 @@ export default {
         try {
           const result = await env.DB.prepare("SELECT account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at FROM service_auth WHERE id = 1").first();
           return json({success:true,...(result || {}),auth:result || null});
-        } catch(error) {return json({success:false,error:String(error)},500);}
+        } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
       if (request.method === "POST") {
         let body;
@@ -519,7 +551,7 @@ export default {
         try {
           await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
           return json({success:true,message:"Authentication credentials saved"});
-        } catch(error) {return json({success:false,error:String(error)},500);}
+        } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
       return json({error:"Method not allowed"},405);
     }
@@ -533,7 +565,7 @@ export default {
         if (!result.success) return json(result,result.status || 500);
         return json(result);
       } catch(error) {
-        console.error("Refresh error:",String(error));
+        console.error("Refresh error:");
         return json({success:false,error:"Token refresh failed"},500);
       }
     }
@@ -547,7 +579,7 @@ export default {
         try {
           const result = await env.DB.prepare("SELECT player_id, playlist_id, peak_mmr, tier, division, season, first_recorded_at FROM rank_peaks WHERE player_id = ? ORDER BY playlist_id").bind(playerId).all();
           return json({success:true,peaks:result.results});
-        } catch(error) {return json({success:false,error:String(error)},500);}
+        } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
       if (request.method === "POST") {
         let body;
@@ -568,7 +600,7 @@ export default {
           const results = await env.DB.batch(statements);
           const changed = results.reduce((total,result) => total + (result.meta?.changes || 0),0);
           return json({success:true,records_received:records.length,changed});
-        } catch(error) {return json({success:false,error:String(error)},500);}
+        } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
       return json({error:"Method not allowed"},405);
     }
@@ -578,7 +610,12 @@ export default {
       try{
         await ensureCollectorHealth(env.DB);
         const rows=await env.DB.prepare("SELECT name,last_attempt,last_success,status,consecutive_failures FROM collector_health ORDER BY name").all();
-        return json({success:true,collectors:rows.results,sampled_at:Math.floor(Date.now()/1000)});
+        const expected=["mmr","rankings"];
+        if(env.TRACKER_DISTRIBUTION_ENABLED==="1")expected.push("distribution_10","distribution_11","distribution_13");
+        const collectors=expected.map(name=>rows.results.find(r=>r.name===name)??{name,status:"unknown",consecutive_failures:0});
+        const failures=await env.DB.prepare("SELECT name,at,status FROM collector_failures ORDER BY at DESC").all();
+        for(const c of collectors)c.failures=failures.results.filter(f=>f.name===c.name).slice(0,5);
+        return json({success:true,collectors,sampled_at:Math.floor(Date.now()/1000)});
       }catch(e){return json({error:"Collector health unavailable"},503);}
     }
     if(url.pathname==="/internal/history-integrity"){
@@ -587,11 +624,18 @@ export default {
       const player=url.searchParams.get("player_id");
       if(!player||player.length>200)return json({error:"Invalid player"},400);
       try{
-        await ensureHistorySchema(env.DB);
+        const counters=await env.DB.prepare(`WITH changes AS (
+          SELECT matches_played,season,observed_at,
+          lag(matches_played) OVER w AS previous,lag(season) OVER w AS prior_season,
+          lag(observed_at) OVER w AS prior_at FROM mmr_history WHERE player_id=?
+          WINDOW w AS (PARTITION BY playlist_id ORDER BY observed_at,id))
+          SELECT COUNT(*) AS suspicious FROM changes WHERE
+          (matches_played<previous AND season IS prior_season)
+          OR matches_played-previous>10+(observed_at-prior_at)/60`).bind(player).first();
         const summary=await env.DB.prepare("SELECT COUNT(*) AS total, MIN(observed_at) AS oldest, MAX(observed_at) AS newest, COALESCE(SUM(CASE WHEN playlist_id NOT IN (10,11,13) OR mmr<0 OR mmr>10000 OR observed_at<=0 OR observed_at>unixepoch()+600 OR tier<0 OR tier>22 OR division<0 OR division>3 OR matches_played<0 THEN 1 ELSE 0 END),0) AS invalid_rows, COALESCE(SUM(CASE WHEN last_confirmed_at IS NOT NULL AND (last_confirmed_at<observed_at OR last_confirmed_at>unixepoch()+600) THEN 1 ELSE 0 END),0) AS invalid_confirmations, COALESCE(SUM(CASE WHEN season IS NULL THEN 1 ELSE 0 END),0) AS unknown_season_rows FROM mmr_history WHERE player_id=?").bind(player).first();
         const duplicate=await env.DB.prepare("SELECT COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT COUNT(*) AS n FROM mmr_history WHERE player_id=? GROUP BY playlist_id,observed_at HAVING COUNT(*)>1)").bind(player).first();
         const playlists=await env.DB.prepare("SELECT playlist_id,COUNT(*) AS total,MAX(observed_at) AS newest FROM mmr_history WHERE player_id=? GROUP BY playlist_id ORDER BY playlist_id").bind(player).all();
-        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
+        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,suspicious_counters:counters.suspicious,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
       }catch(e){console.warn("History integrity scan failed");return json({error:"History integrity unavailable"},503);}
     }
     if (url.pathname === "/internal/history") {
@@ -602,7 +646,13 @@ export default {
           const player=url.searchParams.get("player_id");
           if(!player||player.length>200)return json({error:"Invalid player"},400);
           await ensureHistorySchema(env.DB);
-          const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10000").bind(player).all();
+          if(url.searchParams.has("cursor")){
+            const cursor=url.searchParams.get("cursor");
+            if(cursor&&!/^\d{1,16}(?:(?:\.\d{1,16}){2})?$/.test(cursor))return json({error:"Invalid cursor"},400);
+            return json(await historyPage(env.DB,player,cursor));
+          }
+          const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10001").bind(player).all();
+          if(result.results.length>10000)return json({error:"Paged history required"},409);
           return json({success:true,schema_version:2,history:historyEvents(result.results.reverse())});
         }
         if(request.method!=="POST")return json({error:"Method not allowed"},405);
@@ -613,8 +663,10 @@ export default {
         try{normalized=records.map(normalizeHistoryRecord);for(const rec of normalized){if(seen.has(rec.playlist_id))throw new Error("Duplicate playlist");seen.add(rec.playlist_id);}}catch(err){return json({error:err.message},400);}
         await ensureHistorySchema(env.DB);
         const results=await env.DB.batch(normalized.flatMap(rec=>[historyInsert(env.DB,player_id,rec,observed_at),historyConfirm(env.DB,player_id,rec,observed_at)]));
-        return json({success:true,schema_version:2,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
-      }catch(error){console.error("MMR history:",String(error));return json({error:"History unavailable"},500);}
+        if(results.length!==normalized.length*2||results.some(r=>!r.success))return json({error:"Incomplete write"},503);
+        const confirmed=results.filter(r=>r.meta?.changes===1).length;
+        return json({success:true,schema_version:2,confirmed,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
+      }catch(error){console.error("MMR history:");return json({error:"History unavailable"},500);}
     }
     if (url.pathname === "/internal/ranking-snapshot") return rankingSnapshotRoute(request,env,url,json);
     if (url.pathname === "/internal/rank-distribution/import") return distributionImportRoute(request,env,url,json);
@@ -624,28 +676,32 @@ export default {
       const id=Number(url.searchParams.get("playlist")||11);
       if(!distributionPlaylists.includes(id))return json({error:"Choose playlist 10, 11 or 13"},400);
       try{return json(await cachedTrackerDistribution(env,id));}
-      catch(e){console.error("Distribution cache unavailable",String(e));return json({error:"Distribution cache unavailable"},503);}
+      catch(e){console.error("Distribution cache unavailable");return json({error:"Distribution cache unavailable"},503);}
     }
     if (url.pathname === "/") return json({status:"online",service:"Rocket League API"});
+    if(["/test-db","/add-player","/players"].includes(url.pathname)){
+      if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+      if(request.method!==(url.pathname==="/add-player"?"POST":"GET"))return json({error:"Method not allowed"},405);
+    }
     if (url.pathname === "/test-db") {
       try {
         const result = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
         return json({success:true,tables:result.results});
-      } catch(error) {return json({success:false,error:String(error)},500);}
+      } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
     }
     if (url.pathname === "/add-player") {
       const name = url.searchParams.get("name");
-      if (!name) return json({error:"Missing player name"},400);
+      if (!name||name.length>200) return json({error:"Missing player name"},400);
       try {
         await env.DB.prepare("INSERT INTO players (platform,player_id,player_name) VALUES ('epic', ?, ?) ON CONFLICT(platform,player_id) DO UPDATE SET player_name = excluded.player_name").bind(name,name).run();
         return json({success:true,player:name});
-      } catch(error) {return json({success:false,error:String(error)},500);}
+      } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
     }
     if (url.pathname === "/players") {
       try {
         const result = await env.DB.prepare("SELECT * FROM players ORDER BY added_at DESC").all();
         return json({success:true,players:result.results});
-      } catch(error) {return json({success:false,error:String(error)},500);}
+      } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
     }
     return json({error:"Not found"},404);
   },
@@ -653,11 +709,15 @@ export default {
     // Check eligibility on the existing hourly tick; the durable D1 claim
     // allows at most one upstream attempt per playlist in any 24-hour period.
     const tick=new Date(event.scheduledTime);
-    if(tick.getUTCMinutes()===0){ctx.waitUntil(collectDailyRankings(env).catch(e=>console.error("Daily ranking job failed",String(e))));}
+    if(tick.getUTCMinutes()===0){ctx.waitUntil(collectDailyRankings(env).catch(e=>console.error("Daily ranking job failed")));}
     if(env.TRACKER_DISTRIBUTION_ENABLED==="1"&&tick.getUTCMinutes()===0){
-      ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed",String(e))));
+      ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed")));
     }
     const at=Math.floor(event.scheduledTime/1000);
+    if(!env.AUTH_BRIDGE_SECRET)return;
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS mmr_schedule(id INTEGER PRIMARY KEY,tick INTEGER,started INTEGER)").run();
+    const claim=await env.DB.prepare("INSERT INTO mmr_schedule VALUES(1,?,unixepoch()) ON CONFLICT(id) DO UPDATE SET tick=excluded.tick,started=excluded.started WHERE tick<excluded.tick AND started<=unixepoch()-55 RETURNING tick").bind(at).first();
+    if(!claim)return;
     let status="network_error";
     try {
       const response = await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr", {
@@ -665,10 +725,10 @@ export default {
       });
       if(!response.ok){status="http_"+response.status;throw Error("Collector HTTP "+response.status);}
       const result=await response.json();
-      if(result.success!==true){status="unconfirmed";throw Error("Collector did not confirm history write");}
+      if(result.success!==true||result.confirmed!==3){status="unconfirmed";throw Error("Collector did not confirm history write");}
       status="ok";
       console.log("MMR collection completed");
-    } catch(error) {console.error("MMR collection failed:",String(error));}
+    } catch(error) {console.error("MMR collection failed:");}
     finally {await safeCollectorHealth(env.DB,"mmr",at,status);}
   }
 };

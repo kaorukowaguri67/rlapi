@@ -1,0 +1,98 @@
+import {DatabaseSync} from "node:sqlite";
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "./worker.js";
+
+const sql=new DatabaseSync(":memory:");
+const DB={
+ prepare(query){
+  const stmt=sql.prepare(query);
+  let args=[];
+  return {
+   bind(...a){args=a;return this;},
+   async first(){return stmt.get(...args);},
+   async all(){return {results:stmt.all(...args)};},
+   async run(){return {success:true,meta:stmt.run(...args)};}
+  };
+ },
+ batch(stmts){return Promise.all(stmts.map(s=>s.run()));}
+};
+const env={DB,AUTH_BRIDGE_SECRET:"test-only"};
+const call=(path,body,auth=true)=>worker.fetch(new Request("https://example.test"+path,{
+ method:body?"POST":"GET",headers:auth?{Authorization:"Bearer test-only"}:{},body:body&&JSON.stringify(body)
+}),env);
+test("private routes and legacy writes fail closed",async()=>{
+ for(const path of ["/test-db","/players","/add-player?name=a","/internal/history","/internal/history-integrity","/internal/collector-health"]){
+  assert.equal((await call(path,null,false)).status,401);
+  assert.equal((await call(path,{},false)).status,401);
+ }
+ assert.equal((await call("/add-player?name=a")).status,405);
+});
+test("atomic duplicate protection and read-only diagnostics",async()=>{
+ const snapshot={player_id:"p",records:[10,11,13].map(playlist_id=>({playlist_id,mmr:1200,matches_played:20})),observed_at:Math.floor(Date.now()/1000)-100};
+ const post=async()=> (await call("/internal/history",snapshot)).json();
+ assert.equal((await post()).confirmed,3);
+ assert.equal((await post()).confirmed,0);
+ snapshot.observed_at++;
+ assert.equal((await post()).confirmed,3);
+ snapshot.records[0].matches_played=1;
+ snapshot.observed_at++;
+ await post();
+ sql.exec("PRAGMA query_only=ON");
+ const result=await (await call("/internal/history-integrity?player_id=p")).json();
+ sql.exec("PRAGMA query_only=OFF");
+ assert.equal(result.summary.total,4);
+ assert.equal(result.suspicious_counters,1);
+});
+test("10,005 rows, timestamp ties, concurrent append, cross-page inference",async()=>{
+ sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10005)
+ INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season)
+ SELECT 'large',11,100+i/2,1000+i%2,i,'Season 25' FROM n`);
+ const path="/internal/history?player_id=large";
+ assert.equal((await call(path)).status,409);
+ let cursor="",count=0;
+ do{
+  const page=await (await call(path+"&cursor="+cursor)).json();
+  if(!cursor)sql.exec("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr) VALUES('large',11,9999,1500)");
+  else assert.equal(page.history[0].event,"single_match");
+  for(const row of page.history)assert.equal(row.matches_played,++count);
+  cursor=page.next;
+ }while(cursor);
+ assert.equal(count,10005);
+});
+test("scheduled overlap, interruption, partial response and recovery",async t=>{
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async()=>{
+  calls++;
+  if(calls===1)throw Error("offline");
+  return Response.json({success:true,confirmed:calls===2?2:3});
+ });
+ const run=minute=>worker.scheduled({scheduledTime:Date.UTC(2026,1,1,1,minute)},env,{});
+ const read=()=>sql.prepare("SELECT * FROM collector_health WHERE name='mmr'").get();
+ await Promise.all([run(1),run(1)]);
+ assert.equal(calls,1);
+ assert.equal(read().consecutive_failures,1);
+ sql.exec("UPDATE mmr_schedule SET started=0");
+ await run(3);
+ assert.equal(read().consecutive_failures,2);
+ sql.exec("UPDATE mmr_schedule SET started=0");
+ await run(4);
+ assert.equal(read().consecutive_failures,0);
+ assert.equal(read().last_success,read().last_attempt);
+});
+test("unchanged polling returns only playlist confirmations",async()=>{
+ const get=async cursor=>(await call("/internal/history?player_id=p&cursor="+cursor)).json();
+ const first=await get("");
+ const unchanged=await get(first.revision);
+ assert.equal(unchanged.unchanged,true);
+ assert.equal(unchanged.latest.length,3);
+ assert.equal(unchanged.history,undefined);
+ assert.equal((await get(1)).history.length,4);
+});
+test("health reports distinguish unobserved schedules and retained failures",async()=>{
+ const report=await (await call("/internal/collector-health")).json();
+ assert.equal(report.collectors.find(c=>c.name==="rankings").status,"unknown");
+ const mmr=report.collectors.find(c=>c.name==="mmr");
+ assert.equal(mmr.status,"ok");
+ assert.deepEqual(mmr.failures.map(f=>f.status),["unconfirmed","network_error"]);
+});

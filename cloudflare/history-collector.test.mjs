@@ -21,3 +21,10 @@ test("history confirmation guards against out-of-order observations",()=>{
  const db={prepare(sql){return {bind(...values){assert.equal((sql.match(/\?/g)||[]).length,values.length);assert.ok(sql.includes("COALESCE(last_confirmed_at,observed_at) < ?"));assert.ok(sql.includes("ORDER BY observed_at DESC,id DESC LIMIT 1"));return values;}}}};
  historyConfirm(db,"test",normalizeHistoryRecord({playlist_id:11,mmr:1500,matches_played:100}),123);
 });
+test("an unverified season must not produce an inferred result",()=>{
+ const before={playlist_id:11,season:null,mmr:1400,matches_played:2};
+ const result=historyEvents([before,{...before,season:"Season 25",mmr:1410,matches_played:3}])[1];
+ assert.equal(result.event,"unknown_interval");
+ assert.equal(result.matches_delta,null);
+ assert.equal(result.outcome,null);
+});

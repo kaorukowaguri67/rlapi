@@ -36,7 +36,9 @@ func rankingBridge(ctx context.Context,method,path string,payload interface{})([
  req.Header.Set("Authorization","Bearer "+secret);req.Header.Set("Content-Type","application/json")
  res,e:=rankingBridgeClient.Do(req);if e!=nil{return nil,e};defer res.Body.Close()
  if res.StatusCode!=http.StatusOK{return nil,fmt.Errorf("ranking bridge HTTP %d",res.StatusCode)}
- return io.ReadAll(io.LimitReader(res.Body,2<<20))
+ raw,e:=io.ReadAll(io.LimitReader(res.Body,(2<<20)+1))
+ if e!=nil||len(raw)>2<<20||!json.Valid(raw){return nil,fmt.Errorf("invalid ranking response")}
+ return raw,nil
 }
 type rankingSnapshot struct {
  Playlist int `json:"playlist"`
@@ -91,8 +93,9 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
   d,e:=a.fetchLeaderboard(playlist);key:=strconv.Itoa(playlist)
   if e!=nil{result[key]="unavailable";continue}
   snapshot,ok:=rankingSnapshotFor(d);if !ok{result[key]="no verified snapshot";continue}
-  _,e=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
-  if e!=nil{result[key]="storage unavailable";continue};result[key]="recorded"
+  raw,e:=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
+  var ack struct{Status string `json:"status"`}
+  if e!=nil||json.Unmarshal(raw,&ack)!=nil||ack.Status!="recorded"{result[key]="storage unavailable";continue};result[key]="recorded"
  }
  writeJSON(w,http.StatusOK,result)
 }

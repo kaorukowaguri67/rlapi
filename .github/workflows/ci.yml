@@ -26,5 +26,8 @@ jobs:
         run: go test -race ./...
       - name: Report badge transfer savings
         run: go test -v ./cmd/server -run TestRepositoryBadgeSavings -count=1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Worker history regression tests
-        run: node --test cloudflare/history-collector.test.mjs
+        run: node --test cloudflare/*.test.mjs
