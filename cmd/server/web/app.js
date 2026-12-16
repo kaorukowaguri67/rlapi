@@ -2727,7 +2727,8 @@ document.addEventListener("rl:boot-recovered",()=>{
   startDashboardExtras();
 });
 function retireLoader(loader,delay){
-  if(!loader){window.rlReleaseBootScroll?.();return;}
+  if(!loader){window.rlReleaseBootScroll?.();return Promise.resolve();}
+  return new Promise(resolve=>{
   loader.classList.add("loader-hidden");
   loader.setAttribute("aria-hidden","true");
   const retire=()=>{
@@ -2735,15 +2736,20 @@ function retireLoader(loader,delay){
     window.rlReleaseBootScroll?.();
     disposeSharinganLoader();
     katana.dispose?.();
+    resolve();
   };
   if(delay)setTimeout(retire,delay);else retire();
+  });
 }
 async function finishInitialLoading(success=true,stale=false) {
   if(initialLoadFinished||window.rlBoot?.state.recovered)return;
   initialLoadFinished=true;
   window.rlBoot?.mark?.("Loader finish requested");
   rlPerf.begin("Initial loading / reveal",LOADER_MS+1600);
+  const preparation=prepareDashboardForReveal();
   if(!katana.active&&!sharinganLoader&&success)await loaderFinished;
+  await preparation;
+  if(window.rlBoot?.state.recovered)return;
   const loader=document.getElementById("loadingScreen");
   let fade=reduceMotion?0:600;
   if(katana.active){
@@ -2761,9 +2767,9 @@ async function finishInitialLoading(success=true,stale=false) {
   if(window.rlBoot?.state.recovered)return;
   window.scrollTo(0,0);
   document.body.classList.add("revealed");
-  retireLoader(loader,fade);
+  await retireLoader(loader,fade);
+  if(window.rlBoot?.state.recovered)return;
   window.rlBoot?.ready();
-  startDashboardExtras();
   applyQueuedTheme();
 }
 let twitchCheckPending=false;
@@ -3107,17 +3113,39 @@ function initPersonalDashboard(){
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleRecordedRankAnimations();});
  host.classList.add("dashboard-enhanced");
 }
-let extrasStarted=false;
+let extrasStarted=false,extrasReady=Promise.resolve();
 function startDashboardExtras(){
-  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return;
+  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return extrasReady;
   extrasStarted=true;
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
-    void loadProfile();
-    void updateTwitchLive();
-    setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
-  }));
+  const tasks=[];
+  for(const init of [initPersonalDashboard,initRecordedHistory,initLiveLeaderboard,initRankingDashboard,initAutoStats]){
+    try{tasks.push(Promise.resolve(init()));}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
+  }
+  tasks.push(loadProfile(),updateTwitchLive());
+  setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
+  extrasReady=Promise.allSettled(tasks);
+  return extrasReady;
+}
+async function prepareDashboardForReveal(){
+  const deadline=performance.now()+2200;
+  const bounded=async work=>{
+    let timer;
+    try{await Promise.race([work,new Promise(resolve=>{timer=setTimeout(resolve,Math.max(0,deadline-performance.now()));})]);}
+    finally{clearTimeout(timer);}
+  };
+  await bounded(startDashboardExtras());
+  const main=document.querySelector("main");
+  const images=[...(main?.querySelectorAll("img[src]")||[])].filter(img=>{
+    const rect=img.getBoundingClientRect();
+    return rect.width>0&&rect.height>0&&rect.top<window.innerHeight&&rect.bottom>0;
+  });
+  await bounded(Promise.allSettled(images.map(img=>{
+    img.loading="eager";
+    return typeof img.decode==="function"?img.decode():Promise.resolve();
+  })));
+  await bounded(new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  window.rlBoot?.mark?.("Dashboard prepared for reveal");
 }
 if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
@@ -3261,7 +3289,8 @@ function initLiveLeaderboard(){
   root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
- void getSeason();void load();setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+ const initial=Promise.allSettled([getSeason(),load()]);setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+ return initial;
 }
 
 function trackedTierPositionRange(source,season,playlist,tier){
@@ -4404,7 +4433,8 @@ function initRecordedHistory(){
  });
  document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings")requestAnimationFrame(render);});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
- render();void refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
+ render();const initial=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
+ return initial;
 }
 
 /* Shared theme-aware single-select menu. Native selects remain the data source. */
