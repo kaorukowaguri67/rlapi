@@ -1335,6 +1335,7 @@ func main() {
 	mux.Handle("GET /badges/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/") { http.NotFound(w, r); return }
 		w.Header().Set("Cache-Control", "public, max-age=86400")
+		if serveSmallBadge(w, r) { return }
 		badgeFiles.ServeHTTP(w, r)
 	}))
 
