@@ -155,14 +155,14 @@ test('Smart Fit stays enabled across graph modes and range analysis has no zoom 
 test('installation theme is independent from the installed dashboard theme',()=>{
  const early=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.rlPWAIconTheme'));
  assert.ok(early);
- function evaluate({query='',gate=false,installed=false,prefs={}}={}){
-  const attributes={},links={},storage=new Map(Object.entries(prefs));
-  const root={classList:{contains:c=>gate&&c==='mobile-install-gate',add(){}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v};
+ function evaluate({query='',gate=false,installed=false,boot=false,prefs={}}={}){
+  const attributes={},links={},chrome={},storage=new Map(Object.entries(prefs));
+  const root={classList:{contains:c=>gate&&c==='mobile-install-gate'||boot&&c==='boot-scroll-lock',add(){},remove(c){if(c==='boot-scroll-lock')boot=false;}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v,getAttribute:k=>attributes[k]};
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
-  const document={documentElement:root,querySelector:()=>({setAttribute(){}}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
+  const document={documentElement:root,querySelector:()=>({setAttribute:(k,v)=>chrome[k]=v}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
   const window={matchMedia:()=>({matches:installed})};
   vm.runInNewContext(early,{window,document,localStorage,sessionStorage:{getItem:()=>null},navigator:{standalone:installed},location:{pathname:'/',search:query},URLSearchParams});
-  return {window,attributes,links,storage};
+  return {window,attributes,links,storage,chrome,root};
  }
  const picked=evaluate({query:'?icon=purple',gate:true,prefs:{rlPwaTheme:'kaoruko',rlTheme:'bw'}});
  assert.equal(picked.attributes['data-theme'],'purple');
@@ -180,4 +180,18 @@ test('installation theme is independent from the installed dashboard theme',()=>
  assert.equal(desktop.window.rlPWAThemeContext,undefined);
  assert.ok(html.includes('data-install-theme="purple"')&&html.includes('>Nebula</span>'));
  assert.ok(js.includes('preferenceSet("rlPwaTheme",next)'));
+ const loading=evaluate({query:'?icon=kaoruko',installed:true,boot:true});
+ assert.equal(loading.chrome.content,'#d8b6c1');
+ loading.root.classList.remove('boot-scroll-lock');loading.window.rlSyncChromeColor();
+ assert.equal(loading.chrome.content,'#24151e');
+});
+
+
+test('social brand logos are embedded and loading safe area matches the theme',()=>{
+ const css=fs.readFileSync('cmd/server/web/style.css','utf8');
+ assert.ok(!html.includes('cdn.jsdelivr.net/npm/simple-icons'));
+ assert.ok((html.match(/<svg class="brand-icon"/g)||[]).length>=5);
+ assert.ok(!css.includes('mask:var(--icon)'));
+ assert.ok(css.includes('html.boot-scroll-lock[data-theme="kaoruko"]{background-color:#d8b6c1!important}'));
+ assert.ok(html.includes('window.rlSyncChromeColor?.();'));
 });
