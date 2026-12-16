@@ -1,6 +1,7 @@
 (()=>{"use strict";
  const publicPage=location.pathname==="/"||location.pathname==="/stats";
  if(!publicPage||document.documentElement.matches(".debug-entry,.login-required,.debug-test"))return;
+ try{sessionStorage.removeItem("rlOfflineLastAttempt");}catch{}
  const install=document.getElementById("pwaInstall"),update=document.getElementById("pwaUpdate"),note=document.getElementById("pwaNote"),offline=document.getElementById("pwaConnection");
  if(document.documentElement.getAttribute("data-tablet")==="true"){if(install)install.hidden=true;if(update)update.hidden=true;document.documentElement.dataset.appMode="browser";return;}
  const displayModes=[window.matchMedia("(display-mode: standalone)"),window.matchMedia("(display-mode: fullscreen)")];

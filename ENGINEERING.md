@@ -49,12 +49,13 @@ The current cron runs 960 times daily. Unchanged confirmations still incur write
 
 ## Local validation
 
-Run Go build, vet and race tests, then the badge benchmark in CI. Use Node 24 for the SQLite adapter. Install Playwright as in the browser workflow, then run `node --test cloudflare/*.mjs tools/*.test.mjs` and `node tools/dashboard-browser-smoke.mjs`. Browser tests use local route fixtures and block external traffic. Worker tests use SQLite, not the production D1 service.
+Run Go build, vet and race tests, then the badge benchmark in CI. Use Node 24 for the SQLite adapter. Install Playwright as in the browser workflow, then run `node --test cloudflare/*.mjs tools/*.test.mjs` and `node tools/dashboard-browser-smoke.mjs`, followed by `node tools/service-worker-smoke.mjs`. Browser tests use local route fixtures and block external traffic. Worker tests use SQLite, not the production D1 service.
 
 ### Results for this branch
 
 - Go 1.26.12 passed build, Render's netgo release build, vet and an uncached race suite. Govulncheck 1.11.0 reported no reachable vulnerabilities. The initial scan on Go 1.24.13 with scanner 1.1.4 had reported 37 reachable standard library advisories.
 - Node 24 passed 58 tests, including a 10,005-row paginated scan with ties and concurrent insertion, read-only SQLite integrity checks, outage and recovery simulation, exact extrema for 100,000 graph points, and the four previously failing dashboard checks.
-- Playwright 1.66.0 passed desktop Chromium and iPhone 13 emulation in WebKit. Tests exercised settings layout, all four dashboard themes with fixture grants, revocation, history failure retention, offline and online transitions, and repeated navigation. WebKit used locally extracted system libraries. This is browser emulation with mocked services. Real service worker installation and native gestures remain device checks.
+- Playwright 1.66.0 passed desktop Chromium and iPhone 13 emulation in WebKit. Tests exercised settings layout, all four dashboard themes with fixture grants, revocation, history failure retention, offline and online transitions, and repeated navigation. WebKit used locally extracted system libraries. This is browser emulation with mocked services. Native gestures and installed iPhone behavior remain device checks.
 - The existing compact badge test reproduced 7,501,206 to 236,680 bytes across 23 files, saving 96.8%. This verifies an existing optimization.
 - A disposable SQL fixture passed restore validation, GPG encryption with a temporary recipient, checksum and byte-for-byte decryption. No live Cloudflare data was read or modified.
+- Chromium installed the actual service worker from a local HTTP origin, left private responses out of cache, activated a new revision on request, showed saved ranks offline, and reconnected after a simulated 503. An earlier one-shot reconnect intermittently reopened the fallback. The offline page now checks origin availability with up to five delayed HEAD requests and guards against reload loops.
