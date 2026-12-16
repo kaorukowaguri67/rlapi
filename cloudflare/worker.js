@@ -625,17 +625,27 @@ export default {
       if(!player||player.length>200)return json({error:"Invalid player"},400);
       try{
         const counters=await env.DB.prepare(`WITH changes AS (
-          SELECT matches_played,season,observed_at,
+          SELECT playlist_id,id,matches_played,season,observed_at,mmr,
           lag(matches_played) OVER w AS previous,lag(season) OVER w AS prior_season,
-          lag(observed_at) OVER w AS prior_at FROM mmr_history WHERE player_id=?
-          WINDOW w AS (PARTITION BY playlist_id ORDER BY observed_at,id))
-          SELECT COUNT(*) AS suspicious FROM changes WHERE
-          (matches_played<previous AND season IS prior_season)
-          OR matches_played-previous>10+(observed_at-prior_at)/60`).bind(player).first();
+          lag(observed_at) OVER w AS prior_at,lag(mmr) OVER w AS prior_mmr
+          FROM mmr_history WHERE player_id=?
+          WINDOW w AS (PARTITION BY playlist_id ORDER BY observed_at,id)),
+          flagged AS (
+          SELECT playlist_id,matches_played,season,observed_at,mmr,previous,prior_season,prior_at,prior_mmr,
+          CASE WHEN matches_played<previous AND season IS prior_season THEN
+          CASE WHEN season IS NULL THEN 'counter_decrease_unknown_season' ELSE 'counter_decrease_same_season' END
+          ELSE 'counter_increase_above_threshold' END AS reason,
+          COUNT(*) OVER () AS suspicious
+          FROM changes WHERE (matches_played<previous AND season IS prior_season)
+          OR matches_played-previous>10+(observed_at-prior_at)/60
+          )
+          SELECT * FROM flagged ORDER BY observed_at DESC,playlist_id LIMIT 25`).bind(player).all();
+        const suspicious=counters.results[0]?.suspicious??0;
+        const details=counters.results.map(({suspicious,...row})=>row);
         const summary=await env.DB.prepare("SELECT COUNT(*) AS total, MIN(observed_at) AS oldest, MAX(observed_at) AS newest, COALESCE(SUM(CASE WHEN playlist_id NOT IN (10,11,13) OR mmr<0 OR mmr>10000 OR observed_at<=0 OR observed_at>unixepoch()+600 OR tier<0 OR tier>22 OR division<0 OR division>3 OR matches_played<0 THEN 1 ELSE 0 END),0) AS invalid_rows, COALESCE(SUM(CASE WHEN last_confirmed_at IS NOT NULL AND (last_confirmed_at<observed_at OR last_confirmed_at>unixepoch()+600) THEN 1 ELSE 0 END),0) AS invalid_confirmations, COALESCE(SUM(CASE WHEN season IS NULL THEN 1 ELSE 0 END),0) AS unknown_season_rows FROM mmr_history WHERE player_id=?").bind(player).first();
         const duplicate=await env.DB.prepare("SELECT COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT COUNT(*) AS n FROM mmr_history WHERE player_id=? GROUP BY playlist_id,observed_at HAVING COUNT(*)>1)").bind(player).first();
         const playlists=await env.DB.prepare("SELECT playlist_id,COUNT(*) AS total,MAX(observed_at) AS newest FROM mmr_history WHERE player_id=? GROUP BY playlist_id ORDER BY playlist_id").bind(player).all();
-        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,suspicious_counters:counters.suspicious,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
+        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,suspicious_counters:suspicious,counter_details:details,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
       }catch(e){console.warn("History integrity scan failed");return json({error:"History integrity unavailable"},503);}
     }
     if (url.pathname === "/internal/history") {
