@@ -3029,3 +3029,8 @@ html.boot-scroll-lock.boot-handoff body{position:static!important;inset:auto!imp
 html.native-flow-active .revealed .featured.reveal-item{animation:none!important}
 
 .revealed .featured.reveal-item.no-enter{animation:none!important}
+
+/* Keep profile identity stationary; dashboard owns tab motion. */
+body.revealed .personal-header .profile-card.reveal-item{animation:none!important;opacity:1;transform:none;translate:none;scale:none}
+html.page-zoom-locked{touch-action:pan-x pan-y;overscroll-behavior-x:none}
+html.page-zoom-locked body{touch-action:pan-x pan-y;overflow-x:clip}

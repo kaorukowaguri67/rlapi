@@ -3097,9 +3097,7 @@ function initPersonalDashboard(){
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
-  // Give the selected tab a paint opportunity before the synchronous graph/layout work.
-  if(!document.hidden&&!reduceMotion)await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-  if(queuedView&&queuedView.view!==view)return;
+  // Commit in the input event without a two-frame artificial wait.
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
   current=view;host.dataset.view=view;syncMobileShell();
@@ -3129,6 +3127,7 @@ function initPersonalDashboard(){
  document.addEventListener("keydown",e=>{if(e.defaultPrevented||document.querySelector("dialog[open]"))return;if(e.key==="Escape"&&settings?.open){settings.open=false;settings.querySelector("summary")?.focus();}else if(e.key==="Escape"&&current!=="overview"&&!document.querySelector(".modal-backdrop.open"))void change("overview");});
  document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop"))settings.open=false;});
  if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
+ const zoom=document.getElementById("dashboardZoom");if(zoom){zoom.checked=preferenceGet("rlPageZoom")==="1";zoom.addEventListener("change",()=>{preferenceSet("rlPageZoom",zoom.checked?"1":"0");window.rlApplyPageZoom?.(zoom.checked);});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
  const rankDetails=document.getElementById("rankDetailsToggle"),rankDialog=document.getElementById("rankDetailsDialog");
  rankDetails?.addEventListener("click",()=>openRankDetails());
@@ -3433,7 +3432,7 @@ function initRecordedHistory(){
  const number=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
- const set=(id,text)=>{const e=$(id);if(e)e.textContent=text;};
+ const set=(id,text)=>{const e=$(id);if(e&&e.textContent!==String(text))e.textContent=text;};
  if(![1,7,30,90].includes(days))days=7;
  const filtered=m=>data.filter(p=>p.playlist_id===m);
  // One canonical season identity. Empty selection follows the verified current season.
@@ -3571,7 +3570,7 @@ function initRecordedHistory(){
  const required=Number.isFinite(gap)?gap===0?0:(gap/budget+loss)/(gain+loss):NaN;
  return {gain,loss,n,recent,breakEven,gap,rate,drift,recentDrift,matches,required,fallback:!wins.length||!losses.length,lowSample:n<10||wins.length<3||losses.length<3};
 }
- const goalTargets=new Map(),goalRates=new Map();let goalBudget=20,goalInputFrame=0,goalSampleCache=null;
+ const goalTargets=new Map(),goalRates=new Map();let goalBudget=20,goalInputFrame=0,goalSampleCache=null,goalRateDragging=false;
  const goal=document.createElement("section");goal.id="rankGoal";goal.className="card";goal.hidden=true;goal.setAttribute("aria-label","Rank goal and forecast");
  goal.innerHTML=`
  <div class="goal-heading"><div><h3>Rank Goal</h3><small id="goalScope">Estimated progression</small></div><label>Target <select id="goalTarget" class="dashboard-playlist"></select></label></div>
@@ -3654,7 +3653,7 @@ function initRecordedHistory(){
   const lower=targets.filter(([v])=>v<targetMMR).at(-1)?.[0]??0;
   $("goalProgress").style.width=Number.isFinite(gap)?Math.max(0,Math.min(100,(current-lower)/Math.max(1,targetMMR-lower)*100))+"%":"0%";
   set("goalGap",!Number.isFinite(gap)?"No rating recorded":gap===0?"MMR target reached":number(Math.ceil(gap))+" MMR remaining");
-  $("goalRate").value=String(Math.round(rate*100));set("goalRateValue",pct(rate));
+  if(!goalRateDragging)$("goalRate").value=String(Math.round(rate*100));set("goalRateValue",pct(rate));
   $("goalAuto").setAttribute("aria-pressed",String(goalRates.get(mode)==="auto"));$("goalRecent").disabled=false;$("goalRecent").setAttribute("aria-pressed",String(!goalRates.has(mode)||goalRates.get(mode)==="recent"));
   goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.setAttribute("aria-pressed",String(goalRates.has(mode)&&goalRates.get(mode)===Number(b.dataset.goalRate)/100)));
   set("goalWin","Avg win +"+gain.toFixed(1));set("goalLoss","Avg loss −"+loss.toFixed(1));set("goalSample",n?n+" matches · "+pct(recent)+" WR":"No sample · 50% baseline");
@@ -3708,12 +3707,14 @@ function initRecordedHistory(){
    goalChartState=v;
   }
   if(goalChartFrame)cancelAnimationFrame(goalChartFrame);goalChartFrame=0;
-  if(!goalChartState||reduceMotion||$("goalRate").matches(":active")||document.hidden||document.documentElement.classList.contains("native-flow-active")||goalChartState.lo!==next.lo||goalChartState.hi!==next.hi||goalChartState.horizon!==next.horizon){paint(next);return;}
+  if(!goalChartState||reduceMotion||goalRateDragging||document.hidden||document.documentElement.classList.contains("native-flow-active")||goalChartState.lo!==next.lo||goalChartState.hi!==next.hi||goalChartState.horizon!==next.horizon){paint(next);return;}
   const from={...goalChartState},began=performance.now(),duration=uiMotion.duration("panel")||220;
   const tick=now=>{const q=Math.max(0,Math.min(1,(now-began)/duration)),ease=1-Math.pow(1-q,3),v={};for(const k of Object.keys(next))v[k]=from[k]+(next[k]-from[k])*ease;paint(v);if(q<1)goalChartFrame=requestAnimationFrame(tick);else{goalChartFrame=0;paint(next);}};
   goalChartFrame=requestAnimationFrame(tick);
  }
  $("goalTarget").addEventListener("change",()=>{goalTargets.set(mode,Number($("goalTarget").value));renderRankProjection();});
+ $("goalRate").addEventListener("pointerdown",()=>{goalRateDragging=true;});
+ for(const event of ["pointerup","pointercancel","blur"])window.addEventListener(event,()=>{goalRateDragging=false;},{passive:true});
  $("goalRate").addEventListener("input",()=>{const rate=Number($("goalRate").value)/100;goalRates.set(mode,rate);set("goalRateValue",Math.round(rate*100)+"%");if(!goalInputFrame)goalInputFrame=requestAnimationFrame(()=>{goalInputFrame=0;renderRankProjection();});});
  $("goalAuto").addEventListener("click",()=>{goalRates.set(mode,"auto");renderRankProjection();});
  $("goalRecent").addEventListener("click",()=>{goalRates.delete(mode);renderRankProjection();});

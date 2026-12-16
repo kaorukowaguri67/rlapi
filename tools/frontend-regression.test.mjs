@@ -260,3 +260,5 @@ test('rank goal keeps a stable match horizon and batches slider updates',()=>{
  assert.ok(js.includes('if(!goalInputFrame)goalInputFrame=requestAnimationFrame'));
  assert.ok(js.includes('model.gap/model.drift'));
 });
+
+test("installed app has opt-in page zoom and a stationary identity card",()=>{const css=fs.readFileSync("cmd/server/web/style.css","utf8");assert.ok(html.includes("minimum-scale=1, maximum-scale="));assert.ok(html.includes('window.rlApplyPageZoom(pref("rlPageZoom")==="1")'));assert.ok(html.includes('id="dashboardZoom"'));assert.ok(css.includes(".personal-header .profile-card.reveal-item{animation:none!important"));});
