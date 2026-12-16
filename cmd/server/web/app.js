@@ -832,7 +832,8 @@ function applyTheme(name) {
   if(window.rlPWAThemeContext==="app")preferenceSet("rlPwaTheme",next);
   else if(window.rlPWAThemeContext!=="install")preferenceSet(PREF_THEME_KEY,next);
   const meta=document.querySelector('meta[name="theme-color"]');
-  if(meta) meta.setAttribute("content",THEME_COLORS[next]);
+  if(window.rlSyncChromeColor)window.rlSyncChromeColor();
+  else if(meta) meta.setAttribute("content",THEME_COLORS[next]);
   updatePicker();
   syncEmbers();
 }
