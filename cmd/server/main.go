@@ -1022,7 +1022,7 @@ func twitchLiveHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	live := twitchLiveCache.live
 	twitchLiveCache.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]bool{"live":live})
+	writeJSON(w, http.StatusOK, map[string]bool{"live":live, "preview":twitchLivePreviewActive(time.Now())})
 }
 
 func historyBridge(method string, payload interface{}) (output []byte, resultErr error) {
@@ -1303,6 +1303,8 @@ func main() {
 	mux.HandleFunc("GET /debug/test", dashboardHandler)
 	mux.HandleFunc("GET /player-profile", playerProfileHandler)
 	mux.HandleFunc("GET /twitch-live", twitchLiveHandler)
+	mux.HandleFunc("GET /debug/twitch-preview", ownerDashboardOnly(twitchLivePreviewHandler))
+	mux.HandleFunc("POST /debug/twitch-preview", ownerDashboardOnly(twitchLivePreviewHandler))
 
 	mux.Handle("GET /badges/", http.StripPrefix(
 		"/badges/",
