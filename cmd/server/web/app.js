@@ -837,7 +837,7 @@ function applyTheme(name) {
 /* ---------- Chakra particles (hidden dark theme only) ---------- */
 const embersCanvas=document.getElementById("embers");
 let embersCtx, chakra=[], embersRAF=0, embersLast=0, embersStop=0, ew=0, eh=0;
-let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe");
+let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe,.mobile-install-gate");
 function uncoverNarutoBackground() {
   narutoIntroCovered=false;
   document.documentElement.classList.remove("naruto-intro-covered");
@@ -1330,6 +1330,7 @@ function switchTheme(name) {
     return;
   }
   if(name===currentTheme())return;
+  if(document.documentElement.classList.contains("mobile-install-gate")){applyTheme(name);return;}
   const artwork=prepareThemeArtwork(name);
   rlPerf.begin("Theme switch "+name,5500);
   if(reduceMotion || name==="purple" || SECRET_THEMES.indexOf(name)<0) { applyTheme(name); return; }
@@ -1444,6 +1445,7 @@ function initAppearance() {
   }
 
   rlPerf.listen(document.getElementById("themeToggle"),"click",openThemeModal,false,"Theme selector");
+  document.getElementById("installGateTheme")?.addEventListener("click",openThemeModal);
   document.getElementById("unlockCancel").addEventListener("click",()=>{
     if(isUnlocked()) showThemeView("pick"); else closeThemeModal();
   });
@@ -2762,6 +2764,14 @@ async function finishInitialLoading(success=true,stale=false) {
   applyQueuedTheme();
 }
 let twitchCheckPending=false;
+let twitchPreviewTimer=0;
+function renderTwitchLive(status){
+ const link=document.getElementById("twitchLive"),label=document.getElementById("twitchLiveText");if(!link)return;
+ const live=status.live===true,preview=!live&&status.preview===true;
+ link.hidden=!live&&!preview;link.dataset.preview=String(preview);
+ if(label)label.textContent=preview?"LIVE preview":"LIVE";
+ link.setAttribute("aria-label",preview?"Twitch LIVE layout preview — stream may be offline":"il3mrr is live on Twitch — watch stream");
+}
 async function updateTwitchLive() {
   const link=document.getElementById("twitchLive");
   if(!link||twitchCheckPending) return;
@@ -2772,12 +2782,34 @@ async function updateTwitchLive() {
     const response=await fetch("/twitch-live",{cache:"no-store",signal:controller.signal});
     if(!response.ok) throw new Error("Live status unavailable");
     const status=await response.json();
-    link.hidden=status.live!==true;
-  } catch (_) { link.hidden=true; }
+    renderTwitchLive(status);
+  } catch (_) { renderTwitchLive({}); }
   finally { clearTimeout(timer); twitchCheckPending=false; }
 }
+const twitchPreviewButton=document.getElementById("perfTwitchPreview"),twitchPreviewNote=document.getElementById("perfTwitchPreviewStatus");
+async function refreshTwitchPreview(change=false){
+ if(!twitchPreviewButton||twitchPreviewButton.disabled)return;
+ twitchPreviewButton.disabled=true;
+ try{
+  const options={cache:"no-store",credentials:"same-origin"};
+  if(change){options.method="POST";options.headers={"Content-Type":"application/json"};options.body=JSON.stringify({enabled:twitchPreviewButton.getAttribute("aria-pressed")!=="true"});}
+  const response=await fetch("/debug/twitch-preview",options);
+  if(!response.ok)throw Error("Owner sign-in required or preview unavailable");
+  const status=await response.json(),on=status.enabled===true;
+  twitchPreviewButton.setAttribute("aria-pressed",String(on));
+  twitchPreviewButton.textContent=on?"Disable LIVE preview":"Enable LIVE preview";
+  if(twitchPreviewNote)twitchPreviewNote.textContent=on?"Visible to all dashboard visitors until "+new Date(status.expiresAt).toLocaleTimeString()+".":"Preview off. Genuine Twitch status only.";
+  clearTimeout(twitchPreviewTimer);
+  if(on)twitchPreviewTimer=setTimeout(()=>void refreshTwitchPreview(),Math.max(1000,new Date(status.expiresAt).getTime()-Date.now()+100));
+  if(change&&!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void updateTwitchLive();
+ }catch(error){if(twitchPreviewNote)twitchPreviewNote.textContent=error.message;}
+ finally{twitchPreviewButton.disabled=false;}
+}
+twitchPreviewButton?.addEventListener("click",()=>void refreshTwitchPreview(true));
+document.querySelector('[data-perf-tab="tools"]')?.addEventListener("click",()=>void refreshTwitchPreview());
 let peakSyncTimer=0,peakSyncAttempts=0;
 function schedulePeakSync(status){
+  if(document.documentElement.classList.contains("mobile-install-gate"))return;
   if(status==="ready"||verifiedPeaks.size>0){clearTimeout(peakSyncTimer);peakSyncTimer=0;peakSyncAttempts=0;return;}
   if(!["syncing","unavailable"].includes(status)||peakSyncTimer||peakSyncAttempts>=6)return;
   peakSyncTimer=setTimeout(()=>{
@@ -2821,6 +2853,7 @@ async function startupSkillsRequest(signal,fetcher,notify){
   throw lastError||new Error("Server unavailable after startup retries.");
 }
 async function loadStats(initial=false,automatic=false) {
+  if(document.documentElement.classList.contains("mobile-install-gate"))return;
   const button=document.getElementById("refresh");
   if(button.disabled&&!initial)return;
   if(!initial&&!automatic)void updateTwitchLive();
@@ -3073,15 +3106,17 @@ function initPersonalDashboard(){
 }
 let extrasStarted=false;
 function startDashboardExtras(){
-  if(extrasStarted||document.documentElement.classList.contains("debug-entry"))return;
+  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return;
   extrasStarted=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
     void loadProfile();
     void updateTwitchLive();
+    setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
   }));
 }
-if(!document.documentElement.classList.contains("debug-entry"))void loadStats(true);
+if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
 
 // Live dashboard: only observed server snapshots, never preview samples.
@@ -3353,7 +3388,7 @@ function initRankingDashboard(){
 function initRecordedHistory(){
  const root=document.getElementById("mmrPreview");if(!root)return;
  const $=id=>document.getElementById(id),svg=$("historySvg"),plot=$("historyPlot"),tip=$("historyTooltip"),scrub=$("historyScrubber"),status=root.querySelector(".history-sync span"),NS="http://www.w3.org/2000/svg",DAY=86400000;
- let data=[],mode=11,days=Number(preferenceGet("rlDefaultHistoryRange"))||7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,historicalPeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,smartFit=true,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
+ let data=[],mode=11,days=Number(preferenceGet("rlDefaultHistoryRange"))||7,custom=null,compare=false,dynamic=true,ranks=true,peakScale=false,visible=[],coords=[],loading=false,failed=false,loaded=false,playTimer=null,selected=-1,replayActive=false,replayProgress=0,replayRect=null,morphFrame=null,morphValue=0,entranceArmed=true,graphInView=false,cursorGroup=null,cursorLine=null,cursorDot=null,rangePeakPoint=null,historicalPeakPoint=null,replayDistances=[],plotWidth=0,plotHeight=0,zoom=1,pan=1,autoFit=true,viewNow=Date.now(),axisCache=null,speed=1,selecting=false,selectionStart=0,selectionEnd=0;
  const number=n=>Number.isFinite(n)?Math.round(n).toLocaleString():"—",fmtDate=t=>new Date(t).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",hour12:true});
  const node=(tag,attrs,parent=svg)=>{const el=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));parent.appendChild(el);return el;};
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
@@ -3396,7 +3431,7 @@ function initRecordedHistory(){
   seasonPicker.setAttribute("aria-label","Season history selector");
   const host=$("personalDashboard");if(host)host.dataset.seasonScope=activeSeason()||"all";
   const scopeLabel=$("historyScopeLabel");if(scopeLabel){scopeLabel.textContent=activeSeason()||"All recorded seasons";scopeLabel.hidden=false;}
-  if(previous&&confirmedSeason!==previous&&!selectedSeason){custom=null;setSmart(smartFit);setRangeButtons();}
+  if(previous&&confirmedSeason!==previous&&!selectedSeason){custom=null;resetViewport();setRangeButtons();}
   return previous!==confirmedSeason;
  }
  function setRangeButtons(){
@@ -3404,7 +3439,7 @@ function initRecordedHistory(){
   $("historyCustomButton").setAttribute("aria-pressed",String(!!custom));
  }
  seasonPicker?.addEventListener("change",()=>{
-  selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;setSmart(smartFit);setRangeButtons();syncSeasonPicker();render();
+  selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;resetViewport();setRangeButtons();syncSeasonPicker();render();
  });
  document.addEventListener("rl:season-label",()=>{
   const changed=syncSeasonPicker();if(loaded)updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");
@@ -3700,10 +3735,11 @@ function initRecordedHistory(){
  }
  // One coordinate system for the full overview and its zoomed viewport.
  function navigatorScale(){
-  const [start,end]=baseWindow(),view=$("personalDashboard")?.dataset.view,historyAxis=view==="history",overviewAxis=view==="overview",compressed=historyAxis||overviewAxis||smartFit&&!compare,scope=activeSeason();
-  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compressed===compressed&&axisCache.scope===scope&&axisCache.historyAxis===historyAxis&&axisCache.overviewAxis===overviewAxis)return axisCache.axis;
-  const axis=compressed?smartTimeScale(start,end,[...graphRows(mode,start,end).map(p=>p.t),...resetMarkers().filter(r=>r.t>=start&&r.t<=end).map(r=>r.t)],historyAxis,overviewAxis):{fraction:t=>Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start))),time:f=>start+Math.max(0,Math.min(1,f))*(end-start)};
-  axisCache={data,mode,start,end,scope,compressed,historyAxis,overviewAxis,axis};return axis;
+  const [start,end]=baseWindow(),view=$("personalDashboard")?.dataset.view,historyAxis=view==="history",overviewAxis=view==="overview",scope=activeSeason();
+  if(axisCache&&axisCache.data===data&&axisCache.mode===mode&&axisCache.start===start&&axisCache.end===end&&axisCache.compare===compare&&axisCache.scope===scope&&axisCache.historyAxis===historyAxis&&axisCache.overviewAxis===overviewAxis)return axisCache.axis;
+  const axisModes=compare?[10,11,13]:[mode];
+   const axis=smartTimeScale(start,end,[...axisModes.flatMap(m=>graphRows(m,start,end).map(p=>p.t)),...resetMarkers().filter(r=>r.t>=start&&r.t<=end).map(r=>r.t)],historyAxis,overviewAxis);
+  axisCache={data,mode,start,end,scope,compare,historyAxis,overviewAxis,axis};return axis;
  }
  function viewportFractions(){
   const view=$("personalDashboard")?.dataset.view;
@@ -3711,24 +3747,20 @@ function initRecordedHistory(){
   // Analytics Smart Fit compresses inactive time without cropping the
   // selected period. Manual zoom and panning still use the same time scale.
   if(view==="analytics"&&autoFit)return [0,1];
-  if(autoFit&&smartFit&&!compare){
+  if(autoFit&&!compare){
    const [start,end]=baseWindow(),[a,b]=fitRecentWindow(seasonRows(mode),start,end,resetMarkers()),axis=navigatorScale();
    return [axis.fraction(a),axis.fraction(b)];
   }
   const width=1/zoom,left=(1-width)*pan;return [left,left+width];
  }
  function windowFor(){const axis=navigatorScale(),[a,b]=viewportFractions(),[start,end]=baseWindow();return [Math.max(start,Math.floor(Math.min(end,axis.time(a)))),Math.min(end,Math.ceil(Math.max(start,axis.time(b))))];}
- function setSmart(on){smartFit=on;autoFit=on;zoom=1;pan=1;}
- const smartButton=$("historySmartFit")||(()=>{const el=document.createElement("button");el.type="button";el.id="historySmartFit";root.querySelector(".history-options").prepend(el);return el;})();
- smartButton.textContent="Smart Fit";smartButton.title="Compress inactive time consistently in the graph and navigator; keep all observations and season resets";smartButton.setAttribute("aria-pressed","true");
- smartButton.addEventListener("click",()=>{setSmart(!(smartFit&&!compare));if(smartFit&&compare){compare=false;$("historyCompare").setAttribute("aria-pressed","false");}render();});
+ function resetViewport(){autoFit=true;zoom=1;pan=1;}
  function updateZoom(){
   const [a,b]=viewportFractions(),[start,end]=windowFor(),ratio=1/Math.max(1e-9,b-a),win=$("historyMiniWindow");
   set("historyZoomLevel",ratio.toFixed(ratio<10?1:0).replace(/\.0$/,"")+"×");
   win.style.left=(100*a)+"%";win.style.width=(100*(b-a))+"%";
   win.classList.toggle("history-mini-zoomed",ratio>1.001);
-  smartButton.setAttribute("aria-pressed",String(smartFit&&!compare));
-  $("historyZoomReset").disabled=!(smartFit&&!compare)&&ratio<=1.001;
+  $("historyZoomReset").disabled=autoFit&&ratio<=1.001;
   $("historyZoomIn").disabled=ratio>=4095;
   $("historyZoomOut").disabled=ratio<=1.001;
   set("historyNavDates",fmtDate(start)+" – "+fmtDate(end));
@@ -4156,7 +4188,7 @@ function initRecordedHistory(){
    if(rangePeak)callout(rangePeak,"Peak "+number(rangePeak.mmr),true);
    if(latest&&latest!==rangePeak&&Math.abs(x(latest.t)-x(rangePeak?.t??latest.t))>72)callout(latest,number(latest.mmr),false);
   }
-  const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" snapshots"+(visible.length?" · "+fmtDate(visible[0].t)+" – "+fmtDate(visible.at(-1).t):""));$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+(smartFit&&!compare?" · Idle gaps compressed":"");
+  const [rangeStart,rangeEnd]=baseWindow();set("historyDetail",(peakScale&&hasReference?"Peak "+number(reference)+" MMR · ":"")+(custom?"Custom":days===1?"Last 24 hours":"Last "+days+" days")+" · "+visible.length+" snapshots"+(visible.length?" · "+fmtDate(visible[0].t)+" – "+fmtDate(visible.at(-1).t):""));$("historyDetail").title=fmtDate(rangeStart)+" – "+fmtDate(rangeEnd)+" · Idle gaps compressed";
   replayDistances=playbackDistances(coords);updateSelection();maybeEntrance();
   const legend=$("historyLegend");legend.hidden=!compare;legend.replaceChildren();if(compare)for(const a of series){const el=document.createElement("span");el.textContent="● "+({10:"1v1",11:"2v2",13:"3v3"}[a.m]);el.style.color=a.m===mode?"var(--history-line)":palette[a.m];legend.appendChild(el);}
  }
@@ -4165,18 +4197,18 @@ function initRecordedHistory(){
   try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive)render();}finally{loading=false;}
  }
- root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);setSmart(smartFit);root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));renderInterval();}));
+ root.querySelectorAll("[data-history-mode]").forEach(el=>el.addEventListener("click",()=>{mode=Number(el.dataset.historyMode);if($("overviewGraphMode"))$("overviewGraphMode").value=String(mode);resetViewport();root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));renderInterval();}));
  $("overviewGraphMode")?.addEventListener("change",e=>root.querySelector(`[data-history-mode="${e.target.value}"]`)?.click());
  for(const id of ["overviewRecentMode","overviewSeasonMode"])$(id)?.addEventListener("change",()=>renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode)));
  $("historyRangePicker").addEventListener("change",e=>{const val=e.target.value;if(val==="custom")$("historyCustomButton").click();else root.querySelector(`[data-history-range="${val==="90"?"all":val}"]`)?.click();});
- root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-label",({"1":"Last 24 hours","7":"Last 7 days","30":"Last 30 days",all:"Last 90 days"})[el.dataset.historyRange]||"Graph interval");el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;setSmart(smartFit);days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");renderInterval();});});
- $("historyCompare").addEventListener("click",e=>{compare=!compare;setSmart(smartFit);e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
+ root.querySelectorAll("[data-history-range]").forEach(el=>{if(el.dataset.historyRange==="all")el.textContent="90D";el.setAttribute("aria-label",({"1":"Last 24 hours","7":"Last 7 days","30":"Last 30 days",all:"Last 90 days"})[el.dataset.historyRange]||"Graph interval");el.setAttribute("aria-pressed",String((el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange))===days));el.addEventListener("click",()=>{custom=null;resetViewport();days=el.dataset.historyRange==="all"?90:Number(el.dataset.historyRange);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(b===el)));$("historyCustomButton").setAttribute("aria-pressed","false");renderInterval();});});
+ $("historyCompare").addEventListener("click",e=>{compare=!compare;resetViewport();e.currentTarget.setAttribute("aria-pressed",String(compare));render();});
  $("historyColors").addEventListener("click",e=>{dynamic=!dynamic;e.currentTarget.setAttribute("aria-pressed",String(dynamic));render();});
  $("historyRanks").hidden=false;$("historyRanks").title="Approximate promotion MMR guides for selected playlist; hidden in comparison mode";
  $("historyRanks").addEventListener("click",e=>{ranks=!ranks;e.currentTarget.setAttribute("aria-pressed",String(ranks));render();});
  $("historyPeakScale").addEventListener("click",e=>{peakScale=!peakScale;e.currentTarget.setAttribute("aria-pressed",String(peakScale));e.currentTarget.textContent=peakScale?"Peak: Full":"Peak: Smart";render();});
  window.addEventListener("rl-historical-peaks-updated",()=>{syncSeasonPicker();renderDashboardSummaries(filtered(mode),verifiedPeaks.get(mode));if(playTimer===null&&!replayActive)render();});
-  $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{setSmart(false);render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,[start,end]=baseWindow(),all=graphRows(mode,start,end),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
+  $("historyZoomIn").addEventListener("click",()=>adjustZoom(2));$("historyZoomOut").addEventListener("click",()=>adjustZoom(.5));$("historyZoomReset").addEventListener("click",()=>{resetViewport();render();});$("historyLatest").addEventListener("click",()=>{const [a,b]=viewportFractions(),width=b-a,[start,end]=baseWindow(),all=graphRows(mode,start,end),latest=all.at(-1);const right=latest?Math.min(1,navigatorScale().fraction(latest.t)+width*.05):1;applyViewport(right-width,width);render();});
  const mini=$("historyMinimap");let drag=null,dragFrame=0;
  mini.tabIndex=0;mini.setAttribute("aria-label","Timeline navigator: drag viewport or its edges; use arrow keys to pan");
  function pointerFraction(e){const r=mini.getBoundingClientRect();return Math.max(0,Math.min(1,((e.clientX-r.left)*mini.offsetWidth/Math.max(1,r.width)-mini.clientLeft)/Math.max(1,mini.clientWidth)));}
@@ -4235,7 +4267,7 @@ function initRecordedHistory(){
  rangePanel.querySelectorAll("[data-range-days]").forEach(b=>b.addEventListener("click",()=>pickDays(Number(b.dataset.rangeDays))));
  rangePanel.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();closeRange(true);}else if(e.key==="Enter"&&e.target.tagName==="INPUT"&&!rangeApply.disabled){e.preventDefault();rangeApply.click();}});
  root.querySelectorAll("[data-history-range]").forEach(b=>b.addEventListener("click",()=>closeRange()));
- rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};setSmart(smartFit);root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);renderInterval();});
+ rangeApply.addEventListener("click",()=>{const v=validateRange();if(v.error)return;custom={start:v.start,end:v.end};resetViewport();root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed","false"));rangeButton.setAttribute("aria-pressed","true");closeRange(true);renderInterval();});
  pickDays(7);
 
  const ra=document.createElement("dialog");ra.id="rangeAnalysisDialog";ra.setAttribute("aria-labelledby","raTitle");
@@ -4243,7 +4275,7 @@ function initRecordedHistory(){
  <div class="ra-body"><section class="ra-card"><div class="ra-chart-head"><div><small>Selected period</small><strong id="raDates">—</strong></div><button id="raReset" type="button">Reset range</button></div><svg id="raGraph" viewBox="0 0 660 230" role="img" aria-label="MMR progression and selected range"></svg><div class="ra-sliders"><label>Start <input id="raStart" type="range" min="0" max="0" value="0" aria-label="Range start"></label><label>End <input id="raEnd" type="range" min="0" max="0" value="0" aria-label="Range end"></label></div></section>
  <div class="ra-metrics"><article class="ra-primary"><small>Match MMR</small><strong id="raNet">—</strong><small>Excludes resets</small></article><article><small>Matches</small><strong id="raCount">—</strong><small id="raCountNote">Recorded</small></article><article><small>Win rate</small><strong id="raWR">—</strong><div class="ra-wl"><i id="raWin"></i><i id="raLoss"></i></div><small id="raWL">—</small></article><article><small>Rating change</small><strong id="raChange">—</strong><small id="raRatings">—</small></article><article><small>Peak MMR</small><strong id="raPeak">—</strong></article><article><small>Lowest MMR</small><strong id="raLow">—</strong></article></div>
  <details class="ra-details"><summary>Data coverage <span id="raCoverageShort"></span></summary><div id="raCoverage"></div><small>Match results are inferred from recorded snapshots, not replays.</small></details></div>
- <footer class="ra-footer"><small>Drag the handles on the graph.</small><button type="button" id="raZoom">Zoom to range ↗</button></footer>`;
+ <footer class="ra-footer"><small>Drag the handles on the graph.</small></footer>`;
  document.body.append(ra);
  const raCSS=document.createElement("style");raCSS.textContent=`
  #rangeAnalysisDialog{color:var(--text);background:color-mix(in srgb,var(--bg) 94%,var(--control-accent) 6%);border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:16px;padding:0;width:min(760px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);margin:auto;overflow:auto;box-sizing:border-box;box-shadow:0 24px 90px #0009;overscroll-behavior:contain}
@@ -4259,7 +4291,7 @@ function initRecordedHistory(){
  .ra-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ra-metrics article{display:flex;flex-direction:column;gap:5px;min-width:0;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}.ra-metrics article.ra-primary{border-color:color-mix(in srgb,var(--control-accent) 45%,var(--border));background:color-mix(in srgb,var(--control-accent) 8%,var(--panel))}
  .ra-metrics strong{font-size:clamp(20px,4vw,29px);letter-spacing:-.035em;line-height:1.12;font-variant-numeric:tabular-nums}.ra-metrics [data-sign="gain"]{color:#69d9a2}.ra-metrics [data-sign="loss"]{color:#ff8497}.ra-wl{display:flex;height:4px;background:var(--border);border-radius:4px;overflow:hidden}.ra-wl i:first-child{background:#55cc93}.ra-wl i:last-child{background:#ee7489}
  .ra-details{padding:9px 11px;border:1px solid var(--border);border-radius:9px;font-size:11px;color:var(--muted)}.ra-details summary{cursor:pointer}.ra-details summary span{margin-left:6px}.ra-details>small{display:block;margin-top:6px}.ra-details #raCoverage{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.ra-details #raCoverage span{border:1px solid var(--border);border-radius:6px;padding:4px 7px}
- .ra-footer{border-top:1px solid var(--border)}#rangeAnalysisDialog #raZoom{border-color:var(--control-accent);background:color-mix(in srgb,var(--control-accent) 15%,var(--panel))}
+ .ra-footer{border-top:1px solid var(--border)}
  @media(max-width:480px){#rangeAnalysisDialog{width:calc(100% - 16px);max-width:calc(100% - 16px);max-height:calc(100dvh - 16px);border-radius:12px}.ra-head,.ra-footer{padding:10px 12px}.ra-body{padding:10px 12px;gap:8px}.ra-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.ra-metrics article{padding:9px}.ra-chart-head strong{font-size:11px}}
 
  `;document.head.append(raCSS);
@@ -4287,7 +4319,7 @@ function initRecordedHistory(){
  function updateSelection(){
   $("historySelection").hidden=true;svg.querySelector("#liveSelection")?.remove();if(!ra.open)return;
   const max=Math.max(0,raPoints.length-1);selectionStart=Math.max(0,Math.min(max,selectionStart));selectionEnd=Math.max(selectionStart,Math.min(max,selectionEnd));
-  for(const [id,value] of [["raStart",selectionStart],["raEnd",selectionEnd]]){const input=$(id);if(input.max!==String(max))input.max=String(max);if(input.value!==String(value))input.value=String(value);input.disabled=max===0;input.setAttribute("aria-valuetext",raPoints[value]?fmtDate(raPoints[value].t):"No data");}$("raZoom").disabled=max===0||selectionStart===selectionEnd;
+  for(const [id,value] of [["raStart",selectionStart],["raEnd",selectionEnd]]){const input=$(id);if(input.max!==String(max))input.max=String(max);if(input.value!==String(value))input.value=String(value);input.disabled=max===0;input.setAttribute("aria-valuetext",raPoints[value]?fmtDate(raPoints[value].t):"No data");}
   const subset=raPoints.slice(selectionStart,selectionEnd+1),m=rangeSummary(subset);
   if(!m){for(const id of ["raDates","raNet","raCount","raWR","raWL","raChange","raRatings","raPeak","raLow"])set(id,"—");set("raCoverageShort","No data");$("raCoverage").replaceChildren();$("raWin").style.width=$("raLoss").style.width="0%";return;}
   const {first,last,result,wins,losses,rate,peak,low,unknown}=m,change=last.mmr-first.mmr,sign=v=>v>0?"gain":v<0?"loss":"neutral";
@@ -4299,7 +4331,7 @@ function initRecordedHistory(){
  function openRangeAnalysis(){
   stopEntrance();stop();clearReplay();raPoints=visible.slice();raWindow=windowFor();ra.style.setProperty("--history-line",getComputedStyle(svg).getPropertyValue("--history-line").trim()||getComputedStyle(document.documentElement).getPropertyValue("--control-accent").trim()||"#d28af7");
   const axis=navigatorScale(),[a,b]=viewportFractions();raAxis=at=>Math.max(0,Math.min(1,(axis.fraction(at)-a)/Math.max(1e-9,b-a)));raAxis.time=f=>axis.time(a+(b-a)*f);raFractions=raPoints.map(p=>raAxis(p.t));
-  selecting=true;selectionStart=0;selectionEnd=Math.max(0,raPoints.length-1);set("raScope",({10:"1v1",11:"2v2",13:"3v3"})[mode]+" · "+(activeSeason()||"All seasons")+(smartFit&&!compare?" · Smart Fit":""));$("historySelectRange").setAttribute("aria-pressed","true");if(!ra.open)ra.showModal();
+  selecting=true;selectionStart=0;selectionEnd=Math.max(0,raPoints.length-1);set("raScope",({10:"1v1",11:"2v2",13:"3v3"})[mode]+" · "+(activeSeason()||"All seasons")+" · Idle gaps compressed");$("historySelectRange").setAttribute("aria-pressed","true");if(!ra.open)ra.showModal();
   // The fixed viewBox needs no transformed measurements. Populate it before first paint.
   raBuild();updateSelection();
   if(raGraph.clientWidth&&raGraph.clientHeight&&raParts)uiMotion.fade(raParts.shade,"release",.4);
@@ -4320,7 +4352,6 @@ function initRecordedHistory(){
  function raMove(e){if(raDrag?.pointer===e.pointerId)setRaEndpoint(raDrag.which,raNearest(e));}
  raGraph.addEventListener("pointerdown",e=>{if(raDrag||!e.isPrimary||e.button!==0||!raPoints.length)return;e.preventDefault();const n=raNearest(e);const which=selectionStart===selectionEnd?(n<selectionStart?"start":"end"):e.target.closest("[data-ra-handle]")?.dataset.raHandle||(Math.abs(n-selectionStart)<Math.abs(n-selectionEnd)?"start":"end");raDrag={which,pointer:e.pointerId};raGraph.setPointerCapture?.(e.pointerId);raMove(e);});
  raGraph.addEventListener("pointermove",e=>{if(raDrag)raMove(e);});for(const ev of ["pointerup","pointercancel","lostpointercapture"])raGraph.addEventListener(ev,e=>{if(raDrag?.pointer===e.pointerId)raDrag=null;});
- $("raZoom").addEventListener("click",()=>{const a=raPoints[selectionStart],b=raPoints[selectionEnd];if(!a||!b||a===b)return;const axis=navigatorScale(),left=axis.fraction(a.t),right=axis.fraction(b.t),width=Math.max(1/4096,(right-left)*1.12);ra.close();applyViewport((left+right-width)/2,width);render();});
  document.addEventListener("rl:dashboard-before-view",()=>{if(ra.open)ra.close();});
  const speedToggle=$("historySpeedToggle"),speedOptions=$("historySpeedOptions");
  function dismissSpeed(){
@@ -4357,14 +4388,14 @@ function initRecordedHistory(){
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else{if(!custom&&playTimer===null&&!replayActive&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
  document.addEventListener("rl:scroll-unlocked",maybeEntrance);
- let analyticsGraphOptions={compare:false,dynamic:true,ranks:true,peakScale:false,smartFit:true};
+ let analyticsGraphOptions={compare:false,dynamic:true,ranks:true,peakScale:false};
  document.addEventListener("rl:dashboard-before-view",e=>{
   stopEntrance();stop();clearReplay();
   const previous=$("personalDashboard")?.dataset.view;
   if(e.detail.view==="overview"){if(custom){custom=null;setRangeButtons();}closeRange();}
-  if(previous==="analytics")analyticsGraphOptions={compare,dynamic,ranks,peakScale,smartFit};
-  if(e.detail.view==="analytics"){({compare,dynamic,ranks,peakScale}=analyticsGraphOptions);setSmart(analyticsGraphOptions.smartFit);}
-  else{compare=false;dynamic=false;ranks=false;peakScale=false;selecting=false;setSmart(true);$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;}
+  if(previous==="analytics")analyticsGraphOptions={compare,dynamic,ranks,peakScale};
+  if(e.detail.view==="analytics"){({compare,dynamic,ranks,peakScale}=analyticsGraphOptions);resetViewport();}
+  else{compare=false;dynamic=false;ranks=false;peakScale=false;selecting=false;resetViewport();$("historySelectRange").setAttribute("aria-pressed","false");$("historySelection").hidden=true;}
   for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
