@@ -1955,7 +1955,7 @@ main:has(.personal-dashboard){box-sizing:border-box;max-width:100%;min-width:0}
 #personalDashboard[data-view="history"] .dashboard-chart .history-controls{justify-content:flex-end;flex-wrap:wrap}
 #personalDashboard[data-view="history"] .dashboard-chart .history-switch button{min-height:24px;font-size:11px;padding:3px 7px}
 #personalDashboard[data-view="history"] .dashboard-chart .history-sync{display:none}
-#personalDashboard[data-view="history"]:not([data-history-advanced="true"]) .dashboard-chart :is(.history-options,.history-summary,.history-lifetime,.history-recovery,.history-playback-pill,.history-overview-head,.history-navigator-controls,.history-minimap,.history-mini-ruler,.history-milestones,.history-scrubber,.history-selection,#historyDetail,#historySmartFit){display:none!important}
+#personalDashboard[data-view="history"]:not([data-history-advanced="true"]) .dashboard-chart :is(.history-options,.history-summary,.history-lifetime,.history-recovery,.history-playback-pill,.history-overview-head,.history-navigator-controls,.history-minimap,.history-mini-ruler,.history-milestones,.history-scrubber,.history-selection,#historyDetail){display:none!important}
 #personalDashboard[data-view="history"]:not([data-history-advanced="true"]) #historySvg{height:clamp(145px,15vw,220px)}
 #personalDashboard[data-view="history"][data-history-advanced="true"]>.dashboard-history{grid-column:1/-1;grid-row:4}
 #personalDashboard[data-view="history"][data-history-advanced="true"] .history-table-card{grid-row:2/4}
@@ -1985,7 +1985,7 @@ main:has(.personal-dashboard){box-sizing:border-box;max-width:100%;min-width:0}
 @media(max-width:540px){#personalDashboard[data-view="history"]:not([data-history-advanced="true"]) .history-graph-layout{grid-template-columns:minmax(0,1fr)}#personalDashboard[data-view="history"]:not([data-history-advanced="true"]) .history-compact-stats{flex-direction:row}.history-compact-stats>div{flex:1;border-bottom:0;border-right:1px solid var(--border)}.history-compact-stats>div:last-child{border:0}}
 
 /* History stays compact; advanced graph controls are exclusive to Analytics. */
-#personalDashboard:not([data-view="analytics"]) .dashboard-chart :is(.history-options,.history-navigator-controls,.history-playback-pill,.history-selection,#historySmartFit){display:none!important}
+#personalDashboard:not([data-view="analytics"]) .dashboard-chart :is(.history-options,.history-navigator-controls,.history-playback-pill,.history-selection){display:none!important}
 #personalDashboard[data-view="history"] .dashboard-chart .dash-expand-label{display:none}
 #personalDashboard[data-view="history"] .dashboard-chart .dashboard-more{display:none}
 .replay-warning-dialog{position:fixed;inset:0;margin:auto;width:min(410px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:17px;padding:22px;text-align:center;transform:none;box-shadow:0 18px 65px #0008}
