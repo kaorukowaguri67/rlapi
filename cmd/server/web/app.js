@@ -442,6 +442,14 @@ const rlPerf=(()=>{
   $("perfWorkspace")?.addEventListener("click",workspace);
   $("perfCompact")?.addEventListener("click",()=>$("perfDashboard").classList.toggle("perf-compact"));
   $("perfTheme")?.addEventListener("click",()=>openThemeModal());
+  document.querySelectorAll("[data-theme-reset]").forEach(button=>button.addEventListener("click",async()=>{
+   const theme=button.dataset.themeReset, label=button.textContent.trim();
+   if(!confirm(label+" for everyone? Visitors will need to rediscover the affected themes."))return;
+   const status=$("perfThemeResetStatus"),buttons=document.querySelectorAll("[data-theme-reset]");
+   buttons.forEach(b=>b.disabled=true);status.textContent="Resetting…";
+   try{const r=await fetch("/debug/theme-resets",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({theme})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);reconcileThemeResets(data.epochs);status.textContent="Reset saved. Online visitors update within 60 seconds; others on reconnect.";}
+   catch(e){status.textContent="Reset not confirmed: "+e.message;}finally{buttons.forEach(b=>b.disabled=false);}
+  }));
   $("perfLoginTheme")?.addEventListener("click",()=>openThemeModal());
   $("perfIsolation")?.addEventListener("change",e=>{isolation=e.target.value;document.documentElement.classList.toggle("perf-isolate-css",isolation==="css");event("Isolation",isolation||"Off");});
   $("perfBaseline")?.addEventListener("click",()=>{baseline=summary();try{localStorage.setItem("rlPerfBaseline",JSON.stringify(baseline));event("Baseline","Saved locally");}catch(_){event("Baseline","Storage unavailable");}render();});
@@ -805,18 +813,48 @@ function preferenceSet(key,value) {
   try { sessionStorage.setItem(key,value); } catch (_) {}
   window.rlPreferenceCookieSet?.(key,value);
 }
+let themeResetEpochs={kaoruko:0,naruto:0,purple:0};
+function themeEpochGrants(){
+ try{return JSON.parse(preferenceGet("rlThemeEpochGrants")||"{}")||{};}catch(_){return {};}
+}
 function unlockedThemes() {
-  const publicPwaThemes=window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install"?["kaoruko","naruto","purple"]:[];
-  const raw=preferenceGet(PREF_UNLOCK_KEY);
-  const list=raw?raw.split(","):[];
-  if(preferenceGet("rlThemeUnlocked")==="1" && list.indexOf("kaoruko")<0) list.push("kaoruko");
-  return [...new Set([...list,...publicPwaThemes])].filter(t=>SECRET_THEMES.indexOf(t)>=0);
+ const raw=preferenceGet(PREF_UNLOCK_KEY);
+ const list=raw?raw.split(","):[];
+ if(preferenceGet("rlThemeUnlocked")==="1")list.push("kaoruko");
+ const grants=themeEpochGrants();
+ const publicPwa=window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install";
+ return SECRET_THEMES.filter(name=>{
+  const epoch=themeResetEpochs[name]||0;
+  return epoch===0?(list.includes(name)||publicPwa):list.includes(name)&&grants[name]===epoch;
+ });
 }
-function unlockTheme(name) {
-  const list=unlockedThemes();
-  if(list.indexOf(name)<0) list.push(name);
-  preferenceSet(PREF_UNLOCK_KEY,list.join(","));
+function unlockTheme(name,epoch) {
+ const grants=themeEpochGrants();
+ grants[name]=epoch;
+ themeResetEpochs[name]=Math.max(themeResetEpochs[name]||0,epoch);
+ const list=(preferenceGet(PREF_UNLOCK_KEY)||"").split(",").filter(t=>SECRET_THEMES.includes(t));
+ if(!list.includes(name))list.push(name);
+ preferenceSet("rlThemeEpochGrants",JSON.stringify(grants));
+ preferenceSet(PREF_UNLOCK_KEY,list.join(","));
 }
+let themeResetSyncBusy=false;
+function reconcileThemeResets(epochs){
+ if(!epochs||!SECRET_THEMES.every(t=>Number.isSafeInteger(epochs[t])&&epochs[t]>=0))throw Error("Invalid reset state");
+ for(const t of SECRET_THEMES)themeResetEpochs[t]=Math.max(themeResetEpochs[t],epochs[t]);
+ preferenceSet("rlThemeResetEpochs",JSON.stringify(themeResetEpochs));
+ if(window.rlPWAThemeContext!=="install"&&currentTheme()!=="bw"&&!isUnlocked(currentTheme()))applyTheme("bw");
+ updatePicker();
+}
+async function syncThemeResets(){
+ if(themeResetSyncBusy)return;
+ themeResetSyncBusy=true;
+ try{const r=await fetch("/theme-resets",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);reconcileThemeResets((await r.json()).epochs);}
+ catch(_){}finally{themeResetSyncBusy=false;}
+}
+try{const saved=JSON.parse(preferenceGet("rlThemeResetEpochs")||"{}");for(const t of SECRET_THEMES)if(Number.isSafeInteger(saved[t])&&saved[t]>=0)themeResetEpochs[t]=saved[t];}catch(_){}
+window.addEventListener("pageshow",syncThemeResets);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncThemeResets();});
+setInterval(()=>{if(!document.hidden)syncThemeResets();},60000);
 function isUnlocked(name) {
   const list=unlockedThemes();
   return name?list.indexOf(name)>=0:list.length>0;
@@ -1444,7 +1482,8 @@ async function submitSecret(event) {
       let data={};
       try { data=await response.json(); } catch (_) {}
       const theme=SECRET_THEMES.indexOf(data.theme)>=0?data.theme:"kaoruko";
-      unlockTheme(theme);
+      if(!Number.isSafeInteger(data.epoch)||data.epoch<0)throw Error("Invalid unlock generation");
+      unlockTheme(theme,data.epoch);
       closeThemeModal();
       switchTheme(theme);
       return;
