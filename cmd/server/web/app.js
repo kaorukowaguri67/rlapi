@@ -704,12 +704,12 @@ const uiMotion=(()=>{
   }
   media?.addEventListener?.("change",sync);
   sync();
-  function play(el,frames,token,easing=ease,fill="none"){
+  function play(el,frames,token,easing=ease,fill="none",delay=0){
     stop(el);
     if(typeof el?.animate!=="function"||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
     const ms=duration(token);
     if(!ms)return;
-    const animation=el.animate(frames,{duration:ms,easing,fill});
+    const animation=el.animate(frames,{duration:ms,easing,fill,delay});
     active.set(el,animation);
     const done=()=>{if(active.get(el)===animation)active.delete(el);};
     animation.finished.then(done,done);
@@ -2951,6 +2951,7 @@ function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
  let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
+ let cardAnimations=[];
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
  const mobileMedia=window.matchMedia("(max-width:700px)");
@@ -2987,16 +2988,33 @@ function initPersonalDashboard(){
 
  // Keep the entire visible content layer together. The tab bar and top tools
  // remain stationary; old content finishes fading before its layout changes.
- const pageNodes=[host,header?.querySelector(".dashboard-profilebar"),mobileTitle].filter(Boolean);
- function mobilePagePhase(enter){
-  const frames=enter?[{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"translateY(0)"}]:[{opacity:1,transform:"translateY(0)"},{opacity:0,transform:"translateY(-4px)"}];
-  return pageNodes.map(node=>uiMotion.play(node,frames,enter?"page-in":"page-out",enter?"cubic-bezier(.16,1,.3,1)":"cubic-bezier(.4,0,1,1)","both")).filter(Boolean);
+ // Animate individual cards in their actual on-screen order, never the page
+ // container. Cancel on the next tab tap so navigation stays responsive.
+ function stopCardEntrance(){
+  for(const animation of cardAnimations)animation.cancel();
+  cardAnimations=[];
  }
- async function finishPagePhase(animations){
-  if(!animations.length)return;
-  let timer;
-  try{await Promise.race([Promise.allSettled(animations.map(animation=>animation.finished)),new Promise(resolve=>{timer=setTimeout(resolve,500);})]);}
-  finally{clearTimeout(timer);}
+ function startCardEntrance(){
+  stopCardEntrance();
+  if(!mobileMedia.matches||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
+  const visible=panels.filter(panel=>!panel.hidden).flatMap(panel=>{
+   if(panel.classList.contains("dashboard-history")){
+    const cards=[...panel.querySelectorAll("#mmrPreview > .dashboard-chart, #mmrPreview > .history-metrics, #mmrPreview > .history-time-analysis")];
+    if(cards.length)return cards;
+   }
+   return [panel];
+  }).map(node=>({node,rect:node.getBoundingClientRect()}))
+    .filter(({rect})=>rect.width>0&&rect.height>0&&rect.bottom>0&&rect.top<window.innerHeight+100)
+    .sort((a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left);
+  for(const [index,{node}] of visible.entries()){
+   const frames=[
+    {opacity:0,translate:"0 26px"},
+    {opacity:1,translate:"0 4px",offset:.72},
+    {opacity:1,translate:"0 0"}
+   ];
+   const animation=uiMotion.play(node,frames,"card-enter","cubic-bezier(.22,1,.36,1)","backwards",Math.min(index,5)*55);
+   if(animation)cardAnimations.push(animation);
+  }
  }
  async function change(view,source){
   if(!["overview","history","rankings","analytics"].includes(view))return;
@@ -3008,18 +3026,11 @@ function initPersonalDashboard(){
   }
   busy=true;
   const animated=mobileMedia.matches&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
-  let outgoing=[],incoming=[];
   try{
+  stopCardEntrance();
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
-  if(animated){
-   host.setAttribute("aria-busy","true");host.classList.add("mobile-view-changing");
-   outgoing=mobilePagePhase(false);
-   await finishPagePhase(outgoing);
-   // A newer tab tap during the exit can reuse the same fade without a flash.
-   if(queuedView){view=queuedView.view;source=queuedView.source;queuedView=null;uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));}
-  }
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
   current=view;host.dataset.view=view;syncMobileShell();
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
@@ -3029,27 +3040,19 @@ function initPersonalDashboard(){
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.classList.contains("overview-more-icon")){const label=expanded?"Back to overview":b.dataset.actionLabel;b.setAttribute("aria-label",label);b.title=label;const path=b.querySelector("path");if(path)path.setAttribute("d",expanded?"m14 6-6 6 6 6M8 12h12":"M4 12h16m-6-6 6 6-6 6");}
   }
-  if(view==="overview")window.scrollTo(0,mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")?0:overviewScroll);
-  else window.scrollTo(0,0);
+  const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
+  window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
-  if(animated){
-   // Start the incoming layer while the outgoing zero-opacity fill is held;
-   // this prevents a frame of unanimated content from flashing during the swap.
-   incoming=mobilePagePhase(true);
-   for(const animation of outgoing)animation.cancel();
-   outgoing=[];
-   await finishPagePhase(incoming);
-  }else if(!mobileMedia.matches){
+  if(animated)startCardEntrance();
+  else if(!mobileMedia.matches){
    await new Promise(resolve=>requestAnimationFrame(resolve));
    for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
   }
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
-  if(view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
+  if(!mobileMedia.matches&&view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")))returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
   }finally{
-   for(const animation of [...outgoing,...incoming])animation.cancel();
-   host.classList.remove("mobile-view-changing");host.removeAttribute("aria-busy");
    busy=false;
    const next=queuedView;queuedView=null;
    if(next&&next.view!==current)void change(next.view,next.source);
