@@ -192,6 +192,8 @@ test('social brand logos are embedded and loading safe area matches the theme',(
  assert.ok(!html.includes('cdn.jsdelivr.net/npm/simple-icons'));
  assert.ok((html.match(/<svg class="brand-icon"/g)||[]).length>=5);
  assert.ok(!css.includes('mask:var(--icon)'));
- assert.ok(css.includes('html.boot-scroll-lock[data-theme="kaoruko"]{background-color:#d8b6c1!important}'));
+ assert.ok(css.includes('html.boot-scroll-lock[data-theme="kaoruko"]{--boot-edge:#d8b6c1}'));
+ assert.ok(css.includes('html.boot-scroll-lock body{background:var(--boot-edge)!important}'));
+ assert.ok(css.includes('bottom:calc(-1 * env(safe-area-inset-bottom,0px))'));
  assert.ok(html.includes('window.rlSyncChromeColor?.();'));
 });
