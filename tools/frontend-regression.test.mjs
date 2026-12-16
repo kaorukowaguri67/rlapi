@@ -10,7 +10,7 @@ function fixture(debug=false){
  function element(){return {classList:{add(){}},setAttribute(){},appendChild(){},prepend(){},style:{},disabled:true};}
  for(const key of ['loadingScreen','status','refresh'])ids[key]=element();
  const body=element(),window={addEventListener:(k,fn)=>listeners[k]=fn};
- const document={body,documentElement:{classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}},getElementById:k=>ids[k],querySelector:()=>body,createElement:element,createTextNode:x=>x,dispatchEvent(){},addEventListener(){}};
+ const document={body,documentElement:{matches:selector=>selector.split(",").some(part=>classes.has(part.trim().replace(/^\./,""))),classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}},getElementById:k=>ids[k],querySelector:()=>body,createElement:element,createTextNode:x=>x,dispatchEvent(){},addEventListener(){}};
  vm.runInNewContext(guard,{window,document,location:{search:''},URLSearchParams,performance:{now:()=>100},setTimeout:fn=>{timers.set(++n,fn);return n;},clearTimeout:id=>timers.delete(id),Event:class{},ErrorEvent:class{}});
  return {window,timers,classes,ids,listeners};
 }
@@ -34,4 +34,42 @@ test('an owner entry script failure leaves the protected page unrevealed',()=>{
  f.listeners.error({filename:'https://example.test/static/app.js?v=abc'});
  assert.equal(f.window.rlBoot.state.recovered,false);
  assert.equal(f.classes.has('boot-recovered'),false);
+});
+
+test('PWA manifest, install controls and offline warning exist',()=>{
+ const m=JSON.parse(fs.readFileSync('cmd/server/web/manifest.webmanifest','utf8'));
+ assert.equal(m.display,'standalone');
+ assert.equal(m.start_url,'/');
+ assert.equal(m.scope,'/');
+ for(const size of ['192x192','512x512'])assert.ok(m.icons.some(i=>i.sizes===size));
+ for(const id of ['pwaInstall','pwaUpdate','pwaConnection'])assert.ok(html.includes('id="'+id+'"'));
+ assert.ok(html.includes('rel="apple-touch-icon"'));
+ assert.ok(fs.readFileSync('cmd/server/web/pwa-offline.html','utf8').includes('Not live'));
+ new vm.Script(fs.readFileSync('cmd/server/web/pwa.js','utf8'));
+});
+test('PWA never intercepts private or live API requests',async()=>{
+ const source=fs.readFileSync('cmd/server/web/sw.js','utf8'),handlers={},stored=new Map(),writes=[];
+ const cache={
+  add:async req=>stored.set(req.url,new Response('offline')),
+  match:async req=>stored.get(typeof req==='string'?req:req.url),
+  put:async(req,res)=>{writes.push(req.url);stored.set(req.url,res);}
+ };
+ const self={location:{origin:'https://example.test'},addEventListener:(name,fn)=>handlers[name]=fn,clients:{claim:async()=>{}},skipWaiting:async()=>{}};
+ let disconnected=false;
+ const context={self,caches:{open:async()=>cache,keys:async()=>[],delete:async()=>{}},fetch:async()=>{if(disconnected)throw Error('offline');return new Response('network');},Request:class{constructor(url){this.url=url;}},Response,URL};
+ vm.runInNewContext(source,context);
+ let installed;handlers.install({waitUntil:p=>installed=p});await installed;
+ const request=(path,method='GET',mode='cors')=>{
+  let response;
+  handlers.fetch({request:{url:'https://example.test'+path,method,mode,headers:{has:()=>false}},respondWith:p=>response=p});
+  return response;
+ };
+ for(const path of ['/get-skills','/get-rank','/mmr-history','/leaderboard?playlist=11','/rank-distribution','/ranking-history','/twitch-live','/season','/static/app.js'])assert.equal(request(path),undefined,path);
+ for(const path of ['/debug','/?debug=1','/auth/start'])assert.equal(request(path,'GET','navigate'),undefined,path);
+ assert.equal(request('/debug/login','POST'),undefined);
+ assert.equal(await (await request('/','GET','navigate')).text(),'network');
+ assert.equal(await (await request('/static/app.js?v=0123456789abcdef01234567')).text(),'network');
+ assert.equal(writes.length,1);
+ disconnected=true;
+ assert.equal(await (await request('/','GET','navigate')).text(),'offline');
 });
