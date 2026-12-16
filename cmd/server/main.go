@@ -1484,6 +1484,18 @@ func main() {
    SampledAt int64 `json:"sampled_at"`
    Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
    SuspiciousCounters *int64 `json:"suspicious_counters"`
+   CounterDetails []struct {
+    PlaylistID int `json:"playlist_id"`
+    MatchesPlayed int64 `json:"matches_played"`
+    Season *string `json:"season"`
+    ObservedAt int64 `json:"observed_at"`
+    MMR float64 `json:"mmr"`
+    Previous int64 `json:"previous"`
+    PriorSeason *string `json:"prior_season"`
+    PriorAt int64 `json:"prior_at"`
+    PriorMMR float64 `json:"prior_mmr"`
+    Reason string `json:"reason"`
+   } `json:"counter_details"`
    DuplicateTimestampRows int64 `json:"duplicate_timestamp_rows"`
    Playlists []struct{PlaylistID int `json:"playlist_id"`;Total int64 `json:"total"`;Newest *int64 `json:"newest"`} `json:"playlists"`
   }
