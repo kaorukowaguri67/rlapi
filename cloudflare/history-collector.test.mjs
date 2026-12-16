@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 const source=fs.readFileSync(new URL("./worker.js",import.meta.url),"utf8");
-const helpers=new Function(source.slice(0,source.indexOf("async function refreshEOS"))+";return {normalizeHistoryRecord,historyEvents,historyInsert};")();
-const {normalizeHistoryRecord,historyEvents,historyInsert}=helpers;
+const helpers=new Function(source.slice(0,source.indexOf("async function refreshEOS"))+";return {normalizeHistoryRecord,historyEvents,historyInsert,historyConfirm};")();
+const {normalizeHistoryRecord,historyEvents,historyInsert,historyConfirm}=helpers;
 test("legacy fields remain unknown",()=>{const r=normalizeHistoryRecord({playlist_id:11,mmr:1500});assert.equal(r.matches_played,null);assert.equal(r.tier,null);});
 test("same-MMR match counter changes and multi-match gaps",()=>{const base={playlist_id:11,mmr:1500,season:"Season 22",matches_played:100,raw_mmr:70};const rows=historyEvents([base,{...base,matches_played:101},{...base,matches_played:102,mmr:1510,raw_mmr:70.5},{...base,matches_played:105,mmr:1520,raw_mmr:71},{...base,season:"Season 23",matches_played:1}]);assert.equal(rows[1].outcome,"unknown");assert.equal(rows[2].outcome,"inferred_win");assert.equal(rows[3].event,"multiple_matches");assert.equal(rows[3].outcome,null);assert.equal(rows[4].event,"season_change");});
 test("reject malformed data",()=>{assert.throws(()=>normalizeHistoryRecord({playlist_id:11,mmr:100,tier:23}));assert.throws(()=>normalizeHistoryRecord({playlist_id:11,mmr:100,matches_played:-1}));});
-test("SQL parameter count and atomic condition",()=>{const db={prepare(sql){return {bind(...values){assert.equal((sql.match(/\?/g)||[]).length,values.length);assert.ok(sql.includes("old.observed_at < ?"));return values;}}}};historyInsert(db,"test",normalizeHistoryRecord({playlist_id:11,mmr:1500,matches_played:100}),123);});
+test("SQL parameter count and atomic condition",()=>{const db={prepare(sql){return {bind(...values){assert.equal((sql.match(/\?/g)||[]).length,values.length);assert.ok(sql.includes("COALESCE(old.last_confirmed_at,old.observed_at) < ?"));return values;}}}};historyInsert(db,"test",normalizeHistoryRecord({playlist_id:11,mmr:1500,matches_played:100}),123);});
+
+test("season changes cannot be counted as wins or matches",()=>{
+ const rows=historyEvents([{playlist_id:11,season:"Season 24",mmr:1700,matches_played:300},{playlist_id:11,season:"Season 25",mmr:1550,matches_played:301}]);
+ assert.equal(rows[1].event,"season_change");assert.equal(rows[1].matches_delta,null);assert.equal(rows[1].outcome,null);
+});
+test("counter decreases cannot become losses",()=>{
+ const rows=historyEvents([{playlist_id:11,season:"Season 25",mmr:1600,matches_played:100},{playlist_id:11,season:"Season 25",mmr:1590,matches_played:2}]);
+ assert.equal(rows[1].event,"counter_reset");assert.equal(rows[1].outcome,null);
+});
+test("history confirmation guards against out-of-order observations",()=>{
+ const db={prepare(sql){return {bind(...values){assert.equal((sql.match(/\?/g)||[]).length,values.length);assert.ok(sql.includes("COALESCE(last_confirmed_at,observed_at) < ?"));assert.ok(sql.includes("ORDER BY observed_at DESC,id DESC LIMIT 1"));return values;}}}};
+ historyConfirm(db,"test",normalizeHistoryRecord({playlist_id:11,mmr:1500,matches_played:100}),123);
+});
