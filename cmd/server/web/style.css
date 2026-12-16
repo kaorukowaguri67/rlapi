@@ -3143,3 +3143,14 @@ main:has(#dashboardSettings[open]){container-type:normal}
  #dashboardSettings .settings-row>input[type=checkbox]::before,
  #dashboardSettings .settings-row>input[type=checkbox]::after{transition:none}
 }
+
+/* Preserve artwork and motion, but suspend decorative loops while the page is hidden. */
+html.rl-page-hidden :is(.bg-clouds,.bg-clouds *, .nebula-loader,.nebula-loader *, .nebula-orbit::after){animation-play-state:paused!important}
+@media(pointer:coarse){
+ #personalDashboard button,.dashboard-settings button,.dashboard-settings summary,#rankDetailsDialog button,#themeModal button{touch-action:manipulation}
+ #dashboardSettings .settings-link,#dashboardSettings .settings-row{min-height:48px}
+ #rankDetailsDialog .rank-dialog-close{min-width:44px;min-height:44px}
+ #themeModal .modal-actions button{min-height:44px}
+}
+body:has(#rankDetailsDialog[open]),body.theme-picker-open{overflow:hidden;overscroll-behavior:none}
+#themeModal .modal-box{max-height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
