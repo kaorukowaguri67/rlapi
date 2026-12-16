@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"compress/gzip"
 	"crypto/sha256"
 	"crypto/rand"
 	"encoding/base64"
@@ -1071,6 +1072,44 @@ func twitchLiveHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"live":live, "preview":twitchLivePreviewActive(time.Now())})
 }
 
+// History pages contain repeated field names and compress efficiently. Keep
+// small responses uncompressed and limit concurrent compression CPU usage.
+var historyCompressionSlots = make(chan struct{}, 2)
+func acceptsHistoryGzip(value string) bool {
+ for _,part:=range strings.Split(value,","){
+  fields:=strings.Split(part,";")
+  if !strings.EqualFold(strings.TrimSpace(fields[0]),"gzip"){continue}
+  quality:=1.0
+  for _,field:=range fields[1:]{
+   k,v,ok:=strings.Cut(strings.TrimSpace(field),"=")
+   if ok&&strings.EqualFold(strings.TrimSpace(k),"q"){
+    n,err:=strconv.ParseFloat(strings.TrimSpace(v),64)
+    if err!=nil||n<0||n>1{return false};quality=n
+   }
+  }
+  return quality>0
+ }
+ return false
+}
+func writeHistoryResponse(w http.ResponseWriter,r *http.Request,data []byte){
+ w.Header().Set("Content-Type","application/json")
+ w.Header().Set("Cache-Control","no-store")
+ w.Header().Add("Vary","Accept-Encoding")
+ if len(data)>=4096&&acceptsHistoryGzip(r.Header.Get("Accept-Encoding")){
+  select{
+  case historyCompressionSlots<-struct{}{}:
+   defer func(){<-historyCompressionSlots}()
+   gz,err:=gzip.NewWriterLevel(w,gzip.BestSpeed)
+   if err==nil{
+    w.Header().Set("Content-Encoding","gzip")
+    _,_=gz.Write(data);_=gz.Close();return
+   }
+  default:
+  }
+ }
+ _,_=w.Write(data)
+}
+
 func historyBridge(method string, payload interface{}) (output []byte, resultErr error) {
  start:=time.Now();defer func(){dependencyResult("Cloudflare history bridge",start,resultErr)}()
  base := strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"), "/"), "/internal/auth")
@@ -1670,7 +1709,7 @@ func main() {
   }
   data,err:=historyBridge(http.MethodGet,page)
   if err!=nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"History unavailable"});return}
-  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(data)
+  writeHistoryResponse(w,r,data)
  })
 
 	mux.HandleFunc("GET /get-skills", func(w http.ResponseWriter, r *http.Request) {
