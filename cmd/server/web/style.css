@@ -2899,6 +2899,17 @@ html[data-motion="off"] :is(.history-speed-toggle span,.history-rank-guide,.hist
 @media(display-mode:standalone){html{overscroll-behavior-y:none}}
 /* Staggered mobile card entrances; keep the background and navigation stationary. */
 :root{--motion-card-enter:360ms}
-@media(max-width:700px){html[data-app-mode="standalone"] main:has(.personal-dashboard){padding-top:max(12px,env(safe-area-inset-top))}}
+/* In standalone mode, the translucent iOS status bar sits above the same
+   artwork as the page; a dark root provides a matching startup fallback. */
+@media(display-mode:standalone){
+ html{background-color:var(--bg)}
+}
+html[data-app-mode="standalone"]{background-color:var(--bg)}
+@media(max-width:700px){
+ html[data-app-mode="standalone"] main:has(.personal-dashboard){padding-top:calc(12px + env(safe-area-inset-top))}
+}
+@media(max-width:700px) and (display-mode:standalone){
+ main:has(.personal-dashboard){padding-top:calc(12px + env(safe-area-inset-top))}
+}
 #pwaMode{color:var(--muted);font-size:12px;line-height:1.4}
 #pwaMode:empty{display:none}
