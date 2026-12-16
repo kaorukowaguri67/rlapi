@@ -1,4 +1,49 @@
-# _rlapi_
+# Rocket League Stats — Kaoru
+
+[![Upstream Go SDK](https://img.shields.io/badge/Go-SDK-00ADD8?logo=go)](https://pkg.go.dev/github.com/dank/rlapi)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+A personal Rocket League statistics dashboard and progressive web app (PWA), built on the original open-source `rlapi` Go SDK. This fork extends the upstream API library with a web application, automated statistics collection, historical analytics and a mobile-friendly experience.
+
+## Project features
+
+- Competitive rank, MMR, peak ratings and leaderboard information.
+- Historical statistics, match activity, season tracking and interactive analytics.
+- Installable PWA, responsive layouts, customizable themes and Twitch live-status integration.
+- Companion replay collection and visualization work in the [replay collector repository](https://github.com/kaoru677/rl-replay-collector).
+
+Feature availability and data coverage depend on the upstream services and collected history.
+
+## Credits & acknowledgements
+
+This project builds on the work of the open-source Rocket League community. The original SDK, reverse-engineering work and protocol documentation are not our original work.
+
+| Contributor / project | Contribution |
+| --- | --- |
+| [dank](https://github.com/dank) and the [upstream rlapi contributors](https://github.com/dank/rlapi/graphs/contributors) | Original [rlapi](https://github.com/dank/rlapi) Go SDK, API research, authentication, protocol documentation and tooling. |
+| [kaorukowaguri67](https://github.com/kaorukowaguri67) | Fork maintainer; statistics dashboard, collection, analytics, UI and PWA development. |
+| [kaoru677](https://github.com/kaoru677) | Companion replay collection project and supporting development infrastructure. |
+| [Contributors to this fork](https://github.com/kaorukowaguri67/rlapi/graphs/contributors) | Everyone who has contributed code and improvements to this repository. |
+| [Go](https://go.dev/) and [Gorilla WebSocket](https://github.com/gorilla/websocket) | Backend language, standard library and WebSocket transport. |
+| [Frida](https://frida.re/) | Dynamic instrumentation used by the inherited research tooling. |
+| [Psyonix / Rocket League](https://www.rocketleague.com/) and [Epic Games / Epic Online Services](https://dev.epicgames.com/) | The game, associated intellectual property and underlying online services. |
+| [Steam](https://steamcommunity.com/) and [Steamworks](https://partner.steamgames.com/) | Platform profiles and authentication-related resources. |
+| [Tracker Network](https://rocketleague.tracker.network/) | External Rocket League statistics reference and profile links. |
+| [Twitch](https://dev.twitch.tv/docs/api/) and [DecAPI](https://decapi.me/) | Stream status and related integrations. |
+| [Ballchasing](https://ballchasing.com/) | Public replay API evaluated for replay and rank-distribution research. |
+| [Render](https://render.com/), [Cloudflare](https://www.cloudflare.com/), [Backblaze B2](https://www.backblaze.com/cloud-storage) and [GitHub](https://github.com/) | Hosting, edge services, storage, source control and development infrastructure across the project. |
+| [OpenAI](https://openai.com/) | AI-assisted development and documentation using ChatGPT and Codex. |
+
+Thanks also to everyone in the Rocket League community who shares technical research, reports issues, tests features or provides feedback. The contributor-history links above are maintained by GitHub and include contributors beyond the names listed here.
+
+## License and attribution
+
+The inherited SDK is distributed under the [MIT License](LICENSE), retaining the original copyright **© 2025 dank**. Third-party libraries, services, artwork, game assets and trademarks remain subject to their respective licenses and ownership. This is an independent fan project and is not affiliated with or endorsed by Psyonix, Epic Games, Valve, Twitch or any other third-party service.
+
+---
+
+# Original rlapi SDK documentation
+
 [![Go Reference](https://img.shields.io/static/v1?label=godoc&message=reference&color=blue)](https://pkg.go.dev/github.com/dank/rlapi)
 ![GitHub Release](https://img.shields.io/github/v/tag/dank/rlapi)
 ![GitHub License](https://img.shields.io/github/license/dank/rlapi)
