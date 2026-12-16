@@ -75,7 +75,7 @@ test('PWA never intercepts private or live API requests',async()=>{
 });
 
 test('Native Flow uses one interruptible content animation on every tab',async()=>{
- const start=js.indexOf(' function stopCardEntrance()'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
+ const start=js.indexOf(' let flowGeneration=0;'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
  assert.ok(start>0&&end>start);
  const calls=[],stops=[],events=[];
  const host={dataset:{view:'overview'},querySelectorAll:()=>[],contains:()=>false};
@@ -93,7 +93,8 @@ test('Native Flow uses one interruptible content animation on every tab',async()
   assert.equal(calls.at(-1).easing,'cubic-bezier(.25,.7,.25,1)');
   assert.equal(calls.at(-1).frames[0].transform,'translate3d(0,15px,0)');
   assert.equal(calls.at(-1).frames[0].opacity,.96);
-  assert.equal(events.at(-1),'rl:dashboard-view');
+  assert.equal(events.at(-2),'rl:dashboard-view');
+  assert.equal(events.at(-1),'rl:native-flow-settled');
  }
  assert.equal(calls.length,4);
  assert.equal(stops.length,4);
@@ -215,4 +216,12 @@ test('startup image decode rejection is nonfatal',async()=>{
  const run=vm.runInNewContext(source+';warmStartupImages',{document:{querySelectorAll:()=>[img]},setTimeout,clearTimeout});
  await run();
  assert.equal(img.loading,'eager');
+});
+
+test('startup waits for dashboard shell and reveals phone nav with content',()=>{
+ const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ assert.ok(finish.indexOf('await extrasShellReady')>0);
+ assert.ok(finish.indexOf('await extrasShellReady')<finish.indexOf('document.body.classList.add("revealed")'));
+ const style=fs.readFileSync('cmd/server/web/style.css','utf8');
+ assert.ok(style.includes('body:not(.revealed):not(.kamui-revealing)>.mobile-dashboard-nav'));
 });

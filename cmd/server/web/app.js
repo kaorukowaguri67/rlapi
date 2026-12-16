@@ -2774,10 +2774,11 @@ async function finishInitialLoading(success=true,stale=false) {
   // Asset failures must never interrupt startup.
   const assets=success?warmStartupImages():Promise.resolve();
   // Begin optional dashboard preparation only after primary stats have rendered.
-  const extras=success?startDashboardExtras():Promise.resolve();
+  const extras=startDashboardExtras();
+  await extrasShellReady;
   if(!katana.active&&!sharinganLoader&&success)await loaderFinished;
   await assets;
-  await Promise.race([extras,new Promise(resolve=>setTimeout(resolve,900))]);
+  await Promise.race([extras,new Promise(resolve=>setTimeout(resolve,2500))]);
   if(window.rlBoot?.state.recovered)return;
   const loader=document.getElementById("loadingScreen");
   let fade=reduceMotion?0:600;
@@ -3123,10 +3124,12 @@ function initPersonalDashboard(){
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleRecordedRankAnimations();});
  host.classList.add("dashboard-enhanced");
 }
-let extrasStarted=false,extrasReady=Promise.resolve();
+let extrasStarted=false,extrasReady=Promise.resolve(),extrasShellReady=Promise.resolve();
 function startDashboardExtras(){
   if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return extrasReady;
   extrasStarted=true;
+  let shellDone;
+  extrasShellReady=new Promise(resolve=>{shellDone=resolve;});
   extrasReady=new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
     const tasks=[];
     try{
@@ -3136,7 +3139,7 @@ function startDashboardExtras(){
       tasks.push(loadProfile(),updateTwitchLive());
       setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
       document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
-    }finally{Promise.allSettled(tasks).then(resolve);}
+    }finally{shellDone();Promise.allSettled(tasks).then(resolve);}
   })));
   return extrasReady;
 }

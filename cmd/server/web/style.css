@@ -2757,7 +2757,7 @@ html[data-motion="off"] :is(.history-speed-toggle span,.history-rank-guide,.hist
    border-bottom:0;border-radius:20px 20px 0 0;
    background:color-mix(in srgb,var(--panel) 97%,var(--bg));box-shadow:0 -8px 28px #0005;
  }
- body:not(.revealed)>.mobile-dashboard-nav,html:is(.boot-scroll-lock,.theme-scroll-lock,.debug-entry,.login-required) body>.mobile-dashboard-nav,
+ body:not(.revealed):not(.kamui-revealing)>.mobile-dashboard-nav,html:is(.theme-scroll-lock,.debug-entry,.login-required) body>.mobile-dashboard-nav,
  body:has(dialog[open],.modal-backdrop.open,#dashboardSettings[open])>.mobile-dashboard-nav{visibility:hidden;pointer-events:none}
  body>.mobile-dashboard-nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:56px;margin:0;padding:6px 1px 9px;border:1px solid transparent;border-radius:11px;background:transparent;box-shadow:none;color:var(--muted);font-size:11px;font-weight:600;line-height:1.2}
  body>.mobile-dashboard-nav .dash-icon{width:22px;height:22px;flex:0 0 22px}
