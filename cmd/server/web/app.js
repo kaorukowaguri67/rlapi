@@ -6,6 +6,7 @@ const rlPerf=(()=>{
   let currentPhase="",sampledPhase="",phaseStarted=0,loafObserver=null,loafCount=0,loafMax=0,longestRender=null;
   let shiftObserver=null,shiftCount=0,worstShift=null;
   const phaseTimings=[];
+  const interactionSamples=[];
   const recent=[],records=new Map(),active=new Map(),limit=360,timeline=[],traces=[],memory=[],serverHistory=[];
   let isolation="",baseline=null,bench=null,benchRun=0,benchmarking=false,lastMem=0,lastTrace=0,workspaceStarted=false,testing=false;
   const debugEntry=document.documentElement.classList.contains("debug-entry"),debugTest=document.documentElement.classList.contains("debug-test");
@@ -357,7 +358,7 @@ const rlPerf=(()=>{
       longTasks:observer?longTasks:null,longTaskMS:observer?longTaskMS:null,
       longAnimationFrames:loafObserver?loafCount:null,longestAnimationFrameMS:loafObserver&&loafCount?loafMax:null,
       longestRenderToFrameEndMS:longestRender,layoutShifts:shiftObserver?shiftCount:null,worstLayoutShift:worstShift
-    },effects:[...records.values()].map(r=>({
+    },interaction:{sampleCount:interactionSamples.length,eventTimingSupported:!!eventObserver,inputDelay:stats(interactionSamples.map(x=>x.delay)),eventDuration:stats(interactionSamples.map(x=>x.duration))},effects:[...records.values()].map(r=>({
       name:r.name,js:stats(r.js),frames:stats(r.frames),slow:r.slow,totalFrames:r.totalFrames,
       stageDurationMS:r.phaseMS,estimatedMissedIntervals:missedIntervals(r.frames,interval)
     })),phases:phaseTimings.slice(),benchmark:bench};
@@ -386,6 +387,9 @@ const rlPerf=(()=>{
       "Long animation frames (50 ms or more): "+(loafObserver?loafCount+(loafCount?" · worst "+ms(loafMax):""):"Unavailable"),
       "Longest render start to frame end among long frames: "+ms(longestRender),
       "Layout shifts without recent input: "+(shiftObserver?shiftCount+(shiftCount?" · largest "+fmt(worstShift,3):""):"Unavailable"),
+      "Interaction samples (Event Timing, 16 ms threshold): "+(eventObserver?interactionSamples.length:"Unavailable"),
+      "Worst observed input delay: "+ms(interactionSamples.length?Math.max(...interactionSamples.map(x=>x.delay)):null),
+      "Worst observed event duration: "+ms(interactionSamples.length?Math.max(...interactionSamples.map(x=>x.duration)):null),
       "Frame intervals come from requestAnimationFrame. GPU time and presentation timestamps are unavailable."
     ].join("\n");
     if(labTab==="rendering")$("perfTrend").textContent=["Local samples: "+memory.length+" · server samples: "+serverHistory.length,m?"DOM "+m.dom+" (change "+(m.dom-a.dom)+") · SVG "+m.svg+" · active animations "+(m.animations??"Unavailable"):"No memory samples",m?"JS heap "+mb(m.heap):"",q?"Latest server heap "+mb(q.heap)+" · CPU "+fmt(q.cpu)+"% · RTT "+ms(q.rtt):"No server samples"].filter(Boolean).join("\n");
@@ -608,7 +612,7 @@ const rlPerf=(()=>{
     }}finally{replayingActions=false;actionResult=done+"/"+actions.length+" actions replayed. Delays capped at 5 s.";if(enabled)render();}
   });
   $("perfStopReplay")?.addEventListener("click",()=>{actionToken++;});
-  function reset(){navigation=null;navigationSamples.length=0;recent.length=phaseTimings.length=0;phaseStarted=performance.now();records.clear();active.clear();loafCount=loafMax=shiftCount=0;longestRender=worstShift=null;timeline.length=traces.length=memory.length=serverHistory.length=0;last=0;longTasks=longTaskMS=eventMax=overlapFrames=0;if(enabled)render();}
+  function reset(){interactionSamples.length=0;navigation=null;navigationSamples.length=0;recent.length=phaseTimings.length=0;phaseStarted=performance.now();records.clear();active.clear();loafCount=loafMax=shiftCount=0;longestRender=worstShift=null;timeline.length=traces.length=memory.length=serverHistory.length=0;last=0;longTasks=longTaskMS=eventMax=overlapFrames=0;if(enabled)render();}
   function open(){
     if(enabled)return;baseline=loadBaseline();const saved=readLocal("rlIncidents");if(Array.isArray(saved)&&!incidents.length)incidents.push(...saved.slice(-8));if(debugTest){testing=true;$("perfWorkspace").textContent="Back to debug";$("perfDashboard").classList.add("perf-compact");}$("perfLogin").hidden=true;enabled=true;$("perfDashboard").hidden=false;$("perfOpen").setAttribute("aria-expanded","true");
     if(typeof PerformanceObserver==="function"){
@@ -637,7 +641,7 @@ const rlPerf=(()=>{
         });
         shiftObserver.observe({type:"layout-shift",buffered:debugTest||loginRequired});
       }
-      try{eventObserver=new PerformanceObserver(list=>{for(const x of list.getEntries())eventMax=Math.max(eventMax,x.duration);});eventObserver.observe({type:"event",durationThreshold:16});}catch(_){eventObserver=null;}
+      try{eventObserver=new PerformanceObserver(list=>{for(const x of list.getEntries()){eventMax=Math.max(eventMax,x.duration);if(!["pointerdown","pointerup","click","keydown"].includes(x.name))continue;interactionSamples.push({delay:Math.max(0,x.processingStart-x.startTime),duration:x.duration});if(interactionSamples.length>180)interactionSamples.shift();}});eventObserver.observe({type:"event",durationThreshold:16});}catch(_){eventObserver=null;}
     }
     mountHUD();if(hud)hud.hidden=true;
     window.rlBoot?.delegateFrames?.(true);
