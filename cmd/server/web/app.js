@@ -2956,6 +2956,8 @@ function initPersonalDashboard(){
  const navRoot=nav[0]?.closest(".dashboard-nav"),navHome=document.createComment("dashboard navigation home");
  const header=host.parentElement?.querySelector(".personal-header"),live=document.getElementById("twitchLive"),liveHome=document.createComment("Twitch live home");
  const mobileTitle=document.createElement("div"),mobileHeading=document.createElement("h2");
+ const lifetime=document.getElementById("historyLifetime"),lifetimeHome=document.createComment("historical peak home"),summary=document.querySelector("#mmrPreview .history-summary");
+ if(lifetime)lifetime.before(lifetimeHome);
  mobileTitle.className="mobile-view-title";mobileTitle.hidden=true;mobileTitle.append(mobileHeading);
  if(navRoot)navRoot.before(navHome);
  if(live)live.before(liveHome);
@@ -2974,6 +2976,8 @@ function initPersonalDashboard(){
      mobileHeading.replaceChildren(...(glyph?[glyph]:[]),current[0].toUpperCase()+current.slice(1));
      if(live&&live.parentNode!==mobileTitle)mobileTitle.append(live);
    }else if(live&&liveHome.parentNode&&live.parentNode!==liveHome.parentNode)liveHome.after(live);
+   if(lifetime&&summary&&phone&&current==="analytics"){if(lifetime.parentNode!==summary)summary.append(lifetime);}
+   else if(lifetime&&lifetimeHome.parentNode&&lifetime.parentNode!==lifetimeHome.parentNode)lifetimeHome.after(lifetime);
    if(header)header.dataset.mobileView=phone?current:"";
  }
  if(mobileMedia.addEventListener)mobileMedia.addEventListener("change",syncMobileShell);
