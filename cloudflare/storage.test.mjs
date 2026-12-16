@@ -124,3 +124,14 @@ test("synchronized reset evidence remains probable and does not modify history",
  assert.equal(d.counter_details.filter(p=>p.reason==="probable_season_reset").length,3);
  assert.equal(d.counter_details.filter(p=>p.reason==="counter_decrease_unknown_season").length,1);
 });
+
+test("verified historical season calendar preserves transition uncertainty and raw rows",async()=>{
+ const dates=["2026-12-14T15:59:59Z","2026-12-14T16:00:35Z","2026-12-14T17:00:00Z"];
+ for(let i=0;i<dates.length;i++)sql.prepare("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played) VALUES('calendar',11,?,?,?)").run(Date.parse(dates[i])/1000,1700-i*10,i===0?900:i-1);
+ const d=await (await call("/internal/history?player_id=calendar&cursor=")).json();
+ assert.deepEqual(d.history.map(x=>x.season),["Season 24",null,"Season 25"]);
+ assert.deepEqual(d.history.map(x=>x.season_source),["official_calendar","unknown","official_calendar"]);
+ assert.equal(d.history[1].matches_delta,null);
+ assert.equal(d.history[2].matches_delta,null);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM mmr_history WHERE player_id='calendar' AND season IS NULL").get().n,3);
+});
