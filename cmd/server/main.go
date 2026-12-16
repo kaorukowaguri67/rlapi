@@ -1430,6 +1430,28 @@ func main() {
 			"note":"Typed statistics may default to zero when upstream fields are absent; URL presence does not prove download access.",
 		})
 	}))
+ mux.HandleFunc("GET /debug/history-integrity",ownerDashboardOnly(func(w http.ResponseWriter,r *http.Request){
+  base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
+  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
+  if base==""||secret==""||rankPlayerID==""{writeJSON(w,503,map[string]string{"error":"History integrity bridge not configured"});return}
+  ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
+  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,base+"/internal/history-integrity?player_id="+url.QueryEscape(rankPlayerID),nil)
+  if err!=nil{writeJSON(w,503,map[string]string{"error":"History integrity unavailable"});return}
+  req.Header.Set("Authorization","Bearer "+secret)
+  resp,err:=bridgeClient.Do(req)
+  if err!=nil{writeJSON(w,503,map[string]string{"error":"History integrity unavailable"});return}
+  defer resp.Body.Close()
+  if resp.StatusCode!=200{writeJSON(w,503,map[string]string{"error":fmt.Sprintf("History integrity bridge HTTP %d",resp.StatusCode)});return}
+  var data struct {
+   Success bool `json:"success"`
+   SampledAt int64 `json:"sampled_at"`
+   Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
+   DuplicateTimestampRows int64 `json:"duplicate_timestamp_rows"`
+   Playlists []struct{PlaylistID int `json:"playlist_id"`;Total int64 `json:"total"`;Newest *int64 `json:"newest"`} `json:"playlists"`
+  }
+  if json.NewDecoder(io.LimitReader(resp.Body,16384)).Decode(&data)!=nil||!data.Success{writeJSON(w,503,map[string]string{"error":"Invalid history integrity response"});return}
+  writeJSON(w,200,data)
+ }))
  mux.HandleFunc("GET /debug/collector-health",ownerDashboardOnly(func(w http.ResponseWriter,r *http.Request){
   base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
   secret:=os.Getenv("AUTH_BRIDGE_SECRET")
