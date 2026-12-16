@@ -25,4 +25,4 @@ jobs:
       - name: Test
         run: go test -race ./...
       - name: Report badge transfer savings
-        run: go test -v ./cmd/server -run '^TestRepositoryBadgeSavings -count=1
+        run: go test -v ./cmd/server -run TestRepositoryBadgeSavings -count=1
