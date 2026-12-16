@@ -1,51 +1,46 @@
 package main
 
 import (
- "bytes"
  "crypto/sha256"
+ "encoding/json"
  "fmt"
- "image"
- "image/color"
- "image/png"
  "net/http"
  "strings"
 )
 
-// The icon is generated locally from a simple RL Stats shield monogram. No
-// external requests or new Go modules are needed. The center fits maskable icons.
-func pwaIcon(size int) []byte {
- img:=image.NewRGBA(image.Rect(0,0,size,size))
- bg:=color.RGBA{24,21,30,255}
- edge:=color.RGBA{234,224,245,255}
- white:=color.RGBA{255,255,255,255}
- blue:=color.RGBA{35,104,177,255}
- deep:=color.RGBA{20,59,112,255}
- type point struct{x,y float64}
- shield:=[]point{{.22,.24},{.50,.17},{.78,.24},{.74,.57},{.64,.70},{.50,.80},{.36,.70},{.26,.57}}
- inside:=func(x,y float64,p []point)bool{
-  hit:=false
-  for i,j:=0,len(p)-1;i<len(p);j,i=i,i+1 {
-   a,b:=p[i],p[j]
-   if (a.y>y)!=(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x{hit=!hit}
-  }
-  return hit
+var pwaThemeColors=map[string]string{"bw":"#050505","kaoruko":"#24151e","naruto":"#030303","purple":"#0d0913"}
+var pwaThemes=[]string{"bw","kaoruko","naruto","purple"}
+
+func pwaTheme(value string) string {
+ if _,ok:=pwaThemeColors[value];ok{return value}
+ return "bw"
+}
+
+// Server-render the selected icon metadata, rather than relying only on a
+// dynamically replaced link (some mobile browsers snapshot it at install).
+func pwaPageHead(page,selected string) string {
+ theme:=pwaTheme(selected)
+ if selected==""{return page}
+ page=strings.Replace(page,`href="/manifest.webmanifest"`,`href="/manifest.webmanifest?icon=`+theme+`"`,1)
+ page=strings.Replace(page,`href="/pwa-icon-180.png"`,`href="/pwa-icons/`+theme+`-180.png"`,1)
+ return page
+}
+
+func pwaManifest(source []byte,selected string) []byte {
+ theme:=pwaTheme(selected)
+ var m map[string]any
+ if err:=json.Unmarshal(source,&m);err!=nil{panic(err)}
+ m["background_color"]=pwaThemeColors[theme]
+ m["theme_color"]=pwaThemeColors[theme]
+ // All variants share one stable app identity. The launch URL carries the
+ // installation choice across browsers which isolate PWA storage.
+ if selected!=""{m["start_url"]="/?icon="+theme}
+ m["icons"]=[]map[string]string{
+  {"src":"/pwa-icons/"+theme+"-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+  {"src":"/pwa-icons/"+theme+"-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
  }
- inner:=make([]point,len(shield));for i,p:=range shield{inner[i]=point{.5+(p.x-.5)*.92,.5+(p.y-.5)*.92}}
- // A compact, legible geometric RL monogram inside the shield.
- rect:=func(x,y,x0,y0,x1,y1 float64)bool{return x>=x0&&x<=x1&&y>=y0&&y<=y1}
- for y:=0;y<size;y++{for x:=0;x<size;x++{
-  xx,yy:=(float64(x)+.5)/float64(size),(float64(y)+.5)/float64(size)
-  c:=bg
-  if inside(xx,yy,shield){c=edge}
-  if inside(xx,yy,inner){
-   c=blue;if yy>.50+.17*(xx-.5){c=deep}
-   if rect(xx,yy,.34,.36,.38,.60)||rect(xx,yy,.38,.36,.48,.40)||rect(xx,yy,.45,.40,.49,.48)||rect(xx,yy,.38,.47,.48,.51)|| (yy>=.50&&yy<=.60&&xx>=.40+(yy-.50)*.65&&xx<=.445+(yy-.50)*.65) ||rect(xx,yy,.54,.36,.58,.60)||rect(xx,yy,.58,.56,.67,.60){c=white}
-  }
-  img.SetRGBA(x,y,c)
- }}
- var out bytes.Buffer
- if err:=png.Encode(&out,img);err!=nil{panic(err)}
- return out.Bytes()
+ data,err:=json.Marshal(m);if err!=nil{panic(err)}
+ return data
 }
 
 func registerPWA(mux *http.ServeMux, versionedHTML string) {
@@ -55,8 +50,6 @@ func registerPWA(mux *http.ServeMux, versionedHTML string) {
  manifest:=read("manifest.webmanifest")
  hash:=sha256.New()
  for _,part:=range [][]byte{[]byte(versionedHTML),worker,offline,manifest}{_,_=hash.Write(part)}
- revision:=fmt.Sprintf("%x",hash.Sum(nil)[:12])
- worker=[]byte(strings.ReplaceAll(string(worker),"__RL_PWA_VERSION__",revision))
  serve:=func(path,kind,cache string,data []byte){
   mux.HandleFunc("GET "+path,func(w http.ResponseWriter,r *http.Request){
    w.Header().Set("Content-Type",kind);w.Header().Set("Cache-Control",cache)
@@ -64,8 +57,28 @@ func registerPWA(mux *http.ServeMux, versionedHTML string) {
    _,_=w.Write(data)
   })
  }
- serve("/manifest.webmanifest","application/manifest+json; charset=utf-8","no-cache",manifest)
+ for _,theme:=range pwaThemes{
+  for _,size:=range []int{180,192,512}{
+   filename:=fmt.Sprintf("pwa-icons/%s-%d.png",theme,size)
+   data:=read(filename)
+   _,_=hash.Write(data)
+   serve("/"+filename,"image/png","public, max-age=3600",data)
+   // Keep old installed PWAs and legacy HTML routes working.
+   if theme=="bw"{serve(fmt.Sprintf("/pwa-icon-%d.png",size),"image/png","public, max-age=3600",data)}
+  }
+ }
+ revision:=fmt.Sprintf("%x",hash.Sum(nil)[:12])
+ worker=[]byte(strings.ReplaceAll(string(worker),"__RL_PWA_VERSION__",revision))
+ variants:=map[string][]byte{"":pwaManifest(manifest,"")}
+ for _,theme:=range pwaThemes{variants[theme]=pwaManifest(manifest,theme)}
+ mux.HandleFunc("GET /manifest.webmanifest",func(w http.ResponseWriter,r *http.Request){
+  selected:=r.URL.Query().Get("icon")
+  data,ok:=variants[selected];if !ok{data=variants["bw"]}
+  w.Header().Set("Content-Type","application/manifest+json; charset=utf-8")
+  w.Header().Set("Cache-Control","no-cache")
+  w.Header().Set("X-Content-Type-Options","nosniff")
+  _,_=w.Write(data)
+ })
  serve("/sw.js","text/javascript; charset=utf-8","no-cache",worker)
  serve("/pwa-offline","text/html; charset=utf-8","no-cache",offline)
- for _,size:=range []int{180,192,512}{serve(fmt.Sprintf("/pwa-icon-%d.png",size),"image/png","public, max-age=3600",pwaIcon(size))}
 }
