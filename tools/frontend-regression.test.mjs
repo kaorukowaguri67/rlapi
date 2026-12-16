@@ -268,3 +268,11 @@ test('history row cache is isolated by playlist, season and snapshot identity',(
  const run=vm.runInNewContext('let data=[{playlist_id:11,season:"Season 24"},{playlist_id:11,season:"Season 25"},{playlist_id:10,season:"Season 25"}];const $=()=>null;'+js.slice(start,end)+';({filtered,seasonRows,scope:s=>selectedSeason=s,replace:v=>data=v})');
  assert.equal(run.filtered(11).length,2);assert.equal(run.filtered(11),run.filtered(11));run.scope("Season 25");assert.equal(run.seasonRows(11).length,1);assert.equal(run.seasonRows(11),run.seasonRows(11));run.scope("Season 24");assert.equal(run.seasonRows(11)[0].season,"Season 24");run.replace([{playlist_id:11,season:"Season 24",mmr:1234}]);assert.equal(run.seasonRows(11)[0].mmr,1234);
 });
+
+test('navigation profiling is opt-in, bounded and records preparation before animation',()=>{
+ const start=js.indexOf('  const navigationSamples=[];'),end=js.indexOf('  function record(name)',start);assert.ok(start>0&&end>start);
+ let time=0;const context={enabled:false,document:{hidden:false},performance:{now:()=>time},stats:a=>({count:a.length,fps:60,p95:16,worst:16}),observedFrameInterval:()=>16,missedIntervals:()=>0,push:(a,v,max)=>{a.push(v);if(a.length>max)a.shift();}};
+ const probe=vm.runInNewContext(js.slice(start,end)+';({navStart,navPrepared,navFrame,navEnd,samples:navigationSamples})',context);
+ probe.navStart('overview','history');probe.navEnd();assert.equal(probe.samples.length,0);context.enabled=true;probe.navStart('overview','history');time=25;probe.navPrepared();time=32;probe.navFrame(32,16);time=80;probe.navEnd();assert.equal(probe.samples[0].prepare,25);assert.equal(probe.samples[0].firstFrame,32);assert.equal(probe.samples[0].reason,'completed');
+ for(let i=0;i<50;i++){probe.navStart('history','overview');probe.navEnd();}assert.equal(probe.samples.length,40);assert.ok(html.includes('id="perfNavigation"'));
+});

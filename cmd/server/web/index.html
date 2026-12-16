@@ -696,7 +696,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <div class="perf-section-head"><div><h3>Animation profiler</h3><small>Ranked by observed frame delay, with measured JS time</small></div><button type="button" data-perf-go="tools">Isolation tools</button></div>
 <p class="perf-note">Frame spikes include the active stage. Missed intervals are estimated from sampled frame times and the observed fast-frame interval.</p>
 <div class="perf-scroll"><table><thead><tr><th>Effect</th><th>Runs / calls</th><th>JS p95</th><th>Frame p95</th><th>Average / min FPS</th><th>Slow frames</th><th>Stage duration</th><th>Est. missed intervals</th></tr></thead><tbody id="perfAnimations"></tbody></table></div>
-<div class="perf-module"><h3>Browser rendering observations</h3><pre id="perfRendering"></pre></div>
+<div class="perf-module"><h3>Tab navigation</h3><small>Latest 40 switches · measured JS preparation and first animation-frame opportunity, not hardware presentation time.</small><div class="perf-scroll"><table><thead><tr><th>Tab</th><th>Preparation</th><th>First frame</th><th>FPS</th><th>Frame p95</th><th>Worst</th><th>Est. missed</th><th>Result</th></tr></thead><tbody id="perfNavigation"></tbody></table></div></div><div class="perf-module"><h3>Browser rendering observations</h3><pre id="perfRendering"></pre></div>
 <div class="perf-module"><h3>Runtime growth</h3><pre id="perfTrend"></pre></div>
 </section>
 <section data-perf-page="server" hidden>

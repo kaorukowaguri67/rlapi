@@ -195,6 +195,20 @@ const rlPerf=(()=>{
     const avg=a.reduce((x,y)=>x+y,0)/a.length,max=sorted[sorted.length-1];
     return {avg,p95:sorted[Math.ceil(a.length*.95)-1],max,fps:1000/avg,minFPS:1000/max,count:a.length};
   };
+  const navigationSamples=[];let navigation=null;
+  function navEnd(reason="completed"){
+    if(!navigation)return;
+    const n=navigation;navigation=null;
+    const f=stats(n.frames);
+    push(navigationSamples,{from:n.from,to:n.to,prepare:n.prepare,firstFrame:n.firstFrame,duration:performance.now()-n.start,frames:f.count,fps:f.fps,p95:f.p95,worst:f.max,missed:missedIntervals(n.frames,n.interval),reason},40);
+  }
+  function navStart(from,to){
+    if(!enabled||document.hidden)return;
+    navEnd("interrupted");
+    navigation={from,to,start:performance.now(),prepare:null,firstFrame:null,frames:[],interval:observedFrameInterval()};
+  }
+  function navPrepared(){if(navigation)navigation.prepare=performance.now()-navigation.start;}
+  function navFrame(now,dt){if(!navigation)return;if(navigation.prepare!==null&&navigation.firstFrame===null)navigation.firstFrame=Math.max(0,now-navigation.start);if(dt>0)push(navigation.frames,dt,180);}
   function record(name){let r=records.get(name);if(!r){r={name,runs:0,calls:0,js:[],frames:[],slow:0,totalFrames:0,phaseMS:null};records.set(name,r);}return r;}
   function begin(name,ms){if(!enabled)return;cleanupStart(name,ms);record(name).runs++;event("Effect started",name);active.set(name,Math.max(active.get(name)||0,performance.now()+ms));}
   function cost(name,ms){if(!enabled)return;const r=record(name);r.calls++;push(r.js,ms);active.set(name,Math.max(active.get(name)||0,performance.now()+50));}
@@ -226,6 +240,7 @@ const rlPerf=(()=>{
     if(!enabled||document.hidden){last=0;raf=0;return;}
     window.rlBoot?.collectFrame?.(now);
     const dt=last?now-last:0;
+    navFrame(now,dt);
     updateHUD(now,dt);
     if(dt>0){
       push(recent,dt);
@@ -282,6 +297,7 @@ const rlPerf=(()=>{
     const container=$("perfCards");if(container&&labTab==="overview"&&!compact){const frag=document.createDocumentFragment();for(const [label,value,sub] of metrics){const box=document.createElement("div");box.className="perf-metric";for(const [tag,text] of [["small",label],["strong",value],["em",sub]]){const n=document.createElement(tag);n.textContent=text;box.appendChild(n);}frag.appendChild(box);}container.replaceChildren(frag);}
     if(labTab==="rendering"){
       const interval=observedFrameInterval();
+      rows("perfNavigation",navigationSamples.length?navigationSamples.slice().reverse().map(n=>[n.from+" → "+n.to,ms(n.prepare),ms(n.firstFrame),fmt(n.fps,0),ms(n.p95),ms(n.worst),n.missed??"—",n.reason]):[["Switch dashboard tabs while monitoring","—","—","—","—","—","—","—"]]);
       rows("perfAnimations",ranked.length?ranked.map(r=>[
         r.name,r.runs+" / "+r.calls,ms(r.j.p95),ms(r.f.p95),
         r.f.count?fmt(r.f.fps,0)+" / "+fmt(r.f.minFPS,0):"—",
@@ -346,7 +362,7 @@ const rlPerf=(()=>{
       stageDurationMS:r.phaseMS,estimatedMissedIntervals:missedIntervals(r.frames,interval)
     })),phases:phaseTimings.slice(),benchmark:bench};
   }
-  function report(){return {...summary(),device:device(),network:networkText(),server,serverRTT,cpuPercent,timeline:timeline.slice(),traces:traces.slice(),memory:memory.slice(),serverHistory:serverHistory.slice(),baseline,isolation,startup:startupProfile(),login:loginProfile(),faults:faults.slice(),incidents:incidents.slice(),selfTest:selfResult,stress:stressResult,controlledTests:{injection:injectResult,suite:suiteResult,actions:actions.slice(),cleanup:cleanupResults.slice(),safeMode:document.documentElement.classList.contains("debug-safe")},functional:{health:healthSummary(),issues:[...issues.values()],requests:requests.slice(),validation,recovery:recovery.slice(),tasks:[...tasks.values()],listeners:[...listeners.entries()]}};}
+  function report(){return {...summary(),navigation:navigationSamples.slice(),device:device(),network:networkText(),server,serverRTT,cpuPercent,timeline:timeline.slice(),traces:traces.slice(),memory:memory.slice(),serverHistory:serverHistory.slice(),baseline,isolation,startup:startupProfile(),login:loginProfile(),faults:faults.slice(),incidents:incidents.slice(),selfTest:selfResult,stress:stressResult,controlledTests:{injection:injectResult,suite:suiteResult,actions:actions.slice(),cleanup:cleanupResults.slice(),safeMode:document.documentElement.classList.contains("debug-safe")},functional:{health:healthSummary(),issues:[...issues.values()],requests:requests.slice(),validation,recovery:recovery.slice(),tasks:[...tasks.values()],listeners:[...listeners.entries()]}};}
   function renderExtra(){
     const f=stats(recent),ranked=[...records.values()].map(r=>({name:r.name,j:stats(r.js),f:stats(r.frames)})).sort((a,b)=>b.f.p95-a.f.p95),notes=[];
     const sorted=recent.slice().sort((a,b)=>a-b),budget=sorted.length>=30?sorted[Math.floor(sorted.length*.15)]:null;
@@ -584,7 +600,7 @@ const rlPerf=(()=>{
     }}finally{replayingActions=false;actionResult=done+"/"+actions.length+" actions replayed. Delays capped at 5 s.";if(enabled)render();}
   });
   $("perfStopReplay")?.addEventListener("click",()=>{actionToken++;});
-  function reset(){recent.length=phaseTimings.length=0;phaseStarted=performance.now();records.clear();active.clear();loafCount=loafMax=shiftCount=0;longestRender=worstShift=null;timeline.length=traces.length=memory.length=serverHistory.length=0;last=0;longTasks=longTaskMS=eventMax=overlapFrames=0;if(enabled)render();}
+  function reset(){navigation=null;navigationSamples.length=0;recent.length=phaseTimings.length=0;phaseStarted=performance.now();records.clear();active.clear();loafCount=loafMax=shiftCount=0;longestRender=worstShift=null;timeline.length=traces.length=memory.length=serverHistory.length=0;last=0;longTasks=longTaskMS=eventMax=overlapFrames=0;if(enabled)render();}
   function open(){
     if(enabled)return;baseline=loadBaseline();const saved=readLocal("rlIncidents");if(Array.isArray(saved)&&!incidents.length)incidents.push(...saved.slice(-8));if(debugTest){testing=true;$("perfWorkspace").textContent="Back to debug";$("perfDashboard").classList.add("perf-compact");}$("perfLogin").hidden=true;enabled=true;$("perfDashboard").hidden=false;$("perfOpen").setAttribute("aria-expanded","true");
     if(typeof PerformanceObserver==="function"){
@@ -628,7 +644,7 @@ const rlPerf=(()=>{
   }
   document.addEventListener("rl:boot-ready",()=>{if(debugTest)void refresh();});
   document.addEventListener("rl:boot-recovered",()=>{if(debugTest)void refresh();});
-  function close(){window.rlBoot?.delegateFrames?.(false);setPhase("");sampledPhase="";actionToken++;recording=false;injected="";cleanupPending.clear();if(hud)hud.hidden=true;hudRecent.length=0;hudWasFX=false;stressToken++;benchRun++;benchmarking=false;isolation="";document.documentElement.classList.remove("perf-isolate-css");$("perfIsolation").value="";enabled=false;cancelAnimationFrame(raf);raf=0;clearInterval(timer);last=0;active.clear();if(fetchAbort)fetchAbort.abort();fetchAbort=null;observer?.disconnect();eventObserver?.disconnect();loafObserver?.disconnect();shiftObserver?.disconnect();observer=eventObserver=loafObserver=shiftObserver=null;$("perfDashboard").hidden=true;$("perfOpen").setAttribute("aria-expanded","false");}
+  function close(){window.rlBoot?.delegateFrames?.(false);setPhase("");sampledPhase="";actionToken++;recording=false;injected="";cleanupPending.clear();if(hud)hud.hidden=true;hudRecent.length=0;hudWasFX=false;stressToken++;benchRun++;benchmarking=false;isolation="";document.documentElement.classList.remove("perf-isolate-css");$("perfIsolation").value="";enabled=false;navigation=null;cancelAnimationFrame(raf);raf=0;clearInterval(timer);last=0;active.clear();if(fetchAbort)fetchAbort.abort();fetchAbort=null;observer?.disconnect();eventObserver?.disconnect();loafObserver?.disconnect();shiftObserver?.disconnect();observer=eventObserver=loafObserver=shiftObserver=null;$("perfDashboard").hidden=true;$("perfOpen").setAttribute("aria-expanded","false");}
   document.addEventListener("visibilitychange",()=>{if(!enabled)return;cancelAnimationFrame(raf);raf=0;last=0;sampledPhase="";window.rlBoot?.resetFrame?.();active.clear();if(document.hidden){if(hud)hud.hidden=true;if(fetchAbort)fetchAbort.abort();}else{raf=requestAnimationFrame(tick);refreshWhenReady();}});
   if(debugTest){const trigger=$("perfOpen");if(trigger){trigger.hidden=false;trigger.addEventListener("click",()=>enabled?close():checkSession());}}$("perfClose")?.addEventListener("click",close);$("perfRefresh")?.addEventListener("click",refresh);$("perfReset")?.addEventListener("click",reset);
   $("perfCopy")?.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(JSON.stringify(report(),null,2));$("perfStatus").textContent="Report copied.";}catch(_){$("perfStatus").textContent="Clipboard unavailable on this browser.";}});
@@ -672,7 +688,7 @@ const rlPerf=(()=>{
   });
   if(document.documentElement.classList.contains("debug-authorized"))open();
   else if(debugTest){open();event("Startup","Full intro test");}
-  return{begin,cost,wrap,setPhase,fault,validateSkills,networkResult,taskStart,taskEnd,trackedTimeout,cancelTracked,listen,skillsFetch,simulationMode,isolated:key=>enabled&&isolation===key};
+  return{begin,cost,wrap,navStart,navPrepared,navEnd,setPhase,fault,validateSkills,networkResult,taskStart,taskEnd,trackedTimeout,cancelTracked,listen,skillsFetch,simulationMode,isolated:key=>enabled&&isolation===key};
 })();
 
 window.rlBoot?.mark?.("Application initialized");
@@ -3077,8 +3093,8 @@ function initPersonalDashboard(){
  function startNativeFlow(){
   const generation=++flowGeneration;
   const animation=uiMotion.play(host,[{transform:"translate3d(0,22px,0) scale(.98)",opacity:.90},{transform:"translate3d(0,0,0) scale(1)",opacity:1}],"native-flow","cubic-bezier(.25,.1,.25,1)");
-  const finish=()=>{if(generation!==flowGeneration)return;document.documentElement.classList.remove("native-flow-active");document.dispatchEvent(new CustomEvent("rl:native-flow-settled"));};
-  if(animation)animation.finished.then(finish,finish);else finish();
+  const finish=(reason)=>{if(generation!==flowGeneration)return;rlPerf.navEnd?.(reason);document.documentElement.classList.remove("native-flow-active");document.dispatchEvent(new CustomEvent("rl:native-flow-settled"));};
+  if(animation)animation.finished.then(()=>finish("completed"),()=>finish("cancelled"));else finish("no motion");
  }
  async function change(view,source){
   if(!["overview","history","rankings","analytics"].includes(view))return;
@@ -3089,6 +3105,7 @@ function initPersonalDashboard(){
    return;
   }
   busy=true;
+  rlPerf.navStart?.(current,view);
   // Commit layout and graph changes before starting the shared content motion.
   try{
   stopCardEntrance();
@@ -3110,6 +3127,7 @@ function initPersonalDashboard(){
   const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
   window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
+  rlPerf.navPrepared?.();
   startNativeFlow();
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
   if(!mobileMedia.matches&&view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
@@ -4452,7 +4470,7 @@ function initRecordedHistory(){
   for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
- document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){observedPlotWidth=plot.clientWidth;observedPlotHeight=plot.clientHeight;render();}});
+ document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){observedPlotWidth=plot.clientWidth;observedPlotHeight=plot.clientHeight;rlPerf.wrap("Tab history graph render",render)();}});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();const initialHistoryRequest=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
  return initialHistoryRequest;
