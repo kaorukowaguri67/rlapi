@@ -2916,7 +2916,8 @@ function schedulePeakSync(status){
   if(!["syncing","unavailable"].includes(status)||peakSyncTimer||peakSyncAttempts>=6)return;
   peakSyncTimer=setTimeout(()=>{
     peakSyncTimer=0;
-    if(document.hidden||document.getElementById("refresh").disabled||!document.body.classList.contains("revealed")){schedulePeakSync(status);return;}
+    if(document.hidden)return;
+    if(document.getElementById("refresh").disabled||!document.body.classList.contains("revealed")){schedulePeakSync(status);return;}
     peakSyncAttempts++;
     void loadStats(false,true).then(result=>{
       if(!result?.success)schedulePeakSync(status);
@@ -2924,7 +2925,8 @@ function schedulePeakSync(status){
   },Math.min(15000,2000*2**peakSyncAttempts));
 }
 document.addEventListener("visibilitychange",()=>{
-  if(!document.hidden&&!verifiedPeaks.size&&!peakSyncTimer&&document.getElementById("peakRank")?.textContent==="Loading peak…")schedulePeakSync("syncing");
+  if(document.hidden){clearTimeout(peakSyncTimer);peakSyncTimer=0;return;}
+  if(!verifiedPeaks.size&&!peakSyncTimer&&document.getElementById("peakRank")?.textContent==="Loading peak…")schedulePeakSync("syncing");
 });
 // Retry temporary startup failures without releasing the cinematic or scroll lock.
 function retryableStartupStatus(status){return status===408||status===425||status===429||status>=500&&status<=599;}
@@ -3122,6 +3124,7 @@ function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
  let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
+ const viewScrollPositions=new Map();
 
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
@@ -3184,6 +3187,7 @@ function initPersonalDashboard(){
   host.querySelectorAll(".featured.reveal-item").forEach(card=>card.classList.add("no-enter"));
   if(!reduceMotion&&!document.hidden&&!rlPerf.isolated("css"))document.documentElement.classList.add("native-flow-active");
   const old=current;
+  viewScrollPositions.set(old,window.scrollY);
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
   // Commit in the input event without a two-frame artificial wait.
@@ -3196,7 +3200,7 @@ function initPersonalDashboard(){
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.classList.contains("overview-more-icon")){const label=expanded?"Back to overview":b.dataset.actionLabel;b.setAttribute("aria-label",label);b.title=label;const path=b.querySelector("path");if(path)path.setAttribute("d",expanded?"m14 6-6 6 6 6M8 12h12":"M4 12h16m-6-6 6 6-6 6");}
   }
-  const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
+  const scrollTop=source?.dataset.historyTarget?0:(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?(viewScrollPositions.get(view)||0):view==="overview"?overviewScroll:0;
   window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
   rlPerf.navPrepared?.();
@@ -4352,7 +4356,7 @@ function initRecordedHistory(){
  }
  async function refresh(){
   if(loading||playTimer!==null||replayActive)return;loading=true;
-  try{const r=await fetch("/mmr-history",{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+  try{const r=await fetch("/mmr-history",{cache:"no-store",signal:AbortSignal.timeout(25000)});if(!r.ok)throw Error();const d=await r.json();if(!Array.isArray(d.history))throw Error();if(playTimer!==null||replayActive)return;data=d.history.filter(p=>[10,11,13].includes(p.playlist_id)&&Number.isFinite(p.mmr)&&Number.isFinite(p.observed_at)).map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000})).sort((a,b)=>a.t-b.t);axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive)render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.historyMode)===mode)));
@@ -4546,7 +4550,7 @@ function initRecordedHistory(){
  let observedPlotWidth=plot.clientWidth,observedPlotHeight=plot.clientHeight;
  if("ResizeObserver" in window){new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===observedPlotWidth&&h===observedPlotHeight)return;observedPlotWidth=w;observedPlotHeight=h;if(w>0&&h>0&&playTimer===null&&!replayActive)render();}).observe(plot);}
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
- document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else{if(!custom&&playTimer===null&&!replayActive&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden){stopEntrance();if(playTimer!==null){stop();clearReplay();}}else{if(!custom&&playTimer===null&&!replayActive&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
  document.addEventListener("rl:scroll-unlocked",maybeEntrance);
  let analyticsGraphOptions={compare:false,dynamic:preferenceGet("rlGraphColors")!=="0",ranks:preferenceGet("rlGraphRanks")!=="0",peakScale:false};
  document.addEventListener("rl:settings-graph",()=>{analyticsGraphOptions.dynamic=preferenceGet("rlGraphColors")!=="0";analyticsGraphOptions.ranks=preferenceGet("rlGraphRanks")!=="0";if($("personalDashboard")?.dataset.view==="analytics"){dynamic=analyticsGraphOptions.dynamic;ranks=analyticsGraphOptions.ranks;$("historyColors").setAttribute("aria-pressed",String(dynamic));$("historyRanks").setAttribute("aria-pressed",String(ranks));render();}});
@@ -4792,9 +4796,9 @@ function initDashboardTextFit(){
  const selector=["#peakMMR","#rankingPosition","#rankingPercentileValue","#rankingCompareBefore","#rankingCompareNow","#personalDashboard .history-rank-mmr","#personalDashboard .history-metric-value>strong","#personalDashboard .history-number","#personalDashboard .history-stat-copy>strong","#personalDashboard .history-activity-copy>strong","#personalDashboard .history-streak-row>strong","#personalDashboard .time-bucket-value","#personalDashboard .ranking-dist-bar-area>span","#personalDashboard .ranking-mode-tile>strong","#personalDashboard .goal-route strong","#personalDashboard .goal-metrics strong","#rangeAnalysisDialog .ra-metrics strong"].join(",");
  const scopes="#personalDashboard,#rangeAnalysisDialog,#rankDetailsDialog";let frame=0;const observed=new Set(),widths=new WeakMap();
  const ro=typeof ResizeObserver==="function"?new ResizeObserver(entries=>{let changed=false;for(const e of entries){const w=e.contentRect.width;if(Math.abs((widths.get(e.target)??-1)-w)>.5){widths.set(e.target,w);changed=true;}}if(changed)schedule();}):null;
- function schedule(){if(document.documentElement.classList.contains("native-flow-active"))return;if(!frame)frame=requestAnimationFrame(fit);}
+ function schedule(){if(document.hidden||document.documentElement.classList.contains("native-flow-active"))return;if(!frame)frame=requestAnimationFrame(fit);}
  function fit(){
-  frame=0;if(document.documentElement.classList.contains("native-flow-active"))return;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
+  frame=0;if(document.hidden||document.documentElement.classList.contains("native-flow-active"))return;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
   for(const el of all){el.removeAttribute("data-rl-fit");el.style.removeProperty("--rl-fit-size");}
   const sizes=[];
   for(const el of all){const p=el.parentElement,cs=getComputedStyle(el),pc=getComputedStyle(p),base=parseFloat(cs.fontSize);if(!base||!/\d/.test(el.textContent))continue;
@@ -4810,6 +4814,7 @@ function initDashboardTextFit(){
  }
  window.addEventListener("resize",schedule,{passive:true});window.visualViewport?.addEventListener("resize",schedule,{passive:true});document.addEventListener("rl:dashboard-view",schedule);document.addEventListener("rl:native-flow-settled",schedule);
  if(typeof MutationObserver==="function")new MutationObserver(records=>{if(records.some(r=>{const el=r.target.nodeType===1?r.target:r.target.parentElement;return !!el?.closest(scopes)&&!el.closest("svg");}))schedule();}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["open","hidden"]});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden){if(frame)cancelAnimationFrame(frame);frame=0;}else schedule();});
  document.fonts?.ready.then(schedule).catch(()=>{});schedule();
 }
 try{initDashboardTextFit();}catch(err){console.error('Dashboard text fit failed',err);}
