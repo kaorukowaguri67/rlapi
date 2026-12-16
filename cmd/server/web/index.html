@@ -478,6 +478,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
           <div class="settings-top"><button id="settingsClose" type="button" aria-label="Close settings">‹</button><h2>Settings</h2><span aria-hidden="true">⚙</span></div>
           <section class="settings-group"><h3>Appearance</h3><div class="settings-card">
             <button class="settings-link theme-toggle" id="themeToggle" type="button" aria-haspopup="dialog"><span>Theme</span><span id="settingsThemeName">Current theme</span><span aria-hidden="true">›</span></button>
+            <button class="settings-link" id="settingsDiscoverThemes" type="button" aria-haspopup="dialog"><span>Discoverable Themes</span><span aria-hidden="true">›</span></button>
             <label class="settings-row">Background effects<input type="checkbox" id="settingsBackground" checked></label>
             <label class="settings-row">Card density<select id="settingsDensity"><option value="default">Default</option><option value="compact">Compact</option></select></label>
           </div></section>
@@ -682,7 +683,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <div class="modal-backdrop" id="themeModal" aria-hidden="true">
   <div class="modal-box" role="dialog" aria-modal="true" aria-label="Change theme">
     <div id="unlockView">
-      <h3>Unlock theme</h3>
+      <h3>Discoverable Themes</h3>
       <p class="modal-text">Enter the secret key to unlock a hidden theme.</p>
       <form id="unlockForm" autocomplete="off" novalidate>
         <input class="modal-input" id="secretKey" type="password" name="secret" placeholder="Secret key"
@@ -702,7 +703,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
         <button class="theme-option" type="button" data-theme-choice="naruto" aria-pressed="false" hidden><span class="swatch swatch-naruto"></span>Secret Theme 2</button>
         <button class="theme-option" type="button" data-theme-choice="purple" aria-pressed="false" hidden><span class="swatch swatch-purple"></span>Nebula</button>
       </div>
-      <div class="modal-actions"><button class="secondary-btn" id="pickMore" type="button">Enter a key</button><button class="secondary-btn" id="pickClose" type="button">Close</button></div>
+      <div class="modal-actions"><button class="secondary-btn" id="pickMore" type="button">Discover themes</button><button class="secondary-btn" id="pickClose" type="button">Close</button></div>
     </div>
   </div>
 </div>
