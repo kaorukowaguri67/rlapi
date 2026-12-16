@@ -2990,7 +2990,7 @@ html.boot-scroll-lock{background:var(--boot-edge)!important;transition:none!impo
    the root for the home-indicator area. Paint both during startup. */
 html.boot-scroll-lock body{background:var(--boot-edge)!important}
 @media(display-mode:standalone){
- html.boot-scroll-lock #loadingScreen:not(.loader-hidden):not([hidden]){
+ html.boot-scroll-lock #loadingScreen:not([hidden]){
   bottom:calc(-1 * env(safe-area-inset-bottom,0px));
  }
  html.boot-scroll-lock #loadingScreen .loader-text{
@@ -3018,3 +3018,8 @@ html[data-app-mode="standalone"].theme-scroll-lock #fxCanvas,html[data-app-mode=
 /* Promote the moving content only during navigation; freeze decorative paint, not its appearance. */
 html.native-flow-active #personalDashboard{will-change:transform,opacity}
 html.native-flow-active .cloud{animation-play-state:paused!important}
+
+/* Release the fixed-body geometry and startup palette before revealing the dashboard.
+   Keep the input lock until the full-bleed loader itself has finished fading. */
+html.boot-scroll-lock.boot-handoff{background:var(--bg)!important}
+html.boot-scroll-lock.boot-handoff body{position:static!important;inset:auto!important;width:auto!important;height:auto!important;background:var(--bg)!important}

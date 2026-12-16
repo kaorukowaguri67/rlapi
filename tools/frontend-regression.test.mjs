@@ -227,3 +227,14 @@ test('startup waits for dashboard shell and reveals phone nav with content',()=>
  const style=fs.readFileSync('cmd/server/web/style.css','utf8');
  assert.ok(style.includes('body:not(.revealed):not(.kamui-revealing)>.mobile-dashboard-nav'));
 });
+
+test('startup hands off the safe-area palette and body geometry before content reveal',()=>{
+ const style=fs.readFileSync('cmd/server/web/style.css','utf8');
+ const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ assert.ok(finish.indexOf('prepareBootHandoff();')>0);
+ assert.ok(finish.indexOf('prepareBootHandoff();')<finish.indexOf('document.body.classList.add("revealed")'));
+ assert.ok(html.includes('&&!root.classList.contains("boot-handoff")'));
+ assert.ok(html.includes('root.classList.remove("boot-scroll-lock","boot-handoff")'));
+ assert.ok(style.includes('html.boot-scroll-lock.boot-handoff body{position:static!important'));
+ assert.ok(style.includes('html.boot-scroll-lock #loadingScreen:not([hidden])'));
+});

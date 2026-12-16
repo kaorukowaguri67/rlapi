@@ -2667,6 +2667,7 @@ let sharinganLoader=(function(){
     if(dashboard)dashboard.inert=true;
     // Fade the shell into view. Its existing card entrances start after the
     // cinematic releases, so they do not compete with the shatter and veil.
+    prepareBootHandoff();
     document.body.classList.add("kamui-revealing");
     const fade=visualLayers.map((layer,i)=>opacity(layer,currentOpacity[i],0,duration));
     if(dashboard)fade.push(opacity(dashboard,0,1,duration));
@@ -2753,6 +2754,12 @@ document.addEventListener("rl:boot-recovered",()=>{
   uncoverNarutoBackground();
   startDashboardExtras();
 });
+function prepareBootHandoff(){
+  const root=document.documentElement;
+  if(!root.classList.contains("boot-scroll-lock")||root.classList.contains("boot-handoff"))return;
+  root.classList.add("boot-handoff");
+  window.rlSyncChromeColor?.();
+}
 function retireLoader(loader,delay){
   if(!loader){window.rlReleaseBootScroll?.();return;}
   loader.classList.add("loader-hidden");
@@ -2795,6 +2802,7 @@ async function finishInitialLoading(success=true,stale=false) {
     fade=0;
   }
   if(window.rlBoot?.state.recovered)return;
+  prepareBootHandoff();
   window.scrollTo(0,0);
   document.body.classList.add("revealed");
   retireLoader(loader,fade);

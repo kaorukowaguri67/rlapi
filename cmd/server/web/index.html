@@ -42,7 +42,7 @@ html.mobile-install-gate{overflow-x:hidden}
   window.addEventListener("touchmove",block,{passive:false});
   window.rlReleaseBootScroll=function(){
     if(!root.classList.contains("boot-scroll-lock"))return;
-    root.classList.remove("boot-scroll-lock");
+    root.classList.remove("boot-scroll-lock","boot-handoff");
     window.rlSyncChromeColor?.();
     window.removeEventListener("wheel",block);
     window.removeEventListener("touchmove",block);
@@ -129,7 +129,7 @@ window.cakeFallback=function(img){
   var themeMeta=document.querySelector('meta[name="theme-color"]');
   window.rlSyncChromeColor=function(){
     var active=root.getAttribute("data-theme")||"bw";
-    var boot=root.classList.contains("boot-scroll-lock");
+    var boot=root.classList.contains("boot-scroll-lock")&&!root.classList.contains("boot-handoff");
     var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":active==="bw"?"#000000":chromeColors[active]||chromeColors.bw):(chromeColors[active]||chromeColors.bw);
     // CSS owns theme colors once it has loaded. The initial inline fallback
     // remains available before CSS and on engines without computed styles.
