@@ -704,12 +704,12 @@ const uiMotion=(()=>{
   }
   media?.addEventListener?.("change",sync);
   sync();
-  function play(el,frames,token,easing=ease){
+  function play(el,frames,token,easing=ease,fill="none",delay=0){
     stop(el);
     if(typeof el?.animate!=="function"||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
     const ms=duration(token);
     if(!ms)return;
-    const animation=el.animate(frames,{duration:ms,easing});
+    const animation=el.animate(frames,{duration:ms,easing,fill,delay});
     active.set(el,animation);
     const done=()=>{if(active.get(el)===animation)active.delete(el);};
     animation.finished.then(done,done);
@@ -767,7 +767,7 @@ const mainPlaylistIDs = [10,11,13];
 const PREF_UNLOCK_KEY = "rlUnlockedThemes";
 const PREF_THEME_KEY = "rlTheme";
 const SECRET_THEMES = ["kaoruko","naruto","purple"];
-const THEME_COLORS = {bw:"#050505", kaoruko:"#e6d0d6", naruto:"#030303", purple:"#0d0913"};
+const THEME_COLORS = {bw:"#050505", kaoruko:"#24151e", naruto:"#030303", purple:"#0d0913"};
 
 function preferenceGet(key) {
   try {
@@ -2950,7 +2950,8 @@ function dashboardVisible(panel,view){return view==="overview"&&!["history-only"
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
- let current="overview",busy=false,overviewScroll=0,returnFocus=null;
+ let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
+ let cardAnimations=[];
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
  const mobileMedia=window.matchMedia("(max-width:700px)");
@@ -2985,14 +2986,48 @@ function initPersonalDashboard(){
  else mobileMedia.addListener?.(syncMobileShell);
  syncMobileShell();
 
+ // Keep the entire visible content layer together. The tab bar and top tools
+ // remain stationary; old content finishes fading before its layout changes.
+ // Animate individual cards in their actual on-screen order, never the page
+ // container. Cancel on the next tab tap so navigation stays responsive.
+ function stopCardEntrance(){
+  for(const animation of cardAnimations)animation.cancel();
+  cardAnimations=[];
+ }
+ function startCardEntrance(){
+  stopCardEntrance();
+  if(!mobileMedia.matches||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
+  const visible=panels.filter(panel=>!panel.hidden).flatMap(panel=>{
+   if(panel.classList.contains("dashboard-history")){
+    const cards=[...panel.querySelectorAll("#mmrPreview > .dashboard-chart, #mmrPreview > .history-metrics, #mmrPreview > .history-time-analysis")];
+    if(cards.length)return cards;
+   }
+   return [panel];
+  }).map(node=>({node,rect:node.getBoundingClientRect()}))
+    .filter(({rect})=>rect.width>0&&rect.height>0&&rect.bottom>0&&rect.top<window.innerHeight+100)
+    .sort((a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left);
+  for(const [index,{node}] of visible.entries()){
+   const frames=[
+    {opacity:0,translate:"0 26px"},
+    {opacity:1,translate:"0 4px",offset:.72},
+    {opacity:1,translate:"0 0"}
+   ];
+   const animation=uiMotion.play(node,frames,"card-enter","cubic-bezier(.22,1,.36,1)","backwards",Math.min(index,5)*55);
+   if(animation)cardAnimations.push(animation);
+  }
+ }
  async function change(view,source){
-  if(busy||!["overview","history","rankings","analytics"].includes(view))return;
+  if(!["overview","history","rankings","analytics"].includes(view))return;
+  if(busy){queuedView={view,source};return;}
   if(view===current){
    const target=source?.dataset.historyTarget||(view==="analytics"?"mmrPreview":null);
    if(target)document.getElementById(target)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});
    return;
   }
   busy=true;
+  const animated=mobileMedia.matches&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
+  try{
+  stopCardEntrance();
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
@@ -3005,17 +3040,23 @@ function initPersonalDashboard(){
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.classList.contains("overview-more-icon")){const label=expanded?"Back to overview":b.dataset.actionLabel;b.setAttribute("aria-label",label);b.title=label;const path=b.querySelector("path");if(path)path.setAttribute("d",expanded?"m14 6-6 6 6 6M8 12h12":"M4 12h16m-6-6 6 6-6 6");}
   }
-  if(view==="overview")window.scrollTo(0,mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")?0:overviewScroll);
-  else window.scrollTo(0,0);
+  const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
+  window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
-  await new Promise(resolve=>requestAnimationFrame(resolve));
-  for(const panel of panels)if(!panel.hidden){if(mobileMedia.matches){const rect=panel.getBoundingClientRect();if(rect.top<window.innerHeight&&rect.bottom>0)uiMotion.play(panel,[{opacity:.6,translate:"0 7px"},{opacity:1,translate:"0 0"}],"panel");}else uiMotion.fade(panel,"release",.45);}
-  if(mobileMedia.matches&&!mobileTitle.hidden)uiMotion.play(mobileTitle,[{opacity:.65,translate:"0 4px"},{opacity:1,translate:"0 0"}],"menu");
+  if(animated)startCardEntrance();
+  else if(!mobileMedia.matches){
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
+  }
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
-  if(view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
+  if(!mobileMedia.matches&&view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")))returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
-  busy=false;
+  }finally{
+   busy=false;
+   const next=queuedView;queuedView=null;
+   if(next&&next.view!==current)void change(next.view,next.source);
+  }
  }
  document.querySelectorAll("[data-dashboard-view]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.dashboardView,back=b.classList.contains("dashboard-more")&&b.getAttribute("aria-expanded")==="true";void change(back?"overview":target,b);}));
  const graph=document.getElementById("historyPlot");graph?.addEventListener("click",()=>{if(current==="overview")void change("history",host.querySelector(".dashboard-chart .dashboard-more"));});

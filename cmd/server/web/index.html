@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="/pwa-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RL Stats">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Rocket League Stats</title>
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
@@ -72,6 +72,9 @@ window.cakeFallback=function(img){
   }catch(e){}
   var root=document.documentElement;
   root.setAttribute("data-theme",t);
+  var chromeColors={bw:"#050505",kaoruko:"#24151e",naruto:"#030303",purple:"#0d0913"};
+  var themeMeta=document.querySelector('meta[name="theme-color"]');
+  if(themeMeta)themeMeta.setAttribute("content",chromeColors[t]);
   if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe"))root.classList.add("naruto-intro-covered");
 })();
 </script>
@@ -337,7 +340,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <div class="dashboard-tools"><small id="currentSeasonLabel" class="season-live-status" aria-live="polite">Checking season…</small><select id="dashboardSeasonPicker" aria-label="Recorded season history" title="Choose live dashboard or recorded season history"><option value="live">Checking season…</option></select><button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button>
       <details id="dashboardSettings" class="dashboard-settings"><summary aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2.5l2.2 2.8 3.5-.1 1.6 2.9-.9 3.4 2 2.9-1.6 2.9-3.5.3L12 21l-3.3-3.4-3.5-.3-1.6-2.9 2-2.9-.9-3.4 1.6-2.9 3.5.1z"/><circle cx="12" cy="12" r="3"/></svg></summary>
         <div class="dashboard-settings-panel"><h2>Settings</h2><button class="theme-toggle" id="themeToggle" type="button" aria-haspopup="dialog">Change theme</button><button class="secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button><label>Default graph range<select id="dashboardDefaultRange"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label><label>Interface motion<select id="dashboardMotion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Disabled</option></select></label>
-        <label class="dashboard-setting-check"><input type="checkbox" id="dashboardEntrance" checked> Graph entrance animation</label><button class="secondary-btn" id="pwaInstall" type="button" hidden>Install RL Stats</button><button class="secondary-btn" id="pwaUpdate" type="button" hidden>Update app</button><small id="pwaNote" role="status" aria-live="polite"></small><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button></div>
+        <label class="dashboard-setting-check"><input type="checkbox" id="dashboardEntrance" checked> Graph entrance animation</label><button class="secondary-btn" id="pwaInstall" type="button" hidden>Install RL Stats</button><button class="secondary-btn" id="pwaUpdate" type="button" hidden>Update app</button><small id="pwaMode"></small><small id="pwaNote" role="status" aria-live="polite"></small><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button></div>
       </details>
     </div>
   </div>

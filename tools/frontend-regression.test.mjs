@@ -73,3 +73,40 @@ test('PWA never intercepts private or live API requests',async()=>{
  disconnected=true;
  assert.equal(await (await request('/','GET','navigate')).text(),'offline');
 });
+
+test('mobile cards rise in visual order, staggered, without fading the page',async()=>{
+ const start=js.indexOf(' function stopCardEntrance()'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
+ assert.ok(start>0&&end>start);
+ const calls=[],cancelled=[],classes=new Set();
+ const host={dataset:{view:'overview'},querySelectorAll:()=>[],contains:()=>false};
+ const nav=['overview','history','rankings','analytics'].map(view=>({dataset:{dashboardView:view},setAttribute(){},removeAttribute(){}}));
+ const makeCard=(id,top,kind='history')=>({id,dataset:{dashPanel:kind},classList:{contains:()=>false},getBoundingClientRect:()=>({top,left:0,bottom:top+100,width:300,height:100})});
+ const panels=[makeCard('lower',280),makeCard('upper',40),makeCard('offscreen',1800),makeCard('rank',30,'rankings')];
+ const context={host,nav,panels,mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{hidden:false,dispatchEvent:()=>{},getElementById:()=>null},window:{scrollY:0,innerHeight:800,scrollTo(){}},CustomEvent:class{},HTMLElement:class{},uiMotion:{indicator(){},play(node,frames,token,easing,fill,delay){calls.push({id:node.id,frames,token,fill,delay});return {cancel(){cancelled.push(node.id)}};}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},requestAnimationFrame:fn=>fn()};
+ const run=vm.runInNewContext('let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null,cardAnimations=[];'+js.slice(start,end)+';({change})',context);
+ const source={dataset:{},closest:()=>true};
+ await run.change('history',source);
+ assert.equal(host.dataset.view,'history');
+ assert.equal(calls.map(x=>x.id).join(','),'upper,lower');
+ assert.equal(calls[0].delay,0);
+ assert.equal(calls[1].delay,55);
+ assert.equal(calls[0].frames[0].translate,'0 26px');
+ assert.equal(calls[0].frames.at(-1).translate,'0 0');
+ assert.equal(calls[0].fill,'backwards');
+ await run.change('rankings',source);
+ assert.equal(host.dataset.view,'rankings');
+ assert.equal(cancelled.join(','),'upper,lower');
+ assert.equal(calls.at(-1).id,'rank');
+});
+
+test('installed app uses dark theme chrome consistently from startup',()=>{
+ assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black-translucent"'));
+ const startup=html.match(/var chromeColors=(\{[^\n]+\});/);
+ const runtime=js.match(/const THEME_COLORS = (\{[^\n]+\});/);
+ assert.ok(startup&&runtime);
+ const initial=vm.runInNewContext('('+startup[1]+')');
+ const changed=vm.runInNewContext('('+runtime[1]+')');
+ for(const theme of ['bw','kaoruko','naruto','purple'])assert.equal(initial[theme],changed[theme],theme);
+ assert.equal(changed.kaoruko,'#24151e');
+ assert.ok(fs.readFileSync('cmd/server/web/style.css','utf8').includes('padding-top:calc(12px + env(safe-area-inset-top))'));
+});
