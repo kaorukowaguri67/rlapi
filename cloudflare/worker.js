@@ -581,6 +581,19 @@ export default {
         return json({success:true,collectors:rows.results,sampled_at:Math.floor(Date.now()/1000)});
       }catch(e){return json({error:"Collector health unavailable"},503);}
     }
+    if(url.pathname==="/internal/history-integrity"){
+      if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+      if(request.method!=="GET")return json({error:"Method not allowed"},405);
+      const player=url.searchParams.get("player_id");
+      if(!player||player.length>200)return json({error:"Invalid player"},400);
+      try{
+        await ensureHistorySchema(env.DB);
+        const summary=await env.DB.prepare("SELECT COUNT(*) AS total, MIN(observed_at) AS oldest, MAX(observed_at) AS newest, COALESCE(SUM(CASE WHEN playlist_id NOT IN (10,11,13) OR mmr<0 OR mmr>10000 OR observed_at<=0 OR observed_at>unixepoch()+600 OR tier<0 OR tier>22 OR division<0 OR division>3 OR matches_played<0 THEN 1 ELSE 0 END),0) AS invalid_rows, COALESCE(SUM(CASE WHEN last_confirmed_at IS NOT NULL AND (last_confirmed_at<observed_at OR last_confirmed_at>unixepoch()+600) THEN 1 ELSE 0 END),0) AS invalid_confirmations, COALESCE(SUM(CASE WHEN season IS NULL THEN 1 ELSE 0 END),0) AS unknown_season_rows FROM mmr_history WHERE player_id=?").bind(player).first();
+        const duplicate=await env.DB.prepare("SELECT COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT COUNT(*) AS n FROM mmr_history WHERE player_id=? GROUP BY playlist_id,observed_at HAVING COUNT(*)>1)").bind(player).first();
+        const playlists=await env.DB.prepare("SELECT playlist_id,COUNT(*) AS total,MAX(observed_at) AS newest FROM mmr_history WHERE player_id=? GROUP BY playlist_id ORDER BY playlist_id").bind(player).all();
+        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
+      }catch(e){console.warn("History integrity scan failed");return json({error:"History integrity unavailable"},503);}
+    }
     if (url.pathname === "/internal/history") {
       const expected = env.AUTH_BRIDGE_SECRET;
       if (!expected || request.headers.get("Authorization") !== "Bearer " + expected) return json({error:"Unauthorized"},401);
