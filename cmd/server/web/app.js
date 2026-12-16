@@ -3039,7 +3039,9 @@ function initPersonalDashboard(){
  if(live)live.before(liveHome);
  if(header)header.append(mobileTitle);
  function syncMobileShell(){
-   const phone=mobileMedia.matches&&document.documentElement.getAttribute("data-tablet")!=="true";
+   const ua=navigator.userAgent||"";
+   const explicitPhone=/iPhone|iPod|Windows Phone/i.test(ua)||(/Android/i.test(ua)&&/Mobile/i.test(ua));
+   const phone=explicitPhone||(mobileMedia.matches&&document.documentElement.getAttribute("data-tablet")!=="true");
    if(navRoot){
      if(phone&&navRoot.parentNode!==document.body)document.body.append(navRoot);
      if(!phone&&navHome.parentNode&&navRoot.parentNode!==navHome.parentNode)navHome.after(navRoot);
