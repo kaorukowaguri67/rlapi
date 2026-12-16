@@ -3072,3 +3072,27 @@ main:has(#dashboardSettings[open]){container-type:normal}
 #dashboardSettings .settings-row>input[type=checkbox]:checked{background:var(--control-accent)}
 #dashboardSettings .settings-row>input[type=checkbox]:checked::before{transform:translateX(18px)}
 #dashboardSettings .settings-row>input[type=checkbox]:focus-visible{outline:2px solid var(--control-accent);outline-offset:3px}
+
+/* Mobile competitive details: compact independent playlist cards, safe-area-aware viewport. */
+@media(max-width:700px){
+ #rankDetailsDialog{inset:0;margin:auto;width:calc(100% - max(12px,env(safe-area-inset-left,0px)) - max(12px,env(safe-area-inset-right,0px)));max-width:480px;max-height:calc(100dvh - max(12px,env(safe-area-inset-top,0px)) - max(12px,env(safe-area-inset-bottom,0px)));padding:12px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;border-radius:18px;box-sizing:border-box}
+ #rankDetailsDialog .rank-dialog-heading{gap:8px;margin-bottom:10px;align-items:center}
+ #rankDetailsDialog .rank-dialog-heading>div{min-width:0;overflow-wrap:anywhere}
+ #rankDetailsDialog .rank-dialog-heading form{flex:none}
+ #rankDetailsDialog .rank-dialog-close{width:40px;height:40px}
+ #rankDetailsDialog .rank-dialog-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0}
+ #rankDetailsDialog .mode-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:center;gap:6px 10px;min-width:0;min-height:0;margin:0;padding:10px;overflow:hidden}
+ #rankDetailsDialog .mode-top{display:flex;flex-direction:row;align-items:center;text-align:left;gap:8px;min-width:0;grid-column:1}
+ #rankDetailsDialog .mode-top>div:last-child{min-width:0;overflow-wrap:anywhere}
+ #rankDetailsDialog .mode-emblem{flex:0 0 48px;width:48px;height:48px;margin:0}
+ #rankDetailsDialog .mode-name{font-size:11px}
+ #rankDetailsDialog .mode-rank{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+ #rankDetailsDialog .mode-division{font-size:11px;white-space:normal}
+ #rankDetailsDialog .mode-mmr{grid-column:2;grid-row:1;text-align:right;font-size:clamp(17px,5vw,23px);margin:0;white-space:nowrap}
+ #rankDetailsDialog .mode-mmr small{font-size:10px}
+ #rankDetailsDialog .mode-week{display:block;grid-column:1/-1;text-align:right;margin:0;font-size:11px}
+ #rankDetailsDialog .mode-stats{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding-top:8px}
+ #rankDetailsDialog .mode-stats>*{min-width:0;overflow-wrap:anywhere}
+ #rankDetailsDialog .mode-stats .stat-label{white-space:normal;font-size:11px}
+ #rankDetailsDialog .mode-peak,#rankDetailsDialog .unavailable{grid-column:1/-1;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere}
+}
