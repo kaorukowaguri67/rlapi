@@ -73,3 +73,29 @@ test('PWA never intercepts private or live API requests',async()=>{
  disconnected=true;
  assert.equal(await (await request('/','GET','navigate')).text(),'offline');
 });
+
+test('mobile tab content swaps only after exit, and latest queued tap wins',async()=>{
+ const start=js.indexOf(' const pageNodes=[host,'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
+ assert.ok(start>0&&end>start);
+ const calls=[],pending=[],classes=new Set(),attributes=new Map();
+ const host={dataset:{view:'overview'},classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),querySelectorAll:()=>[],contains:()=>false};
+ const nav=['overview','history','rankings','analytics'].map(view=>({dataset:{dashboardView:view},setAttribute(){},removeAttribute(){}}));
+ const context={host,header:null,mobileTitle:{},nav,panels:[{dataset:{dashPanel:'history'}}],mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{hidden:false,dispatchEvent:()=>{},getElementById:()=>null},window:{scrollY:0,scrollTo(){}},CustomEvent:class{},HTMLElement:class{},uiMotion:{indicator(){},play(node,frames,token,easing,fill){let resolve;const finished=new Promise(r=>resolve=r);calls.push([token,host.dataset.view,frames,fill]);pending.push(resolve);return {finished,cancel:resolve};}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},setTimeout,clearTimeout,requestAnimationFrame:fn=>fn()};
+ const run=vm.runInNewContext('let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;'+js.slice(start,end)+';({change})',context);
+ const source={dataset:{},closest:()=>true};
+ const first=run.change('history',source);
+ assert.equal(host.dataset.view,'overview');
+ assert.equal(calls[0][0],'page-out');
+ assert.equal(calls[0][2][1].opacity,0);
+ await run.change('rankings',source);
+ pending.splice(0).forEach(resolve=>resolve());
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(host.dataset.view,'rankings');
+ assert.equal(calls[2][0],'page-in');
+ assert.equal(calls[2][2][0].opacity,0);
+ assert.equal(calls[2][3],'both');
+ pending.splice(0).forEach(resolve=>resolve());
+ await first;
+ assert.equal(classes.has('mobile-view-changing'),false);
+ assert.equal(attributes.has('aria-busy'),false);
+});
