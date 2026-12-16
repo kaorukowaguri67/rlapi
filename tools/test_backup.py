@@ -1,0 +1,54 @@
+"""Ephemeral GPG recipient and SQLite fixtures only."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from d1_backup import seal, verify
+
+SQL = """CREATE TABLE mmr_history(id INTEGER PRIMARY KEY,playlist_id,observed_at,mmr);
+INSERT INTO mmr_history VALUES(1,11,100,1400),(2,11,101,1500),(3,11,102,1600);
+CREATE TABLE rank_peaks(id);
+CREATE TABLE ranking_daily_snapshot(id);
+CREATE TABLE collector_health(id);"""
+EXPECTED = [dict(playlist_id=11,n=2,first_at=100,last_at=101,peak=1500,total=2900,high=2)]
+
+
+class Backup(unittest.TestCase):
+    def test_restore(self):
+        def run(*args):
+            subprocess.run(args, check=True, capture_output=True)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ,
+                GNUPGHOME=directory, BACKUP_PUBLIC_KEY_FILE="recipient.asc"):
+            cwd = os.getcwd()
+            mask = os.umask(0o077)
+            try:
+                os.chdir(directory)
+                source = Path("synthetic.sql")
+                source.write_text(SQL)
+                verify(source, EXPECTED)
+                run("gpg","--batch","--pinentry-mode","loopback","--passphrase","",
+                    "--quick-generate-key","Fixture <test@example.invalid>","rsa2048","encr","1d")
+                run("gpg","--armor","--output","recipient.asc","--export","test@example.invalid")
+                seal(source)
+                run("sha256sum","-c","history.sha256")
+                run("gpg","--batch","--output","copy.sql","--decrypt","history.sql.gpg")
+                verify(Path("copy.sql"), EXPECTED)
+                self.assertEqual(source.read_bytes(),Path("copy.sql").read_bytes())
+                sealed = Path("history.sql.gpg")
+                self.assertFalse(sealed.stat().st_mode & 0o077)
+                with sealed.open("ab") as f:
+                    f.write(b"x")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run("sha256sum","-c","history.sha256")
+                source.write_text(SQL.replace("1400","1399"))
+                with self.assertRaises(ValueError):
+                    verify(source,EXPECTED)
+            finally:
+                os.chdir(cwd)
+                os.umask(mask)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,3 +28,10 @@ test("an unverified season must not produce an inferred result",()=>{
  assert.equal(result.matches_delta,null);
  assert.equal(result.outcome,null);
 });
+test("ambiguous timestamps, reset hour and implausible jumps never imply gameplay",()=>{
+ const base={playlist_id:11,mmr:1200,matches_played:2,season:"Season 24",observed_at:Date.parse("2026-12-14T07:59:59-08:00")/1000};
+ for(const [seconds,count] of [[0,3],[1,3],[-60,3],[3601,3],[7200,999]]){
+  const r=historyEvents([base,{...base,observed_at:base.observed_at+seconds,matches_played:count,mmr:1180}])[1];
+  assert.equal(r.event,"unknown_interval");assert.equal(r.outcome,null);assert.equal(r.matches_delta,null);
+ }
+});

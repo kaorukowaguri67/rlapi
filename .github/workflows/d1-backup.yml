@@ -35,3 +35,11 @@ jobs:
             history.sha256
           retention-days: 28
           if-no-files-found: error
+
+      - name: Report upload outcome to owner panel
+        if: always() && vars.BACKUP_RECEIPTS_ENABLED == 'true'
+        env:
+          JOB_RESULT: ${{ job.status }}
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+          BACKUP_RECEIPT_SECRET: ${{ secrets.BACKUP_RECEIPT_SECRET }}
+        run: python3 tools/observer.py receipt

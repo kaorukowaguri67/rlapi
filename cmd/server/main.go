@@ -144,7 +144,7 @@ func detectOfficialSeason(now time.Time) (int, error) {
 // assuming an exact rollover hour that the announcement does not specify.
 func detectSeasonFromPages(now time.Time, page func(string)(string,error)) (int,error) {
  knownStart:=time.Date(2026,12,14,17,0,0,0,time.UTC) // Official v2.80 patch notes: 9 AM PT
- knownEnd:=time.Date(2027,3,18,8,0,0,0,time.UTC)
+ knownEnd:=time.Date(2027,3,18,7,0,0,0,time.UTC)
  best,candidate:=0,0
  if !now.Before(knownStart)&&now.Before(knownEnd){
   best=25
@@ -189,7 +189,8 @@ func currentSeason(now time.Time) string {
  // than that request can incorrectly be tagged Season unknown.
  s24Start:=time.Date(2026,9,23,16,0,0,0,time.UTC)
  s25Start:=time.Date(2026,12,14,17,0,0,0,time.UTC)
- s25End:=time.Date(2027,3,18,8,0,0,0,time.UTC)
+ s25End:=time.Date(2027,3,18,7,0,0,0,time.UTC)
+ if !now.Before(s25Start.Add(-time.Hour))&&now.Before(s25Start){return "Season unknown"}
  if !now.Before(s24Start)&&now.Before(s25Start){return "Season 24"}
  if !now.Before(s25Start)&&now.Before(s25End){return "Season 25"}
  seasonLookup.mu.Lock()
@@ -283,7 +284,7 @@ func (a *App) fetchStatsSnapshot() (*statsSnapshot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	started:=time.Now()
-	result, err := a.rpc.GetPlayerSkill(ctx, rlapi.PlayerID(rankPlayerID))
+	result, err := a.rpc.GetCompetitiveSnapshot(ctx, rlapi.PlayerID(rankPlayerID))
 	if err==nil && (result==nil || !completeCompetitiveSkills(result.Skills)) {err=fmt.Errorf("incomplete competitive skills")}
  dependencyResult("PsyNet player skill",started,err)
 	if err != nil { return nil, err }
@@ -404,7 +405,7 @@ type HistoricalPeak struct {
 	FirstRecordedAt string  `json:"first_recorded_at"`
 }
 
-var bridgeClient = &http.Client{Timeout: 20 * time.Second}
+var bridgeClient = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func bridge(method, token string) (output []byte, resultErr error) {
  start:=time.Now();defer func(){dependencyResult("Cloudflare auth bridge",start,resultErr)}()
@@ -439,10 +440,8 @@ func bridge(method, token string) (output []byte, resultErr error) {
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 131073))
+	if err != nil || len(data)>131072 { return nil, fmt.Errorf("invalid authentication response") }
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("bridge returned HTTP %d", resp.StatusCode)
 	}
@@ -450,8 +449,12 @@ func bridge(method, token string) (output []byte, resultErr error) {
 }
 
 func saveToken(token string) error {
-	_, err := bridge(http.MethodPost, token)
-	return err
+	if strings.TrimSpace(token)=="" { return fmt.Errorf("empty credential") }
+ data, err := bridge(http.MethodPost, token)
+ if err != nil { return err }
+ var ack struct{Success bool}
+ if json.Unmarshal(data,&ack)!=nil || !ack.Success { return fmt.Errorf("credential persistence unconfirmed") }
+ return nil
 }
 
 // peakBridge calls the authenticated /internal/peaks endpoint on the same
@@ -1484,6 +1487,7 @@ func main() {
    SampledAt int64 `json:"sampled_at"`
    Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
    SuspiciousCounters *int64 `json:"suspicious_counters"`
+   ConfirmedResetIntervals *int64 `json:"confirmed_reset_intervals"`
    ProbableResetIntervals *int64 `json:"probable_reset_intervals"`
    SeasonCoverage *struct {
     CalendarSeason24 int64 `json:"calendar_season24"`
@@ -1618,7 +1622,7 @@ func main() {
    writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Unauthorized"}); return
   }
   snapshot, stale, err := app.sharedStats(r.Context())
-  if err != nil || stale || time.Since(snapshot.fetchedAt)>90*time.Second {
+  if err != nil || stale || snapshot.fetchedAt.After(time.Now()) || time.Since(snapshot.fetchedAt)>90*time.Second {
    writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Fresh stats unavailable"}); return
   }
   records := make([]map[string]interface{},0,3)
@@ -1637,7 +1641,8 @@ func main() {
   }
   if len(records)!=3 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Incomplete competitive records"}); return }
   data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
-  if err != nil { log.Printf("MMR history collection: %v",err); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
+  var ack struct {Success bool; Confirmed int; Changed *int}
+  if err != nil || json.Unmarshal(data,&ack)!=nil || !ack.Success || ack.Confirmed!=3 || ack.Changed==nil || *ack.Changed<0 || *ack.Changed>3 { log.Print("MMR history collection unconfirmed"); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
   w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)

@@ -351,3 +351,30 @@ test("service worker activation requires explicit action and retains unrelated c
  assert.equal(activations,1);assert.equal(claims,1);
  assert.deepEqual(removed,["rl-stats-pwa-old"]);
 });
+
+test("calendars use UTC while activity excludes local midnight crossings",()=>{
+ const start=js.indexOf(" function normalizeHistorySeason(");
+ const normalize=vm.runInNewContext(js.slice(start,js.indexOf(" const activeSeason=",start))+";normalizeHistorySeason",{seasonKey:s=>s});
+ const a=js.indexOf(" function observationStart(");
+ const stats=vm.runInNewContext(js.slice(a,js.indexOf(" function drawResetMarkers(",a))+";timeOfDayStats",{crossedReset:()=>false});
+ const zone=process.env.TZ;
+ try{
+  for(const tz of ["UTC","America/Los_Angeles","Europe/London","Asia/Kathmandu","Pacific/Kiritimati"]){
+   process.env.TZ=tz;
+   for(const [t,season] of [["2026-12-14T15:59:59Z","Season 24"],["2026-12-14T16:00:35Z",null],["2026-12-14T17:00:00Z","Season 25"],["2027-03-18T07:00:00Z",null]]){
+    assert.equal(normalize({season:null,t:Date.parse(t)}).season,season);
+   }
+   const midnight=new Date(2027,2,14).getTime();
+   const rows=[{t:midnight-1,mmr:1000},{t:midnight,mmr:1010,matches_delta:1,event:"single_match"}];
+   assert.equal(stats(rows,0,midnight).excluded,1);
+   assert.equal(stats(rows,0,midnight-1).excluded,0);
+  }
+ }finally{if(zone==null)delete process.env.TZ;else process.env.TZ=zone;}
+});
+test("contradictory streak and raw rating evidence does not become a result",()=>{
+ const a=js.indexOf(" const intervalCache=new WeakMap();"),b=js.indexOf(" const historyIcons=",a);
+ const classify=vm.runInNewContext(js.slice(a,b)+";recordedIntervals",{crossedReset:()=>false,observationStart:p=>p.t});
+ const prev={t:1,mmr:1500,win_streak:1},next={t:2,mmr:1500,matches_delta:1,event:"single_match",outcome:"inferred_loss"};
+ assert.equal(classify([prev,next])[0].outcome,"Loss");
+ assert.equal(classify([prev,{...next,win_streak:2}])[0].outcome,"Unknown");
+});

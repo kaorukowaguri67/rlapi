@@ -11,7 +11,33 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+api = build_opener(NoRedirect)
+# Compare the immutable prefix only. Later appends and confirmation updates
+# can legitimately race the export. Never log player IDs or query results.
+SUMMARY = """SELECT playlist_id, COUNT(*) AS n, MIN(observed_at) AS first_at,
+MAX(observed_at) AS last_at, MAX(mmr) AS peak, SUM(mmr) AS total,
+MAX(id) AS high FROM mmr_history WHERE id<=? GROUP BY playlist_id ORDER BY playlist_id"""
+
+
+def baseline(endpoint, headers):
+    query = SUMMARY.replace("WHERE id<=?", "")
+    req = Request(endpoint.rsplit("/", 1)[0]+"/query", json.dumps({"sql": query}).encode(), headers)
+    with api.open(req, timeout=45) as response:
+        result = json.load(response)
+    if not result.get("success") or not result["result"][0].get("success"):
+        raise ValueError("baseline unavailable")
+    rows = result["result"][0]["results"]
+    if not rows or not all(isinstance(r["high"], int) for r in rows):
+        raise ValueError("missing history")
+    return rows
 
 
 def export(path):
@@ -22,10 +48,11 @@ def export(path):
     endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{database}/export"
     headers = {"Authorization": "Bearer " + os.environ["D1_EXPORT_TOKEN"],
                "Content-Type": "application/json"}
+    expected = baseline(endpoint, headers)
     payload = {"output_format": "polling"}
     for delay in [0, 2, 4, 8] + [15] * 24:
         time.sleep(delay)
-        with urlopen(Request(endpoint, json.dumps(payload).encode(), headers), timeout=45) as response:
+        with api.open(Request(endpoint, json.dumps(payload).encode(), headers), timeout=45) as response:
             envelope = json.load(response)
         result = envelope["result"]
         if not envelope["success"] or result.get("status") == "error":
@@ -35,14 +62,14 @@ def export(path):
             if urlsplit(signed).scheme != "https":
                 raise ValueError("invalid export URL")
             # Do not send the API token to the storage host.
-            with urlopen(signed, timeout=120) as response, path.open("xb") as output:
+            with api.open(signed, timeout=120) as response, path.open("xb") as output:
                 shutil.copyfileobj(response, output)
-            return
+            return expected
         payload["current_bookmark"] = result["at_bookmark"]
     raise TimeoutError("export did not complete")
 
 
-def verify(path):
+def verify(path, expected=None):
     # An isolated restore never writes to the live D1 database.
     with tempfile.TemporaryDirectory() as folder:
         db = sqlite3.connect(str(Path(folder) / "restore.db"))
@@ -55,6 +82,12 @@ def verify(path):
                 raise ValueError("incomplete restore")
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("broken references")
+            if expected is not None:
+                high = max(row["high"] for row in expected)
+                cursor = db.execute(SUMMARY, (high,))
+                actual = [dict(zip([col[0] for col in cursor.description], row)) for row in cursor]
+                if actual != expected:
+                    raise ValueError("history reconciliation failed")
             for table in ("mmr_history", "ranking_daily_snapshot", "rank_peaks", "collector_health"):
                 count = db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
                 if table == "mmr_history" and not count:
@@ -75,14 +108,15 @@ def seal(path):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "--verify":
             verify(Path(sys.argv[2]))
         elif len(sys.argv) == 1:
             with tempfile.TemporaryDirectory() as temp:
                 dump = Path(temp) / "history.sql"
-                export(dump)
-                verify(dump)
+                expected = export(dump)
+                verify(dump, expected)
                 seal(dump)
         else:
             raise ValueError("invalid invocation")

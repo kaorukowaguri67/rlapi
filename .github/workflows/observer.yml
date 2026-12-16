@@ -1,0 +1,21 @@
+name: Independent service check
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+permissions:
+  contents: read
+concurrency: dashboard-observer
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/master' && vars.MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/observer.py
+        env:
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+          MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}

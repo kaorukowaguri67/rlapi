@@ -1,0 +1,79 @@
+"""Independent uptime probe. Never print URLs, remote bodies or credentials."""
+import json
+import os
+import sys
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def request(url, secret=None, payload=None):
+    headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+    if secret:
+        headers["Authorization"] = "Bearer " + secret
+    data = None
+    if payload:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload).encode()
+    with build_opener(NoRedirect).open(Request(url, data, headers), timeout=55) as response:
+        body = response.read(16385)
+        if response.status != 200 or len(body) > 16384:
+            raise ValueError()
+        return json.loads(body)
+
+
+def worker(path, key, payload=None):
+    origin = os.environ["WORKER_ORIGIN"].rstrip("/")
+    u = urlsplit(origin)
+    token = os.environ[key]
+    if u.scheme != "https" or not u.hostname or u.username or u.path or u.query or u.fragment or not token:
+        raise ValueError()
+    return request(origin + "/internal/" + path, token, payload)
+
+
+def valid_report(report, now):
+    sampled = report["sampled_at"]
+    if report["success"] is not True or type(sampled) is not int or abs(now-sampled)>120:
+        return False
+    jobs = report["collectors"]
+    if not {"mmr", "rankings"}.issubset({job["name"] for job in jobs}):
+        return False
+    for job in jobs:
+        limit = {"mmr":300, "backup":691200}.get(job["name"],93600)
+        success = job.get("last_success")
+        if (job.get("status") != "ok" or type(success) is not int or
+                success != job.get("last_attempt") or not 0 <= sampled-success <= limit):
+            return False
+    return True
+
+
+def check(name, test):
+    start = time.monotonic()
+    try:
+        ok = test() is True
+    except Exception:
+        ok = False
+    print(name, "verified" if ok else "failed or unverified", round((time.monotonic()-start)*1000), "ms")
+    return ok
+
+
+def render():
+    data = request("https://rocket-league-api.onrender.com/health")
+    return data.get("online") is True and data.get("authenticated") is True
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["receipt"]:
+        status = "ok" if os.environ.get("JOB_RESULT") == "success" else "failed"
+        ok = check("Backup receipt", lambda: worker("backup-receipt", "BACKUP_RECEIPT_SECRET",
+                   {"status":status}).get("success"))
+    else:
+        ok = check("Render and Epic", render)
+        ok &= check("Worker, D1 and jobs", lambda: valid_report(
+                    worker("monitor","MONITOR_SECRET"), time.time()))
+    sys.exit(0 if ok else 1)
