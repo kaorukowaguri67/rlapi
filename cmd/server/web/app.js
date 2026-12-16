@@ -3290,8 +3290,8 @@ function initLiveLeaderboard(){
   root.querySelectorAll("[data-board-mode]").forEach(b=>b.addEventListener("click",()=>{mode=Number(b.dataset.boardMode);const overview=document.getElementById("overviewBoardMode");if(overview)overview.value=String(mode);page=0;root.querySelectorAll("[data-board-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));latest=null;select.disabled=true;rows.replaceChildren();document.getElementById("dashboardBoardMini")?.replaceChildren();position.textContent="Loading your position…";document.dispatchEvent(new CustomEvent("rl:ranking-board",{detail:{mode,data:null}}));void load();}));
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
- const initial=Promise.allSettled([getSeason(),load()]);setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
- return initial;
+ const initialLeaderboardRequest=Promise.allSettled([getSeason(),load()]);setInterval(()=>{if(!document.hidden){void load();void getSeason();}},120000);
+ return initialLeaderboardRequest;
 }
 
 function trackedTierPositionRange(source,season,playlist,tier){
@@ -4434,8 +4434,8 @@ function initRecordedHistory(){
  });
  document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings")requestAnimationFrame(render);});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
- render();const initial=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
- return initial;
+ render();const initialHistoryRequest=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
+ return initialHistoryRequest;
 }
 
 /* Shared theme-aware single-select menu. Native selects remain the data source. */
