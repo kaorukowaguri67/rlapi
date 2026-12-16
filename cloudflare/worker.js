@@ -137,6 +137,21 @@ async function historyPage(db,player,cursor){
    history:historyEvents([...prior,...results]).slice(prior.length).map(({id,...row})=>row)};
 }
 
+// Explicit bounded ranges use independent cursors and retain predecessor evidence.
+// The existing full-history protocol and its revision semantics are unchanged.
+async function historyRange(db,player,from,to,cursor){
+ const fields="id,playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",");
+ const parts=cursor?cursor.split(".").map(Number):null;
+ const high=parts?parts[2]:(await db.prepare("SELECT COALESCE(MAX(id),0) AS high FROM mmr_history").first()).high;
+ const at=parts?parts[0]:from,id=parts?parts[1]:0;
+ if(![high,at,id].every(Number.isSafeInteger)||high<0||id<0||id>high||at<from||at>to)throw Error("Invalid range cursor");
+ const {results}=await db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND observed_at>=? AND observed_at<=? AND (observed_at,id)>(?,?) AND id<=? ORDER BY observed_at,id LIMIT 1001").bind(player,from,to,at,id,high).all();
+ const more=results.length>1000;if(more)results.pop();
+ const prior=(await Promise.all([10,11,13].map(mode=>db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND playlist_id=? AND (observed_at,id)<=(?,?) AND id<=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode,at,id,high).first()))).filter(Boolean);
+ const last=results.at(-1);
+ return {success:true,schema_version:3,revision:high,calendar_revision:calendarRevision,range:{from,to},next:more?[last.observed_at,last.id,high].join("."):null,history:historyEvents([...prior,...results]).slice(prior.length).map(({id,...row})=>row)};
+}
+
 async function refreshEOS(env) {
   const {EOS_CLIENT_ID, EOS_CLIENT_SECRET, EOS_DEPLOYMENT_ID} = env;
   if (!EOS_CLIENT_ID || !EOS_CLIENT_SECRET || !EOS_DEPLOYMENT_ID) throw new Error("Missing EOS environment variables");
@@ -742,6 +757,14 @@ export default {
           const player=url.searchParams.get("player_id");
           if(!player||player.length>200)return json({error:"Invalid player"},400);
           await ensureHistorySchema(env.DB);
+          if(url.searchParams.has("from")||url.searchParams.has("to")){
+            const fromText=url.searchParams.get("from"),toText=url.searchParams.get("to"),cursor=url.searchParams.get("cursor")||"";
+            if(!fromText||!toText||!/^\d{1,10}$/.test(fromText)||!/^\d{1,10}$/.test(toText)|| (cursor&&!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(cursor)))return json({error:"Invalid range"},400);
+            const from=Number(fromText),to=Number(toText);
+            if(from<=0||to<from||to-from>366*86400)return json({error:"Invalid range"},400);
+            if(cursor){const [at,id,high]=cursor.split(".").map(Number);if(![at,id,high].every(Number.isSafeInteger)||id>high||at<from||at>to)return json({error:"Invalid range cursor"},400);}
+            return json(await historyRange(env.DB,player,from,to,cursor));
+          }
           if(url.searchParams.has("cursor")){
             const cursor=url.searchParams.get("cursor");
             if(cursor&&!/^\d{1,16}(?:(?:\.\d{1,16}){1,2})?$/.test(cursor))return json({error:"Invalid cursor"},400);
