@@ -1645,12 +1645,12 @@ function createElement(tag,className,text) {
   if(text!==undefined) node.textContent=String(text);
   return node;
 }
-function rankBadgeImage(tier,className) {
+function rankBadgeImage(tier,className,small=false) {
   const img=document.createElement("img");
   img.className=className||"";
   img.dataset.rankTier=String(tier);
   img.alt=rankName(tier)+" rank badge";
-  img.src=rankBadgeURL(tier);
+  img.src=rankBadgeURL(tier)+(small||["reward-rank-badge","history-timeline-rank","history-table-rank"].includes(className)?"?size=128":"");
   img.loading="lazy";
   img.decoding="async";
   img.onerror=function() {
@@ -1922,7 +1922,7 @@ function appendModePeak(card,peak,skill,peakStatus) {
   }
   const row=createElement("div");
   Object.assign(row.style,{display:"flex",alignItems:"center",gap:"9px",marginTop:"7px"});
-  const badge=rankBadgeImage(Number(peak.tier));
+  const badge=rankBadgeImage(Number(peak.tier),undefined,true);
   Object.assign(badge.style,{width:"33px",height:"33px",objectFit:"contain",flexShrink:"0"});
   const detail=createElement("div");
   const name=createElement("div","stat-value",rankName(peak.tier)+(peakDivisionName(peak)?" · "+peakDivisionName(peak):""));
@@ -3488,7 +3488,7 @@ function initRankingDashboard(){
   const grid=$("rankingDistributionBars");grid.replaceChildren();grid.dataset.full="true";
   const sums=groups.map(([,a,b])=>valid?rows.filter(r=>r.tier>=a&&r.tier<=b).reduce((n,r)=>n+Number(r.percent),0):null),max=Math.max(1,...sums.filter(Number.isFinite)),rank=currentRank(selected,s);
   const fmtPct=n=>n.toFixed(n<.1?3:n<1?2:1)+"%";
-  for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":fmtPct(pct)));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a),createElement("small","",label));col.title=pct===null?label+" · no matching distribution":label+" · "+fmtPct(pct)+(estimated?" estimated":history?" official historical":" of tracked players");grid.append(col);}
+  for(const [i,[label,a,b]] of groups.entries()){const col=createElement("div","ranking-dist-column");col.dataset.current=String(!!rank&&rank.tier>=a&&rank.tier<=b);const area=createElement("div","ranking-dist-bar-area"),pct=sums[i];area.append(createElement("span","",pct===null?"—":fmtPct(pct)));const bar=createElement("i");bar.style.height=pct===null?"0%":Math.max(1,pct/max*78)+"%";bar.hidden=pct===null;area.append(bar);col.append(area,rankBadgeImage(a,undefined,true),createElement("small","",label));col.title=pct===null?label+" · no matching distribution":label+" · "+fmtPct(pct)+(estimated?" estimated":history?" official historical":" of tracked players");grid.append(col);}
   const note=estimated?(d.historical_estimate?"Historical estimate":"Current season estimate")+" · "+(d.weights?.[2]===1?"S23 baseline":"S21–23 baseline")+" · low confidence · not live":history?"Official Psyonix · "+s:valid?"Tracker Network"+(confirmed?" · season owner-confirmed":d.collection_method==="owner-pasted-table"?" · manually imported":"")+" · "+new Date(d.fetched_at*1000).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No distribution for this season";
   text("rankingDistributionNote",note);
   const own=valid&&rank?rows.find(r=>r.tier===rank.tier):null,top=own&&Number.isFinite(own.top_percent)?own.top_percent:null,percent=top===null?null:100-top;
