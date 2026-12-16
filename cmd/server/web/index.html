@@ -750,6 +750,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <section data-perf-page="server" hidden>
 <div class="perf-section-head"><div><h3>Service telemetry</h3><small>Process-level aggregates since restart</small></div><button type="button" data-perf-refresh>Refresh</button></div>
 <pre id="perfServer"></pre>
+<div class="perf-module"><div class="perf-section-head"><div><h3>Scheduled collection health</h3><small>Persistent D1 observations · independent of server restarts</small></div><button type="button" id="collectorHealthRefresh">Refresh</button></div><pre id="collectorHealthStatus" role="status">Not sampled yet.</pre></div>
 <h3>Endpoint performance <small>p95 of last 128 requests per route</small></h3><div class="perf-scroll"><table><thead><tr><th>Route</th><th>Requests</th><th>5xx / 4xx</th><th>Mean</th><th>p95</th><th>Max</th></tr></thead><tbody id="perfRoutes"></tbody></table></div>
 <h3>Request traces</h3><div class="perf-scroll"><table><thead><tr><th>Resource</th><th>Total</th><th>TTFB</th><th>Server timing</th></tr></thead><tbody id="perfTrace"></tbody></table></div>
 </section>
