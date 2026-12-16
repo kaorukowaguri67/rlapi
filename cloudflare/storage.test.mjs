@@ -133,5 +133,14 @@ test("verified historical season calendar preserves transition uncertainty and r
  assert.deepEqual(d.history.map(x=>x.season_source),["official_calendar","unknown","official_calendar"]);
  assert.equal(d.history[1].matches_delta,null);
  assert.equal(d.history[2].matches_delta,null);
+ sql.exec("PRAGMA query_only=ON");
+ try{
+  const scan=await (await call("/internal/history-integrity?player_id=calendar")).json();
+  assert.equal(scan.summary.total,3);
+  assert.equal(scan.summary.unknown_season_rows,3);
+  assert.deepEqual(scan.season_coverage,{calendar_season24:1,calendar_season25:1,transition_unknown:1,remaining_unknown:1});
+  const empty=await (await call("/internal/history-integrity?player_id=missing")).json();
+  assert.deepEqual(empty.season_coverage,{calendar_season24:0,calendar_season25:0,transition_unknown:0,remaining_unknown:0});
+ }finally{sql.exec("PRAGMA query_only=OFF");}
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM mmr_history WHERE player_id='calendar' AND season IS NULL").get().n,3);
 });
