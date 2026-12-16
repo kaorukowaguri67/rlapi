@@ -2946,6 +2946,7 @@ async function finishInitialLoading(success=true,stale=false) {
   if(document.documentElement.classList.contains("external-resume")){
     startDashboardExtras();
     await extrasShellReady;
+    prepareBootHandoff();
     document.body.classList.add("revealed");
     retireLoader(document.getElementById("loadingScreen"),0);
     window.rlBoot?.ready();
