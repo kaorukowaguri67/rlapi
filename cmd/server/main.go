@@ -871,7 +871,7 @@ func themeResetBridge(method, theme string) ([]byte,error) {
 func themeResetResponse(w http.ResponseWriter,method,theme string){
  w.Header().Set("Cache-Control","no-store")
  data,err:=themeResetBridge(method,theme)
- if err!=nil{writeJSON(w,503,map[string]string{"error":"Theme reset storage unavailable"});return}
+ if err!=nil{log.Printf("Theme reset bridge failed: %v",err);message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
  w.Header().Set("Content-Type","application/json");_,_=w.Write(data)
 }
 
