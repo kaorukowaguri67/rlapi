@@ -43,6 +43,17 @@ test("atomic duplicate protection and read-only diagnostics",async()=>{
  sql.exec("PRAGMA query_only=OFF");
  assert.equal(result.summary.total,4);
  assert.equal(result.suspicious_counters,1);
+ assert.equal(result.counter_details.length,1);
+ const detail=result.counter_details[0];
+ assert.equal(detail.playlist_id,10);
+ assert.equal(detail.previous,20);
+ assert.equal(detail.matches_played,1);
+ assert.equal(detail.prior_mmr,1200);
+ assert.equal(detail.mmr,1200);
+ assert.equal(detail.reason,"counter_decrease_unknown_season");
+ assert.equal(detail.observed_at,snapshot.observed_at);
+ assert.equal(detail.prior_at,snapshot.observed_at-2);
+
 });
 test("10,005 rows, timestamp ties, concurrent append, cross-page inference",async()=>{
  sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10005)
