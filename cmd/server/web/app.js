@@ -372,10 +372,19 @@ const rlPerf=(()=>{
       if(d.success!==true||!s||!Array.isArray(d.playlists)||![s.total,s.invalid_rows,s.invalid_confirmations,s.unknown_season_rows,d.duplicate_timestamp_rows].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Invalid integrity response");
       const issues=(d.suspicious_counters??0)+s.invalid_rows+s.invalid_confirmations+d.duplicate_timestamp_rows;
       const date=v=>v==null?"None":new Date(v*1000).toLocaleString();
+      const details=Array.isArray(d.counter_details)?d.counter_details:null;
+      const detailLines=details===null?["Interval details unavailable on active Worker version."]:details.flatMap((p,i)=>[
+       "",(i+1)+". "+({10:"1v1",11:"2v2",13:"3v3"}[p.playlist_id]||"Unknown playlist")+" · "+({counter_decrease_unknown_season:"Counter decreased · season unknown",counter_decrease_same_season:"Counter decreased · same season",counter_increase_above_threshold:"Counter increase exceeds threshold"}[p.reason]||"Review interval"),
+       "   "+date(p.prior_at)+" → "+date(p.observed_at),
+       "   Matches: "+p.previous+" → "+p.matches_played+" ("+(p.matches_played-p.previous)+")",
+       "   MMR: "+p.prior_mmr+" → "+p.mmr,
+       "   Season: "+(p.prior_season??"Unknown")+" → "+(p.season??"Unknown")
+      ]);
+      if(details&&d.suspicious_counters>details.length)detailLines.push("Showing "+details.length+" of "+d.suspicious_counters+" flagged intervals.");
       out.textContent=[issues?"WARNING · Integrity issues detected":s.total?"PASS · No checked integrity issues":"UNKNOWN · No records",
        "Suspicious counter intervals: "+(d.suspicious_counters??"Not checked"),"Stored records: "+s.total.toLocaleString(),"Invalid records: "+s.invalid_rows,"Invalid confirmations: "+s.invalid_confirmations,
        "Duplicate timestamps (extra rows): "+d.duplicate_timestamp_rows,"Unknown season: "+s.unknown_season_rows+" (legacy or unverified)",
-       "Oldest: "+date(s.oldest),"Newest: "+date(s.newest),...d.playlists.map(p=>({10:"1v1",11:"2v2",13:"3v3"}[p.playlist_id]||"Unknown playlist")+" · "+p.total+" records · latest "+date(p.newest)),"Scanned: "+date(d.sampled_at),"No records modified."].join("\n");
+       "Oldest: "+date(s.oldest),"Newest: "+date(s.newest),...d.playlists.map(p=>({10:"1v1",11:"2v2",13:"3v3"}[p.playlist_id]||"Unknown playlist")+" · "+p.total+" records · latest "+date(p.newest)),"Scanned: "+date(d.sampled_at),...detailLines,"","No records modified."].join("\n");
     }catch(e){out.textContent="Scan unavailable: "+e.message;}
     finally{clearTimeout(timer);button.disabled=false;}
   });
