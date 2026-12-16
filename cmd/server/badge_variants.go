@@ -15,7 +15,7 @@ import (
 
 // Small, opt-in variants for static badges. Originals remain available to
 // all existing callers, including the larger cinematic rank animations.
-var badgeVariantName = regexp.MustCompile(`^(?:unranked|[BSPGDC][123]|GC[123]|SSL)\.png$`)
+var badgeVariantName = regexp.MustCompile(`^(?:Unranked|unranked|[BSPGDC][123]|GC[123]|SSL)\.png$`)
 var badgeVariants = struct {
  sync.Mutex
  files map[string][]byte
@@ -51,8 +51,8 @@ func serveSmallBadge(w http.ResponseWriter,r *http.Request) bool {
  name:=filepath.Base(r.URL.Path)
  if r.URL.Path!="/badges/"+name || !badgeVariantName.MatchString(name) { return false }
  badgeVariants.Lock()
- data:=badgeVariants.files[name]
- if data==nil {
+ data,known:=badgeVariants.files[name]
+ if !known {
   // Only trusted, repository-owned PNGs are decoded; requests cannot supply images.
   f,err:=os.Open(filepath.Join("badge",name))
   if err==nil {
@@ -62,11 +62,11 @@ func serveSmallBadge(w http.ResponseWriter,r *http.Request) bool {
     if png.Encode(&buf,resizeBadge(img,128))==nil {
      if info,statErr:=os.Stat(filepath.Join("badge",name));statErr==nil&&int64(buf.Len())<info.Size() {
       data=buf.Bytes()
-      badgeVariants.files[name]=data
      }
     }
    }
   }
+  badgeVariants.files[name]=data // Cache failed or non-beneficial conversions too.
  }
  badgeVariants.Unlock()
  if data==nil { return false }
