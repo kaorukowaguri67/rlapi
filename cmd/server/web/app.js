@@ -2996,8 +2996,8 @@ async function updateTwitchLive() {
     const response=await fetch("/twitch-live",{cache:"no-store",signal:controller.signal});
     if(!response.ok) throw new Error("Live status unavailable");
     const status=await response.json();
-    renderTwitchLive(status);
-  } catch (_) { renderTwitchLive({}); }
+    if(status.known!==false||status.preview===true)renderTwitchLive(status);
+  } catch (_) { /* Keep the last confirmed badge during temporary transport failures. */ }
   finally { clearTimeout(timer); twitchCheckPending=false; }
 }
 const twitchPreviewButton=document.getElementById("perfTwitchPreview"),twitchPreviewNote=document.getElementById("perfTwitchPreviewStatus");
