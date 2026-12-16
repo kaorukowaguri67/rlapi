@@ -110,3 +110,31 @@ test('installed app uses dark theme chrome consistently from startup',()=>{
  assert.equal(changed.kaoruko,'#24151e');
  assert.ok(fs.readFileSync('cmd/server/web/style.css','utf8').includes('padding-top:calc(12px + env(safe-area-inset-top))'));
 });
+
+test('mobile browser gets install guide, installed app and desktop get dashboard',()=>{
+ const boot=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.rlNeedsMobileInstall'));
+ assert.ok(boot);
+ function evaluate({phone=false,narrow=false,installed=false,path='/',debug=false}={}){
+  const classes=new Set(debug?['debug-entry']:[]);
+  const document={documentElement:{matches:s=>s.split(',').some(x=>classes.has(x.slice(1))),classList:{add:c=>classes.add(c),contains:c=>classes.has(c)}},addEventListener(){}};
+  const window={matchMedia:s=>({matches:s.includes('standalone')?installed:narrow}),addEventListener(){},removeEventListener(){}};
+  vm.runInNewContext(boot,{document,window,navigator:{standalone:installed,userAgent:phone?'iPhone':'Desktop'},location:{pathname:path},history:{}});
+  return classes;
+ }
+ assert.ok(evaluate({phone:true,narrow:true}).has('mobile-install-gate'));
+ assert.ok(evaluate({narrow:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate({phone:true,narrow:true,installed:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate().has('mobile-install-gate'));
+ assert.ok(!evaluate({phone:true,narrow:true,path:'/debug/test'}).has('mobile-install-gate'));
+ assert.ok(!evaluate({phone:true,narrow:true,debug:true}).has('mobile-install-gate'));
+ assert.ok(html.includes('data-install-platform="ios"')&&html.includes('data-install-platform="android"'));
+ assert.ok(js.includes('if(document.documentElement.classList.contains("mobile-install-gate"))return;'));
+});
+test('Twitch preview never masquerades as genuine live status',()=>{
+ const source=js.slice(js.indexOf('function renderTwitchLive('),js.indexOf('async function updateTwitchLive()'));
+ const link={dataset:{},setAttribute(){}},label={};
+ const render=vm.runInNewContext(source+';renderTwitchLive',{document:{getElementById:id=>id==='twitchLive'?link:label}});
+ render({live:false,preview:true});assert.equal(link.hidden,false);assert.equal(label.textContent,'LIVE preview');assert.equal(link.dataset.preview,'true');
+ render({live:true,preview:true});assert.equal(label.textContent,'LIVE');assert.equal(link.dataset.preview,'false');
+ render({live:false,preview:false});assert.equal(link.hidden,true);
+});
