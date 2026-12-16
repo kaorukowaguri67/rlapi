@@ -1,0 +1,35 @@
+import { chromium, webkit, devices } from 'playwright';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const files=Object.fromEntries(await Promise.all(['index.html','app.js','style.css','pwa.js'].map(async f=>[f,await readFile(new URL('../cmd/server/web/'+f,import.meta.url),'utf8')])));
+const now=Math.floor(Date.now()/1000);
+const skills={Skills:[10,11,13].map(Playlist=>({Playlist,Tier:19,Division:2,MMR:70,MatchesPlayed:120,WinStreak:3})),StatsFetchedAt:new Date().toISOString(),HistoricalPeaksStatus:'complete',HistoricalPeaks:[]};
+const history=[{playlist_id:11,mmr:1490,observed_at:now-1200,season:'Season 25',event:'baseline'},{playlist_id:11,mmr:1500,observed_at:now-600,season:'Season 25',event:'single_match',matches_delta:1}];
+for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{width:1440,height:900}}],['iPhone WebKit',webkit,devices['iPhone 13']]]){
+ const browser=await engine.launch();try{
+ const context=await browser.newContext({...options,serviceWorkers:'block'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ if(name.includes('iPhone'))await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
+ await context.route('**/*',async route=>{
+  const u=new URL(route.request().url());if(u.hostname!=='rl-stats.test')return route.abort();
+  if(u.pathname==='/'||u.pathname==='/stats')return route.fulfill({contentType:'text/html',body:files['index.html'].replaceAll('{{TRACKER_URL}}','#')});
+  const f=u.pathname.split('/').pop();if(u.pathname.startsWith('/static/')&&files[f])return route.fulfill({contentType:f.endsWith('.js')?'application/javascript':'text/css',body:files[f]});
+  const data={'/get-skills':skills,'/mmr-history':{history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
+  if(data)return route.fulfill({json:data});
+  return route.fulfill({status:404,body:''});
+ });
+ await page.goto('https://rl-stats.test/',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.body.classList.contains('revealed')&&!document.documentElement.classList.contains('boot-scroll-lock'),{},{timeout:45000});
+ await page.locator('#dashboardSettings>summary').click();
+ await page.locator('#settingsClose').waitFor({state:'visible'});
+ const rect=await page.locator('.dashboard-settings-panel').boundingBox();const vp=page.viewportSize();assert.ok(rect.x>=-1&&rect.y>=-1&&rect.x+rect.width<=vp.width+1&&rect.y+rect.height<=vp.height+1,'settings fits viewport');
+ assert.ok(await page.locator('#settingsClearCache').count());
+ await page.locator('#settingsBackground').click();assert.equal(await page.evaluate(()=>localStorage.getItem('rlBackground')),'0');
+ await page.locator('#settingsClose').click();assert.equal(await page.locator('#dashboardSettings').evaluate(e=>e.open),false);
+ await page.locator('.dashboard-nav [data-dashboard-view="history"]').click();await page.waitForFunction(()=>document.getElementById('personalDashboard').dataset.view==='history');
+ await page.locator('#dashboardSettings>summary').click();await page.locator('#settingsClose').waitFor({state:'visible'});
+ await page.locator('#settingsClose').click();
+ await page.locator('.dashboard-nav [data-dashboard-view="analytics"]').click();await page.waitForFunction(()=>document.getElementById('personalDashboard').dataset.view==='analytics');
+ await page.locator('#rankGoal').waitFor({state:'visible'});
+ assert.equal(errors.length,0,errors.join('\n'));console.log(name+': PASS');
+ }finally{await browser.close();}
+}
