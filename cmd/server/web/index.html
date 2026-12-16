@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#050505">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/pwa-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="RL Stats">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Rocket League Stats</title>
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
@@ -332,7 +337,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <div class="dashboard-tools"><small id="currentSeasonLabel" class="season-live-status" aria-live="polite">Checking season…</small><select id="dashboardSeasonPicker" aria-label="Recorded season history" title="Choose live dashboard or recorded season history"><option value="live">Checking season…</option></select><button class="primary-btn" id="refresh" type="button">&#8635; Refresh stats</button>
       <details id="dashboardSettings" class="dashboard-settings"><summary aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2.5l2.2 2.8 3.5-.1 1.6 2.9-.9 3.4 2 2.9-1.6 2.9-3.5.3L12 21l-3.3-3.4-3.5-.3-1.6-2.9 2-2.9-.9-3.4 1.6-2.9 3.5.1z"/><circle cx="12" cy="12" r="3"/></svg></summary>
         <div class="dashboard-settings-panel"><h2>Settings</h2><button class="theme-toggle" id="themeToggle" type="button" aria-haspopup="dialog">Change theme</button><button class="secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button><label>Default graph range<select id="dashboardDefaultRange"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label><label>Interface motion<select id="dashboardMotion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Disabled</option></select></label>
-        <label class="dashboard-setting-check"><input type="checkbox" id="dashboardEntrance" checked> Graph entrance animation</label><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button></div>
+        <label class="dashboard-setting-check"><input type="checkbox" id="dashboardEntrance" checked> Graph entrance animation</label><button class="secondary-btn" id="pwaInstall" type="button" hidden>Install RL Stats</button><button class="secondary-btn" id="pwaUpdate" type="button" hidden>Update app</button><small id="pwaNote" role="status" aria-live="polite"></small><button class="secondary-btn perf-open" id="perfOpen" hidden type="button" aria-controls="perfDashboard" aria-expanded="false">Performance <small>BETA</small></button></div>
       </details>
     </div>
   </div>
@@ -350,6 +355,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
       </div>
     </a><div class="dashboard-socials"><a class="dashboard-social-icon" data-brand="twitch" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="Twitch" title="Twitch"><span class="brand-icon" style="--icon:url(https://cdn.jsdelivr.net/npm/simple-icons@13/icons/twitch.svg)" aria-hidden="true"></span></a><a class="dashboard-social-icon" data-brand="steam" href="https://steamcommunity.com/profiles/76561198841328944" target="_blank" rel="noopener noreferrer" aria-label="Steam" title="Steam"><span class="brand-icon" style="--icon:url(https://cdn.jsdelivr.net/npm/simple-icons@13/icons/steam.svg)" aria-hidden="true"></span></a><button class="dashboard-social-icon" data-brand="discord" id="dashboardDiscordCopy" type="button" aria-label="Copy Discord username" title="Copy Discord username"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.369a19.791 19.791 0 0 0-4.885-1.515c-.211.375-.456.88-.625 1.28a18.27 18.27 0 0 0-5.414 0c-.17-.4-.42-.905-.633-1.28a19.736 19.736 0 0 0-4.889 1.519C.778 8.943-.06 13.399.359 17.792a19.9 19.9 0 0 0 5.993 3.03c.485-.657.918-1.355 1.29-2.092a13 13 0 0 1-2.03-.972l.5-.39c3.914 1.81 8.158 1.81 12.026 0 .166.136.333.266.5.39-.642.38-1.322.707-2.035.976.373.736.802 1.435 1.29 2.091a19.85 19.85 0 0 0 5.996-3.03c.492-5.093-.837-9.509-3.572-13.426ZM8.02 15.071c-1.174 0-2.137-1.074-2.137-2.392s.943-2.398 2.137-2.398c1.203 0 2.157 1.085 2.137 2.398 0 1.318-.944 2.392-2.137 2.392Zm8.094 0c-1.174 0-2.137-1.074-2.137-2.392s.944-2.398 2.137-2.398c1.204 0 2.157 1.085 2.137 2.398 0 1.318-.934 2.392-2.137 2.392Z"/></svg></button><a class="dashboard-social-icon" data-brand="tracker" href="{{TRACKER_URL}}" target="_blank" rel="noopener noreferrer" aria-label="Tracker.gg statistics" title="Tracker.gg statistics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4.5 4.5 0 0 0 6.4 0l4-4A4.5 4.5 0 0 0 14 2.6l-2.3 2.3M14 11a4.5 4.5 0 0 0-6.4 0l-4 4a4.5 4.5 0 0 0 6.4 6.4l2.3-2.3"/></svg></a><a class="twitch-live" id="twitchLive" href="https://www.twitch.tv/il3mrr" target="_blank" rel="noopener noreferrer" aria-label="il3mrr is live on Twitch — watch stream" hidden><span class="twitch-live-dot" aria-hidden="true"></span> LIVE <span aria-hidden="true">&#8599;</span></a></div></div>
 </header>
+<div id="pwaConnection" class="pwa-connection" role="status" hidden>Offline — displayed statistics may be outdated. Reconnect to refresh.</div>
 <div class="status" id="status">Loading player statistics...</div><p id="autoStatsNote" aria-live="polite" class="auto-stats-note"></p>
 <div id="error"></div>
 <div class="personal-dashboard" id="personalDashboard" data-view="overview">
@@ -587,6 +593,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 </div>
 <p class="perf-note perf-footer">BETA · Local device diagnostics are not uploaded. Hardware temperatures, exact GPU/VRAM usage and Render host utilization are not exposed. Server CPU is Go runtime capacity.</p>
 </aside>
+<script defer src="/static/pwa.js"></script>
 <script defer src="/static/app.js"></script>
 </body>
 </html>
