@@ -2309,7 +2309,7 @@ function renderSkills(skills,data) {
 window.rlBoot?.mark?.("Theme loader initialization");
 const katana=(function() {
   const none={active:false,introDone:Promise.resolve(),finish(cb){if(cb)cb();return Promise.resolve();}};
-  if(document.documentElement.classList.contains("debug-safe")||document.documentElement.classList.contains("debug-entry")||currentTheme()!=="bw") return none;
+  if(document.documentElement.matches(".debug-safe,.debug-entry,.external-resume")||currentTheme()!=="bw") return none;
   const $=id=>document.getElementById(id);
   const loader=$("loadingScreen"),wrap=$("kWrap");
   if(!loader||!wrap) return none;
@@ -2633,7 +2633,7 @@ const katana=(function() {
 /* Startup milestones drive progress. Stage durations only pace the artwork. */
 let sharinganLoader=(function(){
   const root=document.documentElement;
-  if(root.matches(".debug-entry,.debug-safe")||currentTheme()!=="naruto")return null;
+  if(root.matches(".debug-entry,.debug-safe,.external-resume")||currentTheme()!=="naruto")return null;
   const loader=document.getElementById("loadingScreen");
   const stage=loader.querySelector(".kamui-stage");
   const eye=stage.querySelector(".kamui-eye");
@@ -2886,7 +2886,7 @@ function disposeSharinganLoader(){
 
 /* Let the blade reveal and initial statistics load concurrently. */
 const loaderFinished=new Promise(resolve=>{
-  if(document.documentElement.classList.contains("debug-entry")||document.documentElement.classList.contains("debug-safe")){resolve();return;}
+  if(document.documentElement.matches(".debug-entry,.debug-safe,.external-resume")){resolve();return;}
   if(katana.active) { katana.introDone.then(resolve); return; }
   if(sharinganLoader) { resolve(); return; }
   const clock=document.getElementById("loaderClock");
@@ -2943,6 +2943,16 @@ async function finishInitialLoading(success=true,stale=false) {
   if(initialLoadFinished||window.rlBoot?.state.recovered)return;
   initialLoadFinished=true;
   window.rlBoot?.mark?.("Loader finish requested");
+  if(document.documentElement.classList.contains("external-resume")){
+    startDashboardExtras();
+    await extrasShellReady;
+    document.body.classList.add("revealed");
+    retireLoader(document.getElementById("loadingScreen"),0);
+    window.rlBoot?.ready();
+    applyQueuedTheme();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove("external-resume")));
+    return;
+  }
   rlPerf.begin("Initial loading / reveal",LOADER_MS+1600);
   // Warm the rendered assets without changing dashboard initialization order.
   // Asset failures must never interrupt startup.
@@ -3156,6 +3166,24 @@ async function loadProfile() {
 
 initAppearance();
 initSocials();
+ // Record explicit social handoffs before the browser leaves the standalone app.
+ (() => {
+  if(!(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
+  const key="rlExternalHandoffV1";
+  let handedOff=false,wasHidden=false;
+  function clear(){try{sessionStorage.removeItem(key);}catch(_){} handedOff=false;wasHidden=false;}
+  document.addEventListener("click",e=>{
+   const link=e.target.closest?.(".dashboard-social-icon[href],#socialModal a[href],#twitchLive[href]");
+   if(!link||!document.body.classList.contains("revealed"))return;
+   try{sessionStorage.setItem(key,String(Date.now()));handedOff=true;wasHidden=false;}catch(_){}
+  },true);
+  document.addEventListener("visibilitychange",()=>{
+   if(!handedOff)return;
+   if(document.hidden)wasHidden=true;
+   else if(wasHidden)clear();
+  });
+  window.addEventListener("pageshow",e=>{if(e.persisted)clear();});
+ })();
 (function initRankAnimationSample(){
   const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
   const mock=(tier,mmr)=>({Playlist:11,Tier:tier,Division:0,MMR:(mmr-100)/20,MatchesPlayed:120,WinStreak:3});
