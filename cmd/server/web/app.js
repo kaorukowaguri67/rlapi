@@ -3025,7 +3025,7 @@ function initPersonalDashboard(){
  if(live)live.before(liveHome);
  if(header)header.append(mobileTitle);
  function syncMobileShell(){
-   const phone=mobileMedia.matches;
+   const phone=mobileMedia.matches&&document.documentElement.getAttribute("data-tablet")!=="true";
    if(navRoot){
      if(phone&&navRoot.parentNode!==document.body)document.body.append(navRoot);
      if(!phone&&navHome.parentNode&&navRoot.parentNode!==navHome.parentNode)navHome.after(navRoot);
@@ -3085,7 +3085,7 @@ function initPersonalDashboard(){
    return;
   }
   busy=true;
-  const animated=mobileMedia.matches&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
+  const animated=mobileMedia.matches&&view!=="history"&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
   try{
   stopCardEntrance();
   const old=current;
@@ -4432,7 +4432,7 @@ function initRecordedHistory(){
   for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
- document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings")requestAnimationFrame(render);});
+ document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){if(e.detail.view==="history")render();else requestAnimationFrame(render);}});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();const initialHistoryRequest=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
  return initialHistoryRequest;
