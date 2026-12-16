@@ -4,6 +4,7 @@
 <body><main><div class="mark">RL · STATS</div><h1>Connection unavailable</h1><p class="notice" role="status">Not live — the server or your internet connection is unavailable.</p><p>Reconnect to refresh your rankings, history and Twitch status.</p><section id="saved" class="card" hidden><h2>Last saved competitive ranks</h2><p id="stamp"></p><div id="ranks"></div><small>Historical snapshot only. Match history and leaderboards require a connection.</small></section><button id="retry">Try again</button></main>
 <script>
 document.getElementById("retry").addEventListener("click",()=>{const q=new URLSearchParams(location.search),icon=q.get("icon");location.replace(["bw","kaoruko","naruto","purple"].includes(icon)?"/?icon="+icon:"/");});
+window.addEventListener("online",()=>document.getElementById("retry").click(),{once:true});
 try{
  const snapshot=JSON.parse(localStorage.getItem("rlPwaPublicRanksV1")||"null");
  if(snapshot&&Number.isFinite(snapshot.at)&&snapshot.at>0&&Array.isArray(snapshot.ranks)){

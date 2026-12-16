@@ -9,11 +9,17 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  const browser=await engine.launch();try{
  const context=await browser.newContext({...options,serviceWorkers:'block'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(name.includes('iPhone'))await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
+ let revoked=false,historyCalls=0,failHistory=false;
  await context.route('**/*',async route=>{
   const u=new URL(route.request().url());if(u.hostname!=='rl-stats.test')return route.abort();
   if(u.pathname==='/'||u.pathname==='/stats')return route.fulfill({contentType:'text/html',body:files['index.html'].replaceAll('{{TRACKER_URL}}','#')});
   const f=u.pathname.split('/').pop();if(u.pathname.startsWith('/static/')&&files[f])return route.fulfill({contentType:f.endsWith('.js')?'application/javascript':'text/css',body:files[f]});
-  const data={'/get-skills':skills,'/mmr-history':{history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
+  if(u.pathname==='/theme-resets')return route.fulfill({json:{epochs:{kaoruko:0,naruto:0,purple:revoked?1:0}}});
+  if(u.pathname==='/mmr-history'){
+   historyCalls++;
+   if(failHistory)return route.fulfill({status:503});
+  }
+  const data={'/get-skills':skills,'/mmr-history':{success:true,schema_version:3,revision:3,next:null,history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
   if(data)return route.fulfill({json:data});
   return route.fulfill({status:404,body:''});
  });
@@ -30,6 +36,33 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  await page.locator('#settingsClose').click();
  await page.locator('.dashboard-nav [data-dashboard-view="analytics"]').click();await page.waitForFunction(()=>document.getElementById('personalDashboard').dataset.view==='analytics');
  await page.locator('#rankGoal').waitFor({state:'visible'});
+ for(const theme of ['kaoruko','naruto','bw','purple']){
+  await page.evaluate(theme=>{
+   if(theme!=='bw')unlockTheme(theme,0);
+   applyTheme(theme);
+  },theme);
+  assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+ }
+ revoked=true;
+ await page.evaluate(()=>syncThemeResets());
+ await page.waitForFunction(()=>document.documentElement.dataset.theme==='bw');
+ const previous=await page.locator('#historyCurrent').textContent();
+ assert.equal(previous,'1,500');
+ failHistory=true;
+ await page.evaluate(()=>document.dispatchEvent(new Event('rl:rank-stats-updated')));
+ await page.waitForFunction(()=>document.querySelector('.history-sync span').textContent.includes('refresh failed'));
+ assert.equal(await page.locator('#historyCurrent').textContent(),previous);
+ await context.setOffline(true);
+ await page.waitForFunction(()=>!document.getElementById('pwaConnection').hidden);
+ const before=historyCalls;
+ failHistory=false;
+ await context.setOffline(false);
+ await page.waitForFunction(()=>document.getElementById('pwaConnection').hidden&&document.querySelector('.history-sync span').textContent.includes('Updated'));
+ assert.ok(historyCalls>before);
+ for(const view of ['rankings','overview','history','analytics','overview']){
+  await page.locator('.dashboard-nav [data-dashboard-view="'+view+'"]').click();
+  await page.waitForFunction(v=>document.getElementById('personalDashboard').dataset.view===v,view);
+ }
  assert.equal(errors.length,0,errors.join('\n'));console.log(name+': PASS');
  }finally{await browser.close();}
 }
