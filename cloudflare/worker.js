@@ -460,6 +460,22 @@ export default {
     const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
     const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json",...corsHeaders}});
     if (request.method === "OPTIONS") return new Response(null,{headers:corsHeaders});
+    if (url.pathname === "/internal/theme-resets") {
+      if (!env.AUTH_BRIDGE_SECRET || request.headers.get("Authorization") !== "Bearer "+env.AUTH_BRIDGE_SECRET) return json({error:"Unauthorized"},401);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS theme_reset_epoch (theme TEXT PRIMARY KEY, epoch INTEGER NOT NULL)").run();
+        const themes=["kaoruko","naruto","purple"];
+        if(request.method==="POST"){
+          const body=await request.json();
+          if(body.theme!=="all"&&!themes.includes(body.theme))return json({error:"Invalid theme"},400);
+          await env.DB.batch((body.theme==="all"?themes:[body.theme]).map(theme=>env.DB.prepare("INSERT INTO theme_reset_epoch(theme,epoch) VALUES(?,1) ON CONFLICT(theme) DO UPDATE SET epoch=epoch+1").bind(theme)));
+        }else if(request.method!=="GET")return json({error:"Method not allowed"},405);
+        const rows=await env.DB.prepare("SELECT theme,epoch FROM theme_reset_epoch").all();
+        const epochs={kaoruko:0,naruto:0,purple:0};
+        for(const row of rows.results||[])if(themes.includes(row.theme))epochs[row.theme]=row.epoch;
+        return json({epochs});
+      }catch(_){return json({error:"Theme reset storage unavailable"},503);}
+    }
     if (url.pathname === "/internal/auth") {
       const expected = env.AUTH_BRIDGE_SECRET;
       const provided = request.headers.get("Authorization") || "";
