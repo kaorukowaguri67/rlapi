@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#050505">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/pwa-icon-180.png">
+<link id="pwaManifest" rel="manifest" href="/manifest.webmanifest">
+<link id="pwaTouchIcon" rel="apple-touch-icon" href="/pwa-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RL Stats">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -82,6 +82,31 @@ window.cakeFallback=function(img){
     if((want==="kaoruko"||want==="naruto"||want==="purple") && list.indexOf(want)>=0) t=want;
   }catch(e){}
   var root=document.documentElement;
+  var publicPage=location.pathname==="/"||location.pathname==="/stats";
+  var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches||window.matchMedia("(display-mode: fullscreen)").matches;
+  var gate=root.classList.contains("mobile-install-gate");
+  var valid=function(name){return ["bw","kaoruko","naruto","purple"].indexOf(name)>=0;};
+  if(publicPage&&!root.matches(".debug-entry,.login-required,.debug-test")&&(gate||installed)){
+    window.rlPWAThemeContext=gate?"install":"app";
+    var requested=new URLSearchParams(location.search).get("icon"),explicit=valid(requested);
+    var selected=explicit?requested:gate?(pref("rlInstallTheme")||t):"bw";
+    if(!valid(selected))selected="bw";
+    window.rlPWAIconTheme=selected;
+    if(gate){
+      t=selected;
+      try{localStorage.setItem("rlInstallTheme",selected);}catch(e){}
+    }else{
+      var appTheme=pref("rlPwaTheme");
+      if(valid(appTheme))t=appTheme;
+      else if(explicit)t=selected;
+    }
+    // Installation identity is separate from the in-app theme.
+    if(gate||explicit){
+      var manifest=document.getElementById("pwaManifest"),touch=document.getElementById("pwaTouchIcon");
+      if(manifest)manifest.setAttribute("href","/manifest.webmanifest?icon="+selected);
+      if(touch)touch.setAttribute("href","/pwa-icons/"+selected+"-180.png");
+    }
+  }
   root.setAttribute("data-theme",t);
   var chromeColors={bw:"#050505",kaoruko:"#24151e",naruto:"#030303",purple:"#0d0913"};
   var themeMeta=document.querySelector('meta[name="theme-color"]');
@@ -339,25 +364,36 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 <canvas id="embers" aria-hidden="true"></canvas>
 
 <section id="installGate" class="install-gate" aria-labelledby="installGateTitle">
-  <div class="install-gate-top"><span class="install-gate-brand"><img src="/static/rl-shield-padded.svg" alt="" width="40" height="40"> RL Stats</span><button id="installGateTheme" class="install-gate-theme" type="button" aria-label="Change theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button></div>
+  <div class="install-gate-top"><span class="install-gate-brand"><img src="/static/rl-shield-padded.svg" alt="" width="40" height="40"> RL Stats</span><span class="install-gate-tag">Mobile app</span></div>
   <div class="install-gate-hero">
     <div class="install-gate-art" aria-hidden="true">
-      <div class="install-phone"><div class="install-phone-notch"></div><div class="install-phone-icons"><i></i><i></i><i></i><i></i><i></i><span class="install-phone-app"><img src="/pwa-icon-192.png" alt=""></span><i></i><i></i></div><div class="install-phone-dock"></div></div>
+      <div class="install-phone"><div class="install-phone-notch"></div><div class="install-phone-icons"><i></i><i></i><i></i><i></i><i></i><span class="install-phone-app"><img data-install-preview src="/pwa-icon-192.png" alt=""></span><i></i><i></i></div><div class="install-phone-dock"></div></div>
       <div class="install-art-arrow"><svg viewBox="0 0 56 40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 34C18 34 26 11 48 9m-12-5 13 5-9 10"/></svg></div>
     </div>
     <p class="install-eyebrow">YOUR STATS · ANYWHERE</p>
     <h1 id="installGateTitle">A better experience,<br>right on your home screen.</h1>
     <p class="install-gate-sub">Install RL Stats to unlock the dedicated mobile dashboard, smooth animations and a full-screen app experience.</p>
   </div>
+  <section class="install-icon-picker" aria-labelledby="installIconHeading">
+    <h2 id="installIconHeading">Choose your theme &amp; app icon</h2>
+    <p>Select a look for this page and your home-screen icon.</p>
+    <div class="install-icon-options" role="group" aria-label="Installation theme">
+      <button type="button" data-install-theme="bw" aria-pressed="true"><img src="/pwa-icons/bw-192.png" alt="" width="76" height="76"><span>Black &amp; White</span><i aria-hidden="true">✓</i></button>
+      <button type="button" data-install-theme="kaoruko" aria-pressed="false"><img src="/pwa-icons/kaoruko-192.png" alt="" width="76" height="76"><span>Kaoruko</span><i aria-hidden="true">✓</i></button>
+      <button type="button" data-install-theme="naruto" aria-pressed="false"><img src="/pwa-icons/naruto-192.png" alt="" width="76" height="76"><span>Naruto</span><i aria-hidden="true">✓</i></button>
+      <button type="button" data-install-theme="purple" aria-pressed="false"><img src="/pwa-icons/purple-192.png" alt="" width="76" height="76"><span>Nebula</span><i aria-hidden="true">✓</i></button>
+    </div>
+    <small>You can change the app theme later without changing its installed icon.</small>
+  </section>
   <div class="install-guide" data-install-platform="ios">
     <h2>Install on iPhone or iPad</h2>
     <p class="install-guide-intro">Use Safari. If you're in another app's browser, open this link in Safari first.</p>
     <ol class="install-steps">
-      <li><span class="install-step-num">1</span><div><strong>Tap Share</strong><p>Find the share icon in Safari's toolbar or menu.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21V4m-6 6 6-6 6 6M10 14H6v14h20V14h-4"/></svg></span></li>
+      <li><span class="install-step-num">1</span><div><strong>Tap Share</strong><p>Find the share icon in Safari's toolbar or menu.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 19V4m-5 5 5-5 5 5M10 12H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V14a2 2 0 0 0-2-2h-2"/></svg></span></li>
       <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
       <li><span class="install-step-num">2</span><div><strong>Add to Home Screen</strong><p>Scroll through the Share menu, then select this option.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5"/><path d="M16 10v12m-6-6h12"/></svg></span></li>
       <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
-      <li><span class="install-step-num">3</span><div><strong>Tap Add, then open RL Stats</strong><p>Enable Open as Web App if shown. Launch the new icon from your home screen.</p></div><span class="install-step-icon"><img src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
+      <li><span class="install-step-num">3</span><div><strong>Tap Add, then open RL Stats</strong><p>Enable Open as Web App if shown. Launch the new icon from your home screen.</p></div><span class="install-step-icon"><img data-install-preview src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
     </ol>
   </div>
   <div class="install-guide" data-install-platform="android" hidden>
@@ -368,7 +404,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
       <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
       <li><span class="install-step-num">2</span><div><strong>Install app / Add to Home screen</strong><p>Choose Install if offered and confirm.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M16 4v16m-6-6 6 6 6-6M6 23v5h20v-5"/></svg></span></li>
       <li class="install-step-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2v14m-5-5 5 5 5-5"/></svg></li>
-      <li><span class="install-step-num">3</span><div><strong>Open RL Stats from your home screen</strong><p>The installed app opens the mobile dashboard directly.</p></div><span class="install-step-icon"><img src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
+      <li><span class="install-step-num">3</span><div><strong>Open RL Stats from your home screen</strong><p>The installed app opens the mobile dashboard directly.</p></div><span class="install-step-icon"><img data-install-preview src="/pwa-icon-192.png" alt="" width="42" height="42"></span></li>
     </ol>
   </div>
   <button id="installGateAction" class="install-gate-action" type="button" hidden>Install RL Stats <span aria-hidden="true">↓</span></button>
@@ -576,7 +612,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
         <button class="theme-option" type="button" data-theme-choice="bw" aria-pressed="false"><span class="swatch swatch-bw"></span>Black &amp; White</button>
         <button class="theme-option" type="button" data-theme-choice="kaoruko" aria-pressed="false" hidden><span class="swatch swatch-kaoruko"></span>Secret Theme 1</button>
         <button class="theme-option" type="button" data-theme-choice="naruto" aria-pressed="false" hidden><span class="swatch swatch-naruto"></span>Secret Theme 2</button>
-        <button class="theme-option" type="button" data-theme-choice="purple" aria-pressed="false" hidden><span class="swatch swatch-purple"></span>Purple</button>
+        <button class="theme-option" type="button" data-theme-choice="purple" aria-pressed="false" hidden><span class="swatch swatch-purple"></span>Nebula</button>
       </div>
       <div class="modal-actions"><button class="secondary-btn" id="pickMore" type="button">Enter a key</button><button class="secondary-btn" id="pickClose" type="button">Close</button></div>
     </div>
