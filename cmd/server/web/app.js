@@ -3129,7 +3129,7 @@ function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
  let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
- const viewScrollPositions=new Map();
+
 
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
@@ -3169,6 +3169,7 @@ function initPersonalDashboard(){
 
  // One interruptible content animation; never animate the header or fixed nav.
  let flowGeneration=0;
+ const viewScrollPositions=new Map();
  function stopCardEntrance(){flowGeneration++;uiMotion.stop(host);document.documentElement.classList.remove("native-flow-active");}
  function startNativeFlow(){
   const generation=++flowGeneration;
