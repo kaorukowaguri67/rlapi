@@ -2882,3 +2882,12 @@ html[data-motion="off"] :is(.history-speed-toggle span,.history-rank-guide,.hist
  #personalDashboard[data-view="history"] .history-match-table tr{grid-template-columns:46px minmax(0,1fr) 32px 34px;gap:2px 4px;padding:5px 4px}
  #personalDashboard[data-view="analytics"] .history-summary #historyLifetimeValue{font-size:21px}
 }
+
+@media(max-width:700px){
+ /* Keep the real listed-position status visible, without inventing a leaderboard row. */
+ #personalDashboard[data-view="rankings"] #liveLeaderboard #boardPosition:not([hidden]){display:block!important;order:2;margin:6px 0 2px;padding:9px 8px;border:1px solid color-mix(in srgb,var(--control-accent) 45%,var(--border));border-radius:8px;background:color-mix(in srgb,var(--control-accent) 9%,var(--panel2));color:var(--text);font-size:12px;line-height:1.35}
+ #personalDashboard[data-view="rankings"] #boardRows{order:1}
+ #personalDashboard[data-view="rankings"] #boardStatus{order:3}
+ html[data-motion="full"] body>.mobile-dashboard-nav button[aria-current]::after{left:22%;right:22%;width:auto;bottom:2px}
+ body>.mobile-dashboard-nav button[aria-current="page"] .dash-icon{color:var(--control-accent)}
+}
