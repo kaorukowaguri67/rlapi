@@ -3025,7 +3025,7 @@ function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
  let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
- let cardAnimations=[];
+
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
  const mobileMedia=window.matchMedia("(max-width:700px)");
@@ -3062,35 +3062,10 @@ function initPersonalDashboard(){
  else mobileMedia.addListener?.(syncMobileShell);
  syncMobileShell();
 
- // Keep the entire visible content layer together. The tab bar and top tools
- // remain stationary; old content finishes fading before its layout changes.
- // Animate individual cards in their actual on-screen order, never the page
- // container. Cancel on the next tab tap so navigation stays responsive.
- function stopCardEntrance(){
-  for(const animation of cardAnimations)animation.cancel();
-  cardAnimations=[];
- }
- function startCardEntrance(){
-  stopCardEntrance();
-  if(!mobileMedia.matches||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
-  const visible=panels.filter(panel=>!panel.hidden).flatMap(panel=>{
-   if(panel.classList.contains("dashboard-history")){
-    const cards=[...panel.querySelectorAll("#mmrPreview > .dashboard-chart, #mmrPreview > .history-metrics, #mmrPreview > .history-time-analysis")];
-    if(cards.length)return cards;
-   }
-   return [panel];
-  }).map(node=>({node,rect:node.getBoundingClientRect()}))
-    .filter(({rect})=>rect.width>0&&rect.height>0&&rect.bottom>0&&rect.top<window.innerHeight+100)
-    .sort((a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left);
-  for(const [index,{node}] of visible.entries()){
-   const frames=[
-    {opacity:0,translate:"0 26px"},
-    {opacity:1,translate:"0 4px",offset:.72},
-    {opacity:1,translate:"0 0"}
-   ];
-   const animation=uiMotion.play(node,frames,"card-enter","cubic-bezier(.22,1,.36,1)","backwards",Math.min(index,5)*55);
-   if(animation)cardAnimations.push(animation);
-  }
+ // One interruptible content animation; never animate the header or fixed nav.
+ function stopCardEntrance(){uiMotion.stop(host);}
+ function startNativeFlow(){
+  uiMotion.play(host,[{transform:"translateY(15px)",opacity:.96},{transform:"translateY(0)",opacity:1}],"native-flow","cubic-bezier(.25,.7,.25,1)");
  }
  async function change(view,source){
   if(!["overview","history","rankings","analytics"].includes(view))return;
@@ -3101,7 +3076,7 @@ function initPersonalDashboard(){
    return;
   }
   busy=true;
-  // Mobile tab changes are atomic: no opacity or staggered card entry.
+  // Commit layout and graph changes before starting the shared content motion.
   try{
   stopCardEntrance();
   const old=current;
@@ -3119,10 +3094,7 @@ function initPersonalDashboard(){
   const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
   window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
-  if(!mobileMedia.matches){
-   await new Promise(resolve=>requestAnimationFrame(resolve));
-   for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
-  }
+  startNativeFlow();
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
   if(!mobileMedia.matches&&view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")))returnFocus.focus({preventScroll:true});

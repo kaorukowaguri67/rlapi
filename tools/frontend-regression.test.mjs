@@ -74,30 +74,30 @@ test('PWA never intercepts private or live API requests',async()=>{
  assert.equal(await (await request('/','GET','navigate')).text(),'offline');
 });
 
-test('mobile tab switches keep cards visible without competing entrance effects',async()=>{
+test('Native Flow uses one interruptible content animation on every tab',async()=>{
  const start=js.indexOf(' function stopCardEntrance()'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
  assert.ok(start>0&&end>start);
- const calls=[],cancelled=[],classes=new Set();
+ const calls=[],stops=[],events=[];
  const host={dataset:{view:'overview'},querySelectorAll:()=>[],contains:()=>false};
  const nav=['overview','history','rankings','analytics'].map(view=>({dataset:{dashboardView:view},setAttribute(){},removeAttribute(){}}));
- const makeCard=(id,top,kind='history')=>({id,dataset:{dashPanel:kind},classList:{contains:()=>false},getBoundingClientRect:()=>({top,left:0,bottom:top+100,width:300,height:100})});
- const panels=[makeCard('lower',280),makeCard('upper',40),makeCard('offscreen',1800),makeCard('rank',30,'rankings')];
- const context={host,nav,panels,mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{hidden:false,dispatchEvent:()=>{},getElementById:()=>null},window:{scrollY:0,innerHeight:800,scrollTo(){}},CustomEvent:class{},HTMLElement:class{},uiMotion:{indicator(){},play(node,frames,token,easing,fill,delay){calls.push({id:node.id,frames,token,fill,delay});return {cancel(){cancelled.push(node.id)}};}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},requestAnimationFrame:fn=>fn()};
- const run=vm.runInNewContext('let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null,cardAnimations=[];'+js.slice(start,end)+';({change})',context);
+ const panels=nav.map(n=>({dataset:{dashPanel:n.dataset.dashboardView}}));
+ const context={host,nav,panels,mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{hidden:false,dispatchEvent:e=>events.push(e.type),getElementById:()=>null},window:{scrollY:0,scrollTo(){}},CustomEvent:class{constructor(type){this.type=type;}},HTMLElement:class{},uiMotion:{indicator(){},stop(node){stops.push(node);},play(node,frames,token,easing){calls.push({node,frames,token,easing,events:events.length});}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},requestAnimationFrame:fn=>fn()};
+ const run=vm.runInNewContext('let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;'+js.slice(start,end)+';({change})',context);
  const source={dataset:{},closest:()=>true};
- await run.change('history',source);
- assert.equal(host.dataset.view,'history');
- assert.equal(calls.length,0);
- await run.change('rankings',source);
- assert.equal(host.dataset.view,'rankings');
- assert.equal(calls.length,0);
- await run.change('analytics',source);
- assert.equal(host.dataset.view,'analytics');
- assert.equal(calls.length,0);
- await run.change('overview',source);
- assert.equal(host.dataset.view,'overview');
- assert.equal(calls.length,0);
- assert.equal(cancelled.length,0);
+ for(const view of ['history','rankings','analytics','overview']){
+  await run.change(view,source);
+  assert.equal(host.dataset.view,view);
+  assert.equal(panels.filter(p=>!p.hidden).length,1);
+  assert.equal(calls.at(-1).node,host);
+  assert.equal(calls.at(-1).token,'native-flow');
+  assert.equal(calls.at(-1).easing,'cubic-bezier(.25,.7,.25,1)');
+  assert.equal(calls.at(-1).frames[0].transform,'translateY(15px)');
+  assert.equal(calls.at(-1).frames[0].opacity,.96);
+  assert.equal(events.at(-1),'rl:dashboard-view');
+ }
+ assert.equal(calls.length,4);
+ assert.equal(stops.length,4);
+ assert.match(css,/--motion-native-flow:670ms/);
 });
 
 test('installed app uses dark theme chrome consistently from startup',()=>{

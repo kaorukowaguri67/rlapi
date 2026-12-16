@@ -2666,6 +2666,7 @@ main:has(.personal-dashboard){min-width:0;max-width:100%;box-sizing:border-box}
   --motion-panel:220ms;
   --motion-success:250ms;
   --motion-major:350ms;
+  --motion-native-flow:670ms;
   --ease-ui:cubic-bezier(.2,0,0,1);
   --ease-enter:cubic-bezier(.16,1,.3,1);
   --ease-exit:cubic-bezier(.4,0,1,1);
