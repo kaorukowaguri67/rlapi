@@ -1117,7 +1117,7 @@ func historyBridge(method string, payload interface{}) (output []byte, resultErr
  if base == "" || secret == "" { return nil, fmt.Errorf("history bridge not configured") }
  endpoint := base + "/internal/history"
  var body io.Reader
- if method == http.MethodGet { endpoint += "?player_id=" + url.QueryEscape(rankPlayerID); if cursor,ok:=payload.(string);ok {endpoint+="&cursor="+url.QueryEscape(cursor)} } else {
+ if method == http.MethodGet { endpoint += "?player_id=" + url.QueryEscape(rankPlayerID); if cursor,ok:=payload.(string);ok {endpoint+="&cursor="+url.QueryEscape(cursor)}; if query,ok:=payload.(url.Values);ok {endpoint+="&"+query.Encode()} } else {
   data, err := json.Marshal(payload); if err != nil { return nil, err }; body = strings.NewReader(string(data))
  }
  req, err := http.NewRequest(method, endpoint, body); if err != nil { return nil, err }
@@ -1706,6 +1706,21 @@ func main() {
    cursor:=r.URL.Query().Get("cursor")
    if len(cursor)>50 || strings.Trim(cursor,"0123456789.")!="" {writeJSON(w,400,map[string]string{"error":"Invalid cursor"});return}
    page=cursor
+  }
+  if r.URL.Query().Has("from")||r.URL.Query().Has("to"){
+   query:=r.URL.Query()
+   from,to:=query.Get("from"),query.Get("to")
+   a,ae:=strconv.ParseInt(from,10,64);b,be:=strconv.ParseInt(to,10,64)
+   cursor:=query.Get("cursor")
+   if ae!=nil||be!=nil||len(from)>10||len(to)>10||strings.Trim(from,"0123456789")!=""||strings.Trim(to,"0123456789")!=""||a<=0||b<a||b-a>366*86400 {writeJSON(w,400,map[string]string{"error":"Invalid range"});return}
+   if cursor!="" {
+    parts:=strings.Split(cursor,".")
+    if len(parts)!=3 {writeJSON(w,400,map[string]string{"error":"Invalid range cursor"});return}
+    values:=make([]int64,3)
+    for i,v:=range parts {n,e:=strconv.ParseInt(v,10,64);if e!=nil||n<0||n>9007199254740991||len(v)>16||strings.Trim(v,"0123456789")!=""{writeJSON(w,400,map[string]string{"error":"Invalid range cursor"});return};values[i]=n}
+    if values[0]<a||values[0]>b||values[1]>values[2]{writeJSON(w,400,map[string]string{"error":"Invalid range cursor"});return}
+   }
+   page=url.Values{"from":{from},"to":{to},"cursor":{cursor}}
   }
   data,err:=historyBridge(http.MethodGet,page)
   if err!=nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"History unavailable"});return}
