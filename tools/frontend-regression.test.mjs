@@ -159,9 +159,11 @@ test('installation theme is independent from the installed dashboard theme',()=>
   const attributes={},links={},chrome={},storage=new Map(Object.entries(prefs));
   const root={classList:{contains:c=>gate&&c==='mobile-install-gate'||boot&&c==='boot-scroll-lock',add(){},remove(c){if(c==='boot-scroll-lock')boot=false;}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v,getAttribute:k=>attributes[k]};
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
-  const document={documentElement:root,querySelector:()=>({setAttribute:(k,v)=>chrome[k]=v}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
+  const document={documentElement:root,addEventListener(){},querySelector:()=>({setAttribute:(k,v)=>chrome[k]=v}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
   const window={matchMedia:()=>({matches:installed})};
-  vm.runInNewContext(early,{window,document,localStorage,sessionStorage:{getItem:()=>null},navigator:{standalone:installed},location:{pathname:'/',search:query},URLSearchParams});
+  const palettes={bw:['#000','#050505'],kaoruko:['#d8b6c1','#24151e'],naruto:['#040203','#030303'],purple:['#0d0913','#0d0913'],future:['#123456','#654321']};
+  const getComputedStyle=()=>({getPropertyValue:key=>palettes[attributes['data-theme']][key==='--loader-edge'?0:1]});
+  vm.runInNewContext(early,{window,document,localStorage,sessionStorage:{getItem:()=>null},navigator:{standalone:installed},location:{pathname:'/',search:query},URLSearchParams,getComputedStyle});
   return {window,attributes,links,storage,chrome,root};
  }
  const picked=evaluate({query:'?icon=purple',gate:true,prefs:{rlPwaTheme:'kaoruko',rlTheme:'bw'}});
@@ -184,6 +186,10 @@ test('installation theme is independent from the installed dashboard theme',()=>
  assert.equal(loading.chrome.content,'#d8b6c1');
  loading.root.classList.remove('boot-scroll-lock');loading.window.rlSyncChromeColor();
  assert.equal(loading.chrome.content,'#24151e');
+ for(const [theme,edge,bg] of [['bw','#000','#050505'],['naruto','#040203','#030303'],['purple','#0d0913','#0d0913'],['future','#123456','#654321']]){
+  const result=evaluate({installed:true,boot:true});result.root.setAttribute('data-theme',theme);result.window.rlSyncChromeColor();assert.equal(result.chrome.content,edge);
+  result.root.classList.remove('boot-scroll-lock');result.window.rlSyncChromeColor();assert.equal(result.chrome.content,bg);
+ }
 });
 
 
@@ -192,8 +198,8 @@ test('social brand logos are embedded and loading safe area matches the theme',(
  assert.ok(!html.includes('cdn.jsdelivr.net/npm/simple-icons'));
  assert.ok((html.match(/<svg class="brand-icon"/g)||[]).length>=5);
  assert.ok(!css.includes('mask:var(--icon)'));
- assert.ok(css.includes('html.boot-scroll-lock[data-theme="kaoruko"]{--boot-edge:#d8b6c1}'));
- assert.ok(css.includes('html.boot-scroll-lock body{background:var(--boot-edge)!important}'));
+ assert.ok(css.includes(':root{--loader-edge:var(--bg);--loader-surface:var(--loader-edge)}'));
+ assert.ok(css.includes('html.boot-scroll-lock,html.boot-scroll-lock body{background:var(--loader-edge)!important}'));
  assert.ok(css.includes('bottom:calc(-1 * env(safe-area-inset-bottom,0px))'));
  assert.ok(html.includes('window.rlSyncChromeColor?.();'));
 });
