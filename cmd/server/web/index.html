@@ -114,14 +114,17 @@ window.cakeFallback=function(img){
   window.rlSyncChromeColor=function(){
     var active=root.getAttribute("data-theme")||"bw";
     var boot=root.classList.contains("boot-scroll-lock");
-    var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":"#000000"):(chromeColors[active]||chromeColors.bw);
+    var styles=getComputedStyle(root);
+    var palette=styles.getPropertyValue(boot?"--boot-edge":"--bg").trim();
+    if(palette==="var(--bg)")palette=styles.getPropertyValue("--bg").trim();
+    var color=palette|| (boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":active==="bw"?"#000000":chromeColors[active]):chromeColors[active])||chromeColors.bw;
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
   if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate"))root.classList.add("naruto-intro-covered");
 })();
 </script>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css" onload="window.rlSyncChromeColor?.()">
 <noscript><style>main{visibility:visible!important}.reveal-item{opacity:1!important}#loadingScreen{display:none}</style></noscript>
 <style>
 html.boot-recovered #loadingScreen{display:none!important}
