@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="/pwa-icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="RL Stats">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Rocket League Stats</title>
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
@@ -72,6 +72,9 @@ window.cakeFallback=function(img){
   }catch(e){}
   var root=document.documentElement;
   root.setAttribute("data-theme",t);
+  var chromeColors={bw:"#050505",kaoruko:"#24151e",naruto:"#030303",purple:"#0d0913"};
+  var themeMeta=document.querySelector('meta[name="theme-color"]');
+  if(themeMeta)themeMeta.setAttribute("content",chromeColors[t]);
   if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe"))root.classList.add("naruto-intro-covered");
 })();
 </script>
