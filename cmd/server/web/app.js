@@ -185,7 +185,7 @@ const rlPerf=(()=>{
     const f=stats(hudRecent);
     hudText.textContent=(intro?(currentPhase||"STARTUP INTRO"):"THEME TRANSITION")+"\n"+(f.count?fmt(f.fps,0)+" FPS avg · "+fmt(f.minFPS,0)+" min · "+ms(f.p95)+" p95":"Sampling…")+"\nWorst "+ms(hudPeak)+"  ·  "+hudSlow+"/"+hudFrames+" >25 ms";
   }
-  function chooseTab(name){if(!["overview","rendering","server","timeline","tools","failures","device"].includes(name))return;labTab=name;document.querySelectorAll("[data-perf-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.perfTab===name)));document.querySelectorAll("[data-perf-page]").forEach(p=>p.hidden=p.dataset.perfPage!==name);if(enabled)render();}
+  function chooseTab(name){if(!["overview","rendering","server","timeline","tools","failures","device"].includes(name))return;labTab=name;document.querySelectorAll("[data-perf-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.perfTab===name)));document.querySelectorAll("[data-perf-page]").forEach(p=>p.hidden=p.dataset.perfPage!==name);if(enabled){render();if(name==="server")void refreshCollectorHealth();}}
   document.querySelectorAll("[data-perf-tab],[data-perf-go]").forEach(b=>b.addEventListener("click",()=>chooseTab(b.dataset.perfTab||b.dataset.perfGo)));
   document.querySelectorAll("[data-perf-refresh]").forEach(b=>b.addEventListener("click",()=>refresh()));
   $("perfFilter")?.addEventListener("change",()=>{if(enabled)render();});
@@ -325,8 +325,31 @@ const rlPerf=(()=>{
       $("perfGraphScale").textContent="0–"+scale+" ms · "+recent.length+" frames"+(st.max>250?" · clipped above 250 ms":"");
     }
   }
+  let collectorHealthPending=false,collectorHealthAt=0;
+  async function refreshCollectorHealth(force=false){
+    if(!enabled||document.hidden||collectorHealthPending||(!force&&Date.now()-collectorHealthAt<60000))return;
+    const el=$("collectorHealthStatus");if(!el)return;
+    collectorHealthPending=true;collectorHealthAt=Date.now();
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    try{
+      const r=await fetch("/debug/collector-health",{cache:"no-store",credentials:"same-origin",signal:controller.signal});
+      if(!r.ok)throw Error("HTTP "+r.status);
+      const data=await r.json();if(!data.success||!Array.isArray(data.collectors))throw Error("Invalid response");
+      const now=Number(data.sampled_at)||Date.now()/1000;
+      const lines=data.collectors.map(c=>{
+        const age=c.last_success==null?null:Math.max(0,now-c.last_success),late=age===null||age>300;
+        const state=c.status==="ok"&&!late?"OK":late?"STALE":"WARNING";
+        const date=v=>v==null?"Never confirmed":new Date(v*1000).toLocaleString();
+        return state+" · "+(c.name==="mmr"?"MMR history":c.name)+"\nLast attempt: "+date(c.last_attempt)+"\nLast success: "+date(c.last_success)+"\nConsecutive failures: "+c.consecutive_failures+" · "+c.status;
+      });
+      if(enabled)el.textContent=lines.length?lines.join("\n\n"):"No collector observations recorded yet.";
+    }catch(e){if(enabled)el.textContent="Health unavailable: "+e.message+" · previous success cannot be confirmed.";}
+    finally{clearTimeout(timeout);collectorHealthPending=false;}
+  }
+  $("collectorHealthRefresh")?.addEventListener("click",()=>void refreshCollectorHealth(true));
   async function refresh(){
     if(!enabled||document.hidden||fetchAbort)return;
+    if(labTab==="server")void refreshCollectorHealth();
     const ctrl=new AbortController();fetchAbort=ctrl;const start=performance.now(),timeout=setTimeout(()=>ctrl.abort(),8000);
     try{const resp=await fetch("/debug/performance",{cache:"no-store",signal:ctrl.signal});if(resp.status===401){close();location.reload();return;}if(!resp.ok)throw Error("HTTP "+resp.status);const data=await resp.json();if(!enabled||fetchAbort!==ctrl)return;serverRTT=performance.now()-start;serverError="";
       if(typeof data.go_cpu_seconds==="number"&&typeof data.go_capacity_seconds==="number"){
