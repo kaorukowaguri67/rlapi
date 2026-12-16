@@ -3693,8 +3693,8 @@ function initRecordedHistory(){
  const set=(id,text)=>{const e=$(id);if(e&&e.textContent!==String(text))e.textContent=text;};
  if(![1,7,30,90].includes(days))days=7;
  // History snapshots are replaced atomically on refresh. Reuse read-only filtered arrays.
- let historyCacheSource=null;const historyPlaylistCache=new Map(),historySeasonCache=new Map();
- function syncHistoryCache(){if(historyCacheSource===data)return;historyCacheSource=data;historyPlaylistCache.clear();historySeasonCache.clear();}
+ let historyCacheSource=null,historySeasonNames=null;const historyPlaylistCache=new Map(),historySeasonCache=new Map();
+ function syncHistoryCache(){if(historyCacheSource===data)return;historyCacheSource=data;historySeasonNames=null;historyPlaylistCache.clear();historySeasonCache.clear();}
  const filtered=m=>{syncHistoryCache();if(!historyPlaylistCache.has(m))historyPlaylistCache.set(m,data.filter(p=>p.playlist_id===m));return historyPlaylistCache.get(m);};
  // One canonical season identity. Empty selection follows the verified current season.
  let selectedSeason=preferenceGet("rlDefaultSeason")==="all"?"all":"",confirmedSeason="",seasonVerified=false;
@@ -3702,18 +3702,18 @@ function initRecordedHistory(){
  const seasonKey=s=>{const m=String(s||"").trim().match(/^(?:Season\s*|S\s*)?(\d+)$/i);return m&&Number(m[1])>0?"Season "+Number(m[1]):"";};
  // Backfill missing season labels for verified historical windows only.
  function normalizeHistorySeason(p){
-  const declared=seasonKey(p.season);if(declared)return {...p,season:declared};
+  const declared=seasonKey(p.season);if(declared){p.season=declared;return p;}
   // New Workers explicitly identify unknown observations; never override them.
-  if(p.season_source)return {...p,season:null};
+  if(p.season_source){p.season=null;return p;}
   const t=Number(p.t),s24=Date.UTC(2026,8,23,16),transition=Date.UTC(2026,11,14,16),s25=Date.UTC(2026,11,14,17),verifiedThrough=Date.UTC(2027,2,18,7);
   const inferred=t>=s24&&t<transition?"Season 24":t>=s25&&t<verifiedThrough?"Season 25":"";
-  return inferred?{...p,season:inferred,season_from_verified_date:true}:p;
+  if(inferred){p.season=inferred;p.season_from_verified_date=true;}return p;
  }
  const activeSeason=()=>selectedSeason==="all"?"":selectedSeason||confirmedSeason;
- const seasonRows=m=>{const rows=filtered(m),scope=activeSeason();if(!scope)return rows;const key=m+"|"+scope;if(!historySeasonCache.has(key))historySeasonCache.set(key,rows.filter(p=>seasonKey(p.season)===scope));return historySeasonCache.get(key);};
+ const seasonRows=m=>{const rows=filtered(m),scope=activeSeason();if(!scope)return rows;const key=m+"|"+scope;if(historySeasonCache.has(key)){const cached=historySeasonCache.get(key);historySeasonCache.delete(key);historySeasonCache.set(key,cached);return cached;}if(historySeasonCache.size>=6)historySeasonCache.delete(historySeasonCache.keys().next().value);const scoped=rows.filter(p=>seasonKey(p.season)===scope);historySeasonCache.set(key,scoped);return scoped;};
  const seasonSort=(a,b)=>Number(b.slice(7))-Number(a.slice(7));
  function knownSeasons(){
-  return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(s=>s&&Number(s.slice(7))>=24))].sort(seasonSort);
+  syncHistoryCache();if(!historySeasonNames){historySeasonNames=new Set();for(const p of data){const name=seasonKey(p.season);if(name)historySeasonNames.add(name);}}const names=new Set(historySeasonNames);names.add(confirmedSeason);for(const p of verifiedPeaks.values())names.add(seasonKey(p.season));return [...names].filter(s=>s&&Number(s.slice(7))>=24).sort(seasonSort);
  }
  // Personal dashboard only lists recorded seasons and the verified current season.
  function selectableSeasons(){return knownSeasons();}
@@ -4613,11 +4613,11 @@ function initRecordedHistory(){
     if(!Array.isArray(page.history)||page.history.some(p=>![10,11,13].includes(p.playlist_id)||!Number.isInteger(p.mmr)||p.mmr<0||p.mmr>10000||!Number.isSafeInteger(p.observed_at)||p.observed_at<=0)||
        (page.next!==null&&(!/^\d+\.\d+\.\d+$/.test(page.next)||page.next===cursor||page.history.length!==1000)))throw Error();
     if((append&&!page.history.length)||page.history.length>1000||page.history.some((p,i)=>p.observed_at<(i?page.history[i-1]:d.history.at(-1)??(append?data.at(-1):null))?.observed_at))throw Error();
-    d.history.push(...page.history);
+    for(const p of page.history){p.t=p.observed_at*1000;d.history.push(normalizeHistorySeason(p));}
     cursor=page.next;
    }while(cursor);
    if(playTimer!==null||replayActive)return;
-   const incoming=d.history.map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000}));
+   const incoming=d.history;
    historyRevision=revision;calendarRevision=calendar;if(!append)lastFullRead=Date.now();
    data=append?data.concat(incoming):incoming;axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive)render();}finally{loading=false;}
