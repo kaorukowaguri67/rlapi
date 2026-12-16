@@ -304,10 +304,12 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
           env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,id,claim.attempted_at)
         ]);
       }
+      if(!manual)await safeCollectorHealth(env.DB,"distribution_"+id,claim.attempted_at,outcome==="ok"?"ok":outcome==="Season number unverified"?"season_unverified":"playlist_unverified");
       console.log("Distribution collected",id,dataset.total_players);
     }catch(e){
       const status=String(e?.message||"Collection failed").slice(0,160);
       await env.DB.prepare(manual?"UPDATE rank_distribution_debug_attempt SET status=? WHERE playlist_id=? AND attempted_at=?":"UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(status,id,claim.attempted_at).run();
+      if(!manual)await safeCollectorHealth(env.DB,"distribution_"+id,claim.attempted_at,"collection_failed");
       console.warn("Distribution collection failed",id,status);
     }
   }
