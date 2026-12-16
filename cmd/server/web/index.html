@@ -28,7 +28,7 @@ html.mobile-install-gate{overflow-x:hidden}
   window.rlNeedsMobileInstall=function(){
     var publicPage=location.pathname==="/"||location.pathname==="/stats";
     var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
-    var phone=/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent||"");
+    var phone=/iPhone|iPod|iPad|Android/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
     return publicPage&&!installed&&(phone||window.matchMedia("(max-width:700px)").matches);
   };
   if(window.rlNeedsMobileInstall()){root.classList.add("mobile-install-gate");return;}
@@ -62,8 +62,7 @@ window.cakeFallback=function(img){
 /* Apply the saved theme before first paint so there is no flash. */
 (function(){
   var t="bw";
-  try{
-    function pref(key){
+  function pref(key){
       try {
         var saved=localStorage.getItem(key);
         if(saved!==null) return saved;
@@ -75,7 +74,8 @@ window.cakeFallback=function(img){
         }
         return previous;
       }catch(e){return null;}
-    }
+  }
+  try{
     var list=(pref("rlUnlockedThemes")||"").split(",");
     if(pref("rlThemeUnlocked")==="1") list.push("kaoruko");
     var want=pref("rlTheme");
@@ -83,7 +83,7 @@ window.cakeFallback=function(img){
   }catch(e){}
   var root=document.documentElement;
   var publicPage=location.pathname==="/"||location.pathname==="/stats";
-  var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches||window.matchMedia("(display-mode: fullscreen)").matches;
+  var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
   var gate=root.classList.contains("mobile-install-gate");
   var valid=function(name){return ["bw","kaoruko","naruto","purple"].indexOf(name)>=0;};
   if(publicPage&&!root.matches(".debug-entry,.login-required,.debug-test")&&(gate||installed)){
