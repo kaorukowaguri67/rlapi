@@ -704,12 +704,12 @@ const uiMotion=(()=>{
   }
   media?.addEventListener?.("change",sync);
   sync();
-  function play(el,frames,token,easing=ease){
+  function play(el,frames,token,easing=ease,fill="none"){
     stop(el);
     if(typeof el?.animate!=="function"||reduceMotion||document.hidden||rlPerf.isolated("css"))return;
     const ms=duration(token);
     if(!ms)return;
-    const animation=el.animate(frames,{duration:ms,easing});
+    const animation=el.animate(frames,{duration:ms,easing,fill});
     active.set(el,animation);
     const done=()=>{if(active.get(el)===animation)active.delete(el);};
     animation.finished.then(done,done);
@@ -2950,7 +2950,7 @@ function dashboardVisible(panel,view){return view==="overview"&&!["history-only"
 function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
- let current="overview",busy=false,overviewScroll=0,returnFocus=null;
+ let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;
 // The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
 // Restore their original DOM positions on desktop; all existing listeners survive.
  const mobileMedia=window.matchMedia("(max-width:700px)");
@@ -2985,17 +2985,41 @@ function initPersonalDashboard(){
  else mobileMedia.addListener?.(syncMobileShell);
  syncMobileShell();
 
+ // Keep the entire visible content layer together. The tab bar and top tools
+ // remain stationary; old content finishes fading before its layout changes.
+ const pageNodes=[host,header?.querySelector(".dashboard-profilebar"),mobileTitle].filter(Boolean);
+ function mobilePagePhase(enter){
+  const frames=enter?[{opacity:0,transform:"translateY(7px)"},{opacity:1,transform:"translateY(0)"}]:[{opacity:1,transform:"translateY(0)"},{opacity:0,transform:"translateY(-4px)"}];
+  return pageNodes.map(node=>uiMotion.play(node,frames,enter?"page-in":"page-out",enter?"cubic-bezier(.16,1,.3,1)":"cubic-bezier(.4,0,1,1)","both")).filter(Boolean);
+ }
+ async function finishPagePhase(animations){
+  if(!animations.length)return;
+  let timer;
+  try{await Promise.race([Promise.allSettled(animations.map(animation=>animation.finished)),new Promise(resolve=>{timer=setTimeout(resolve,500);})]);}
+  finally{clearTimeout(timer);}
+ }
  async function change(view,source){
-  if(busy||!["overview","history","rankings","analytics"].includes(view))return;
+  if(!["overview","history","rankings","analytics"].includes(view))return;
+  if(busy){queuedView={view,source};return;}
   if(view===current){
    const target=source?.dataset.historyTarget||(view==="analytics"?"mmrPreview":null);
    if(target)document.getElementById(target)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});
    return;
   }
   busy=true;
+  const animated=mobileMedia.matches&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
+  let outgoing=[],incoming=[];
+  try{
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
+  if(animated){
+   host.setAttribute("aria-busy","true");host.classList.add("mobile-view-changing");
+   outgoing=mobilePagePhase(false);
+   await finishPagePhase(outgoing);
+   // A newer tab tap during the exit can reuse the same fade without a flash.
+   if(queuedView){view=queuedView.view;source=queuedView.source;queuedView=null;uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));}
+  }
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
   current=view;host.dataset.view=view;syncMobileShell();
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
@@ -3008,14 +3032,28 @@ function initPersonalDashboard(){
   if(view==="overview")window.scrollTo(0,mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")?0:overviewScroll);
   else window.scrollTo(0,0);
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
-  await new Promise(resolve=>requestAnimationFrame(resolve));
-  for(const panel of panels)if(!panel.hidden){if(mobileMedia.matches){const rect=panel.getBoundingClientRect();if(rect.top<window.innerHeight&&rect.bottom>0)uiMotion.play(panel,[{opacity:.6,translate:"0 7px"},{opacity:1,translate:"0 0"}],"panel");}else uiMotion.fade(panel,"release",.45);}
-  if(mobileMedia.matches&&!mobileTitle.hidden)uiMotion.play(mobileTitle,[{opacity:.65,translate:"0 4px"},{opacity:1,translate:"0 0"}],"menu");
+  if(animated){
+   // Start the incoming layer while the outgoing zero-opacity fill is held;
+   // this prevents a frame of unanimated content from flashing during the swap.
+   incoming=mobilePagePhase(true);
+   for(const animation of outgoing)animation.cancel();
+   outgoing=[];
+   await finishPagePhase(incoming);
+  }else if(!mobileMedia.matches){
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
+  }
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
   if(view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
   if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")))returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
-  busy=false;
+  }finally{
+   for(const animation of [...outgoing,...incoming])animation.cancel();
+   host.classList.remove("mobile-view-changing");host.removeAttribute("aria-busy");
+   busy=false;
+   const next=queuedView;queuedView=null;
+   if(next&&next.view!==current)void change(next.view,next.source);
+  }
  }
  document.querySelectorAll("[data-dashboard-view]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.dashboardView,back=b.classList.contains("dashboard-more")&&b.getAttribute("aria-expanded")==="true";void change(back?"overview":target,b);}));
  const graph=document.getElementById("historyPlot");graph?.addEventListener("click",()=>{if(current==="overview")void change("history",host.querySelector(".dashboard-chart .dashboard-more"));});
