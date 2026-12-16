@@ -3699,8 +3699,10 @@ function initRecordedHistory(){
  // Backfill missing season labels for verified historical windows only.
  function normalizeHistorySeason(p){
   const declared=seasonKey(p.season);if(declared)return {...p,season:declared};
-  const t=Number(p.t),s24=Date.UTC(2026,8,23,16),s25=Date.UTC(2026,11,14,17),s25End=Date.UTC(2027,2,18,8);
-  const inferred=t>=s24&&t<s25?"Season 24":t>=s25&&t<s25End?"Season 25":"";
+  // New Workers explicitly identify unknown observations; never override them.
+  if(p.season_source)return {...p,season:null};
+  const t=Number(p.t),s24=Date.UTC(2026,8,23,16),transition=Date.UTC(2026,11,14,16),s25=Date.UTC(2026,11,14,17),verifiedThrough=Date.UTC(2026,11,17);
+  const inferred=t>=s24&&t<transition?"Season 24":t>=s25&&t<verifiedThrough?"Season 25":"";
   return inferred?{...p,season:inferred,season_from_verified_date:true}:p;
  }
  const activeSeason=()=>selectedSeason==="all"?"":selectedSeason||confirmedSeason;
