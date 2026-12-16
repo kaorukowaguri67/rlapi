@@ -1,8 +1,87 @@
 # Rocket League dashboard engineering register
 
+## Release candidate from master 2b87bd5
+
+This section supersedes the earlier register below. I reviewed the integrity detail, probable reset, calendar, coverage and read-only changes through 2b87bd5. No production database was opened, exported, restored or modified in this pass. The reported 117 rows, 76 absent labels, zero invalid rows, zero duplicate timestamps and three decreases remain owner observations. The tests use separate synthetic data. Do not treat these numbers as a current count or infer how many labels can be recovered without reading the timestamps.
+
+### Evidence and progress
+
+These are estimates of locally exercised scope, including inherited functionality. Each row groups five equal areas. A full area earns 20 points for implementation with local evidence, a partial area earns 10 and an untested area earns zero. These percentages do not measure uptime, code coverage or production readiness. The earlier 85% estimate has no reproducible denominator.
+
+| Priority | Locally demonstrated | Partial | Untested | Implementation | New release verified in production |
+| --- | --- | --- | --- | ---: | ---: |
+| P0 | Schedule claims and recovery, validation and acknowledgments, synthetic restore | Credential rotation across processes, live-source reconciliation | — | 80% | 0% |
+| P1 | Route isolation, history classification, bounded polling | Cold-load scale, infrastructure security | — | 80% | 0% |
+| P2 | Navigation and settings handlers, theme lifecycle, offline update and reconnect | Long sessions | Physical iOS and energy | 70% | 0% |
+| P3 | Protected diagnostics, backup receipt isolation, independent observer logic | End-to-end alerts, fleet-wide evidence | — | 80% | 0% |
+
+### Accuracy and reliability
+
+- [Season 24 announcement](https://www.rocketleague.com/news/rocket-league-heads-to-the-streets-in-season-24) gives September 23 at 9 AM Pacific, or 16:00 UTC in 2026. [Season 25 patch notes](https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280) give December 14 at 17:00 UTC. The reported 16:00:35 UTC drop precedes launch. All three zero counters with lower MMR at one timestamp support a probable reset. They do not prove a launch time or three losses.
+- Render previously labeled the uncertain hour Season 24. Automatic labeling now leaves 16:00–17:00 UTC unknown. Worker inference suppresses intervals touching it even when a label was recorded. Recorded labels remain intact. The scanner derives comparable labels, counts decreases across known season changes separately, and catches one-sided missing labels. Confirmation here means a counter decrease across distinct season labels, not proof of a specific match or exact reset time.
+- [Season 25 announcement](https://www.rocketleague.com/news/rocket-league-season-25-celebrates-the-legends) lists the Rocket Pass through March 18. Use March 18, 2027 at 00:00 Pacific daylight time (07:00 UTC) as an exclusive conservative cutoff instead of December 17 or 08:00 UTC. This is a calendar assumption based on pass availability, not a confirmed Season 26 start. Recheck if the schedule changes. Existing official article discovery, launch checks, recorded labels and observed graph markers support subsequent seasons. Unknown historical windows still require evidence. Avoid leaving an RL_SEASON override active.
+- Worker, Go and dashboard use UTC calendar boundaries. Versioned polls invalidate derived classifications when boundaries change. Tied or reversed timestamps, overlapping confirmations, missing counters and jumps above ten plus elapsed whole minutes do not yield outcomes. A changed counter alone does not prove a win. Recent results reuse the match table classifier. Raw rating direction can distinguish rounded ties. Conflicting streak and rating evidence stays unknown. Grouped intervals have no individual outcomes.
+- MMR uses the existing rounded 20 × raw + 100 conversion. Historical peaks remain exact observations. Graph reduction is display-only. Tier and zero-based division, placement, streak, reward and match counters must be present before a competitive snapshot can replace cache. This closes Go's missing-number-to-zero path. Test the current upstream schema before promotion. A missing expected field now keeps the previous snapshot stale instead of displaying zero.
+- Activity reports estimates from classified singles, separates unassigned intervals, and uses five minutes per observed game for estimated playtime. Daily buckets use local dates. Unavailable activity no longer reads as zero. Rank forecasts, percentile estimates and tracked-account distributions cannot establish exact worldwide placement. Ranking snapshots retain listed global positions. Actual platform coverage, upstream population completeness and every historical rank or weekly comparison remain unverified.
+- Collector success now requires complete acknowledgments. Duplicate or partial history writes cannot report aggregate success. Peak, ranking, credential and health writes check D1 results. The credential bridge bounds response bytes and checks the JSON acknowledgment, preserving pending in-memory credentials after failure. Empty supplied credential fields are rejected. Authenticated redirects are refused on the shared Go bridge, scheduled calls, backup requests and Worker token refresh. The refresh timeout covers body consumption. Existing locks, recovery delays, 55-second schedule exclusion and daily gates remain in place. A failed persistence followed by process loss can still require owner reauthorization.
+- Owner routes retain hashed, expiring HttpOnly Secure SameSite sessions and origin checks. Existing public stats remain public. Service worker caches exclude debug, auth and API responses. No new public credential or status route. Independent read and receipt tokens cannot access the auth bridge. Session throttling is process-local, the dashboard CSP still permits inline code, and client theme gates are presentation controls. No adversarial production testing or audit of provider account permissions was performed.
+
+### Performance and capacity
+
+Run Node 24 with `node tools/history-benchmark.mjs` and `node tools/history-view-benchmark.mjs`. Local in-memory SQLite with both production indexes and one synthetic player. Before represents replaying all pages after a change. After represents three new observations with the same calendar. Times include serialization and exclude network. Single full runs and means of 100 incremental reads on a shared runner are directional, not D1 latency promises.
+
+| Rows | SQLite MB | Full JSON bytes | Delta bytes | Full ms | Delta ms | Process RSS MB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 2.63 | 3,938,184 | 1,308 | 615 | 2.62 | 67 |
+| 100,000 | 26.85 | 39,482,505 | 1,313 | 5,814 | 1.84 | 157 |
+| 1,000,000 | 273.39 | 395,828,415 | 1,318 | 21,000 | 0.99 | 589 |
+
+The first delta query took 6.83, 28.60 and 197.29 ms respectively. Restricting SQLite to a primary-key range avoids scanning the chronological index. Deltas cover at most 1,000 IDs with predecessor rows. Backfills, long gaps and calendar changes use full pages. Old one-part and three-part cursors remain supported. A full consistency pass runs hourly, or daily above 10,000 rows with versioned polling. Page cycles, mixed versions and malformed confirmation batches fail closed. No new production index or migration is needed for this change.
+
+| Rows | Previous filter and table ms | Cold new ms | Cached ms | Graph envelope ms | Points kept |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 1.25 | 2.27 | 0.004 | 22 | 2,001 |
+| 100,000 | 15.58 | 36.24 | 0.003 | 39 | 2,401 |
+| 1,000,000 | 109.68 | 227.06 | 0.003 | 71 | 3,000 |
+
+These are pure JavaScript kernels on synthetic, already classified inputs. Repeated filtering uses nine-run medians for a 1,000-item time slice and first eight match rows. Cold construction can be slower. The graph uses 1,000 horizontal pixels. None of these figures measures paint or frame rate. The dashboard bounds interval views to two scopes, caches match filters, applies binary time windows, and avoids spreading all streaks into Math.max. It avoids unchanged history renders, suppresses offline background requests and lets failed PWA update checks retry on reconnect. No theme or animation was removed. Initial full reads still retain exact history and may exceed mobile memory at scale. Server-side date windows, streamed cold loads and long-session heap profiling remain open.
+
+Provider documentation checked during this pass includes [D1 limits](https://developers.cloudflare.com/d1/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Render Free](https://render.com/docs/free) and [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+
+- D1 Free allows 500 MB per database, 5 GB total, 5 million rows read and 100,000 written per day. Workers Free lists 100,000 requests per day, 10 ms CPU per HTTP request and 128 MB memory. Measure actual D1 meta and Worker CPU. At one million rows five full scans alone could use the daily read allowance. The integrity scanner performs several scans and window functions. Do not schedule it or run it during a large backup.
+- At 273–302 bytes per indexed observation, 30, 300 or 2,880 changed rows daily over 3,650 days require about 30–33, 299–331 or 2,870–3,175 MB respectively. Three daily 8 KiB ranking payloads add about 90 MB over ten years before indexes. Distribution retention, other tables and fragmentation consume additional space. Review monthly, plan additional capacity at 350 MB and never prune exact history. At 960 ticks/day, up to 2,880 history confirmations or inserts plus 960 claims and 960 health updates are about 4,800 logical writes before index, peak, failure and other costs.
+- Render Free grants 750 instance hours per workspace monthly. A continuous 31-day service uses 744 before other services. The observer adds about 744 hosted jobs per 31 days plus weekly backups. Check Actions usage, inactivity suspension, retention and billing before enabling. Four weekly artifacts roughly require four encrypted dump sizes. Free hosting is conditional.
+
+### Validation and deployment evidence
+
+- Go 1.27.5 passed build, netgo server build, vet and race tests. Govulncheck 1.11.0 found no reachable vulnerabilities. The badge transfer test measured 7,501,206 to 239,505 bytes for existing variants.
+- Node 24 passed 67 tests covering Worker and SQLite integration, pagination, calendar changes, reset evidence, five time zones, owner permissions, simulated failures, recovery and dashboard behavior. The SQLite adapter does not simulate D1 transaction isolation, billing or real network failures.
+- Playwright 1.66.0 passed desktop and Pixel 7 Chromium and iPhone 13 WebKit emulation with fixture services. Checks include settings controls and reset, viewport after entrance animation, four themes, revocation, all four views, cached failure, reconnect and incremental append. Chromium separately exercised real local service worker installation, cache isolation, prompted updates, offline fallback and recovery after 503. Some controls were exercised by dispatching change events. Native install prompts, every popup and physical touch path remain unverified.
+- Interim fixture runs with SOAK_ROUNDS=25 in Chromium and 8 in WebKit showed sampled DOM counts of 2,216 and 2,219 respectively. Browser memory counters were coarse or absent. This does not establish leak freedom, physical iPhone standalone, ProMotion, battery use or multi-hour stability.
+- Three Python tests passed including a throwaway GPG key, isolated SQLite verification, byte-identical decryption, checksum corruption, changed historical MMR, stale and future reports and simulated observer failure. CI runs these tests. The backup preflight compares per-playlist counts, ID high water, timestamps, peak and MMR sum over the pre-export prefix. Later appends are allowed. This is aggregate reconciliation, not an exhaustive row comparison or validation of all credential and ranking values.
+- Render showed KaorukoAPI Free, master auto-deploy enabled and 2b87bd5 live. Public GET /health returned online and authenticated and /season returned Season 25. GitHub returned no runs for that SHA. No proof of active Worker version, Cloudflare automatic deployment, scheduled delivery, production D1 consistency, encrypted artifact availability or alert delivery. This candidate has not been deployed.
+
+### Consolidated owner setup and recovery
+
+1. Keep master unchanged until staging checks pass. In Cloudflare verify existing DB, cron, bridge and EOS bindings, current traffic version and any Git integration. Check `wrangler d1 time-travel info rocketleague-db` with the correct account and record the bookmark privately. Time Travel provides 7 days on Free or 30 on Paid. It is an in-place recovery mechanism, so do not run restore against production or use it for practice. Preserve a separate encrypted export.
+2. Use an isolated D1 binding with synthetic records, production secrets absent and cron disabled. Test all three playlists and partial and duplicate acknowledgments. Confirm the old and new history cursors and owner health response. Check production access policies separately. Deploy the Worker first through the configured integration if present. Verify the serving version and traffic before promoting Render. A versions upload alone does not direct traffic.
+3. In GitHub Settings → Secrets and variables → Actions set secrets CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, D1_EXPORT_TOKEN and D1_BACKUP_PUBLIC_KEY. Use the account-scoped minimum D1 access required for the SELECT query and export, no deployment permissions. Use a dedicated armored GPG encryption public key. Keep the private key offline. Ensure artifact readers are appropriate and Actions permits 28-day retention. The full dump contains credentials. Preflight consumes reads and large exports can affect availability. Verify available quota and choose a quiet window.
+4. Set Worker secrets MONITOR_SECRET and BACKUP_RECEIPT_SECRET to separate high-entropy values and store matching GitHub Actions secrets. Never reuse AUTH_BRIDGE_SECRET. Set repository variable WORKER_ORIGIN to the exact trusted HTTPS Worker origin without a path, query or trailing slash. The observer can read minimal job health only. The reporter can submit backup outcomes only. Limit workflow edits to trusted maintainers.
+5. After the Worker is verified and the reviewed branch reaches master, let Render auto-deploy once. Verify the commit, /health, /season, owner login and dashboard. Compare a read-only scan with a timestamped prior report. Confirm two fresh MMR ticks and the next eligible ranking and enabled distribution jobs. Confirm no new loss at reset. Do not force extra upstream collections. Check that actual response fields match the strict snapshot validation.
+6. Enable Actions and failed-run notifications. Set BACKUP_RECEIPTS_ENABLED and D1_BACKUPS_ENABLED to true. Run Encrypted D1 backup on master and verify the upload, receipt and restore drill. It runs Sundays at 05:37 UTC. Without receipts the owner panel labels backup status unverified. Set MONITOR_ENABLED to true and run Independent service check manually. It runs hourly at minute 23 UTC from GitHub, independently of the Worker and personal devices. Check the Actions notification on a controlled staging outage. Both Render and Worker are probed even if one fails. Probe failure, bad auth, stale collector evidence or a missed enabled backup fails the run. The observer cannot alert if GitHub stops scheduling it. Check schedules monthly. No third-party pager is provisioned.
+7. Quarterly, use an isolated trusted machine, restricted empty directory and `umask 077`. Verify run provenance, then run `sha256sum -c history.sha256`, `gpg --output history.sql --decrypt history.sql.gpg` and `python3 tools/d1_backup.py --verify history.sql` from the repository with the files in the working directory. Never share plaintext, keys, signed URLs or credentials. Validate counts and original timestamps, MMR and counters, rankings, peaks, grants and gaps against the source. Checksums detect damage but do not authenticate an untrusted artifact.
+8. For rollback, revert the application code first and keep the compatible Worker until old clients no longer send versioned polls. Disable optional observer and receipt flags before reverting their endpoints. Preserve the D1 binding and all tables. If storage is unavailable during rotation, restore connectivity before restarting Render. Reauthorize only via the existing owner device flow if needed. For disaster recovery, import into a **new isolated database** with no cron or external calls, reconcile every newer observation and current credential and revocation state separately, obtain owner review, then switch bindings only if explicitly approved. Retain the original intact for rollback. Never replay old secrets or overwrite production history.
+
+---
+
+## Archived register from the previous branch
+
+The following notes document the earlier implementation. Use the release candidate instructions above when they differ.
+
+
 Baseline `4ae44fa`. This register distinguishes branch changes from production evidence. No player records were used in tests.
 
-## Checklist
+### Checklist
 
 - [x] **Collector integrity.** Existing stats single-flight and bounded retries, EOS rotation lock, atomic history insert/confirmation and daily claims were retained. Validate all three competitive modes before replacing cached stats. Record a successful MMR tick only after all three writes are confirmed. A zero-change duplicate is unconfirmed. Reject malformed ranking acknowledgments.
 - [x] **Schedule health.** A D1 tick claim prevents duplicate MMR deliveries and reserves 55 seconds for the outbound request. An interrupted process can try on the next eligible tick. Daily ranking and distribution jobs keep the 24-hour gates. Do not fill missed intervals with inferred records. Health preserves 20 recent failures per job and shows five. MMR is stale after 5 minutes and daily jobs after 26 hours. A missing initial observation remains unknown. After failure, the first recent success is marked recovering. A D1 outage can prevent recording the failed attempt itself.
@@ -16,7 +95,7 @@ Baseline `4ae44fa`. This register distinguishes branch changes from production e
 - [ ] **Remaining validation.** Physical iOS standalone and high refresh rate profiling, long-duration memory and energy tests, real upstream outages and rotation, cross-device revocation, leaderboard platform coverage, all time zones and historical periods, and a full integration permissions review remain open. Large cold loads still retain all exact points in memory. Range analysis and match lists need further profiling and virtualization. A repeated but otherwise valid upstream rating cannot prove a frozen source.
 - [ ] **Independent monitoring.** A stopped Worker cannot send its own alarm. Review the owner panel externally until there is an independent observer. No external paging service was provisioned.
 
-## Release and recovery
+### Release and recovery
 
 Render reported KaorukoAPI live on master at `4ae44fa`, auto-deploy enabled. GitHub returned no workflow runs for that SHA. No Cloudflare production version or traffic allocation was available to verify.
 
@@ -25,7 +104,7 @@ Render reported KaorukoAPI live on master at `4ae44fa`, auto-deploy enabled. Git
 3. Merge only after Worker verification. Render builds the server from master. Confirm Go 1.26.12 or a newer patched toolchain, Render's live commit, /health, dashboard history, and owner collector reports. Keep the Worker compatible when rolling back Render. Rolling back the Worker first makes the new history UI unavailable. Never roll back the database as part of a code rollback.
 4. For repeated 401/403 check matching bridge configuration and permissions. For missing or rejected Epic credentials use the existing owner device authorization flow. If credential storage is pending, restore D1 access before restarting Render. Do not log tokens. For unverified distributions check source playlist and season identity and wait for the existing gate. For missing intervals record the gap. Do not synthesize results.
 
-## Encrypted backup and restoration
+### Encrypted backup and restoration
 
 The optional weekly GitHub workflow is disabled by default. It exports the entire database including credential tables. Limit the export token to the required D1 account and permissions. Use a dedicated encryption key and keep the private key offline. Configure repository secrets `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `D1_EXPORT_TOKEN`, and `D1_BACKUP_PUBLIC_KEY` (armored GPG public key). Set repository variable `D1_BACKUPS_ENABLED` to true only when ready. Run manually on master and verify success. Scheduled runs retain encrypted artifacts for 28 days subject to repository limits. Enable workflow failure notifications. Check that schedules remain enabled during repository inactivity.
 
@@ -35,7 +114,7 @@ The job checks a disposable SQLite restore, integrity, foreign keys and required
 2. Import the SQL into a **new** isolated D1 database with scheduling and upstream access disabled. Compare table counts, earliest/latest observations per playlist, peak values, missing intervals, duplicate timestamps, and a sample of ranking baselines. Run the read-only owner checks against the copy.
 3. Preserve the current database and reconcile post-backup records before any approved switch. Old refresh tokens and theme grants must not replace newer values. Reauthorize and reconcile reset epochs as needed. Change the binding only after owner review. Keep the old binding available for rollback. Dispose of plaintext securely.
 
-## Capacity planning
+### Capacity planning
 
 A local SQLite fixture of 100,000 synthetic rows including both history indexes used 301.63 bytes per row. The following scenarios are projections using 302 bytes and 365 days per year, excluding other tables, backups and platform overhead.
 
@@ -47,11 +126,11 @@ A local SQLite fixture of 100,000 synthetic rows including both history indexes 
 
 The current cron runs 960 times daily. Unchanged confirmations still incur writes. Three daily ranking snapshots at 8 KiB each add about 9 MB per year. Distribution payload sizes and retention must be measured separately. Four weekly artifacts consume roughly four compressed full exports. Check actual D1 quotas, indexed read/write counts, Render free hours, Actions storage, and browser cold-load memory each quarter. No ten-year free-tier guarantee is implied.
 
-## Local validation
+### Local validation
 
 Run Go build, vet and race tests, then the badge benchmark in CI. Use Node 24 for the SQLite adapter. Install Playwright as in the browser workflow, then run `node --test cloudflare/*.mjs tools/*.test.mjs` and `node tools/dashboard-browser-smoke.mjs`, followed by `node tools/service-worker-smoke.mjs`. Browser tests use local route fixtures and block external traffic. Worker tests use SQLite, not the production D1 service.
 
-### Results for this branch
+#### Results for the previous branch
 
 - Go 1.26.12 passed build, Render's netgo release build, vet and an uncached race suite. Govulncheck 1.11.0 reported no reachable vulnerabilities. The initial scan on Go 1.24.13 with scanner 1.1.4 had reported 37 reachable standard library advisories.
 - Node 24 passed 58 tests, including a 10,005-row paginated scan with ties and concurrent insertion, read-only SQLite integrity checks, outage and recovery simulation, exact extrema for 100,000 graph points, and the four previously failing dashboard checks.
