@@ -243,16 +243,17 @@ body:not(.revealed) .reveal-item { opacity:0; }
   animation-delay:calc(var(--i,0) * 85ms + 150ms);
 }
 .revealed .featured.reveal-item {
-  animation:featuredIn 1s cubic-bezier(.16,.8,.2,1) backwards;
-  animation-delay:calc(var(--i,0) * 85ms + 150ms);
+  animation:featuredIn var(--motion-native-flow,850ms) cubic-bezier(.25,.1,.25,1) both;
+  animation-delay:0ms;
 }
-.revealed .featured::before { animation:sheen 1.5s ease 1s both; }
+.revealed .featured::before { animation:none; }
 body.katana-reveal.revealed .reveal-item:not(.no-enter) {
   animation-duration:1.05s;
   animation-delay:calc(var(--i,0) * 125ms + 120ms);
 }
 body.katana-reveal.revealed .featured.reveal-item:not(.no-enter) {
-  animation-duration:1.25s;
+  animation-duration:var(--motion-native-flow,850ms);
+  animation-delay:0ms;
 }
 @media(prefers-reduced-motion:reduce) {
   body.katana-reveal.revealed .reveal-item { animation:none; }
@@ -260,8 +261,8 @@ body.katana-reveal.revealed .featured.reveal-item:not(.no-enter) {
 .revealed .no-enter { animation:none; }
 @keyframes cardIn { from { opacity:0; translate:0 16px; } to { opacity:1; translate:0 0; } }
 @keyframes featuredIn {
-  from { opacity:0; translate:0 26px; scale:.965; filter:blur(6px); }
-  to { opacity:1; translate:0 0; scale:1; filter:blur(0); }
+  from { opacity:.90; transform:translate3d(0,22px,0) scale(.98); }
+  to { opacity:1; transform:translate3d(0,0,0) scale(1); }
 }
 @keyframes sheen { from { transform:translateX(-130%); } to { transform:translateX(130%); } }
 
@@ -3023,3 +3024,8 @@ html.native-flow-active .cloud{animation-play-state:paused!important}
    Keep the input lock until the full-bleed loader itself has finished fading. */
 html.boot-scroll-lock.boot-handoff{background:var(--bg)!important}
 html.boot-scroll-lock.boot-handoff body{position:static!important;inset:auto!important;width:auto!important;height:auto!important;background:var(--bg)!important}
+
+/* The peak card follows the shared content motion on tab changes; never replay its entrance inside Native Flow. */
+html.native-flow-active .revealed .featured.reveal-item{animation:none!important}
+
+.revealed .featured.reveal-item.no-enter{animation:none!important}

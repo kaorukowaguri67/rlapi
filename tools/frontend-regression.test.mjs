@@ -238,3 +238,10 @@ test('startup hands off the safe-area palette and body geometry before content r
  assert.ok(style.includes('html.boot-scroll-lock.boot-handoff body{position:static!important'));
  assert.ok(style.includes('html.boot-scroll-lock #loadingScreen:not([hidden])'));
 });
+
+test('peak entrance shares Native Flow without blur or sheen',()=>{
+ const style=fs.readFileSync('cmd/server/web/style.css','utf8');
+ assert.match(style,/animation:featuredIn var\(--motion-native-flow,850ms\) cubic-bezier\(\.25,\.1,\.25,1\)/);
+ assert.ok(style.includes('.revealed .featured::before { animation:none; }'));
+ assert.ok(style.includes('.featured.reveal-item.no-enter{animation:none!important}'));
+});

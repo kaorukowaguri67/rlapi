@@ -3092,14 +3092,18 @@ function initPersonalDashboard(){
   // Commit layout and graph changes before starting the shared content motion.
   try{
   stopCardEntrance();
+  host.querySelectorAll(".featured.reveal-item").forEach(card=>card.classList.add("no-enter"));
   if(!reduceMotion&&!document.hidden&&!rlPerf.isolated("css"))document.documentElement.classList.add("native-flow-active");
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
+  for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
+  // Give the selected tab a paint opportunity before the synchronous graph/layout work.
+  if(!document.hidden&&!reduceMotion)await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  if(queuedView&&queuedView.view!==view)return;
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
   current=view;host.dataset.view=view;syncMobileShell();
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
-  for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
   for(const b of host.querySelectorAll(".dashboard-more[data-dashboard-view]")){
    const target=b.dataset.dashboardView,primary=!!(b.closest(".dashboard-chart")||b.closest(".dashboard-board")),expanded=primary&&view!=="overview"&&(target===view||target==="history"&&view==="analytics");
    b.setAttribute("aria-expanded",String(expanded));
@@ -3117,6 +3121,7 @@ function initPersonalDashboard(){
    busy=false;
    const next=queuedView;queuedView=null;
    if(next&&next.view!==current)void change(next.view,next.source);
+   else if(next&&next.view===current){for(const b of nav){if(b.dataset.dashboardView===current)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}document.documentElement.classList.remove("native-flow-active");}
   }
  }
  document.querySelectorAll("[data-dashboard-view]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.dashboardView,back=b.classList.contains("dashboard-more")&&b.getAttribute("aria-expanded")==="true";void change(back?"overview":target,b);}));
