@@ -10,7 +10,7 @@ function fixture(debug=false){
  function element(){return {classList:{add(){}},setAttribute(){},appendChild(){},prepend(){},style:{},disabled:true};}
  for(const key of ['loadingScreen','status','refresh'])ids[key]=element();
  const body=element(),window={addEventListener:(k,fn)=>listeners[k]=fn};
- const document={body,documentElement:{classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}},getElementById:k=>ids[k],querySelector:()=>body,createElement:element,createTextNode:x=>x,dispatchEvent(){},addEventListener(){}};
+ const document={body,documentElement:{matches:selector=>selector.split(",").some(part=>classes.has(part.trim().replace(/^\./,""))),classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}},getElementById:k=>ids[k],querySelector:()=>body,createElement:element,createTextNode:x=>x,dispatchEvent(){},addEventListener(){}};
  vm.runInNewContext(guard,{window,document,location:{search:''},URLSearchParams,performance:{now:()=>100},setTimeout:fn=>{timers.set(++n,fn);return n;},clearTimeout:id=>timers.delete(id),Event:class{},ErrorEvent:class{}});
  return {window,timers,classes,ids,listeners};
 }
