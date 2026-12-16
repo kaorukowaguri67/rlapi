@@ -265,7 +265,7 @@ test("installed app has opt-in page zoom and a stationary identity card",()=>{co
 
 test('history row cache is isolated by playlist, season and snapshot identity',()=>{
  const start=js.indexOf(' let historyCacheSource=null;'),end=js.indexOf(' const seasonSort=',start);assert.ok(start>0&&end>start);
- const run=vm.runInNewContext('let data=[{playlist_id:11,season:"Season 24"},{playlist_id:11,season:"Season 25"},{playlist_id:10,season:"Season 25"}];const $=()=>null;'+js.slice(start,end)+';({filtered,seasonRows,scope:s=>selectedSeason=s,replace:v=>data=v})');
+ const run=vm.runInNewContext('let data=[{playlist_id:11,season:"Season 24"},{playlist_id:11,season:"Season 25"},{playlist_id:10,season:"Season 25"}];const $=()=>null;const preferenceGet=()=>null;'+js.slice(start,end)+';({filtered,seasonRows,scope:s=>selectedSeason=s,replace:v=>data=v})');
  assert.equal(run.filtered(11).length,2);assert.equal(run.filtered(11),run.filtered(11));run.scope("Season 25");assert.equal(run.seasonRows(11).length,1);assert.equal(run.seasonRows(11),run.seasonRows(11));run.scope("Season 24");assert.equal(run.seasonRows(11)[0].season,"Season 24");run.replace([{playlist_id:11,season:"Season 24",mmr:1234}]);assert.equal(run.seasonRows(11)[0].mmr,1234);
 });
 
@@ -292,3 +292,5 @@ test('match interval cache preserves classification and invalidates with a new r
 test('settings preserves existing control IDs and excludes public animation customization',()=>{for(const id of ["themeToggle","dashboardDefaultRange","dashboardMotion","dashboardEntrance","autoStatsRefresh","dashboardZoom","pwaInstall","pwaUpdate","perfOpen","settingsClearCache","settingsReducedMotion"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(html.includes('id="dashboardMotion" hidden'));assert.ok(js.includes('if(!name.startsWith("rl-stats-pwa-"))continue'));assert.ok(js.includes('pathname==="/pwa-offline"'));});
 
 test('local default preferences are wired to graph, playlist and startup controls',()=>{for(const id of ["settingsPlaylist","settingsSeason","settingsStartup","settingsGraphColors","settingsGraphRanks"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(js.includes('preferenceGet("rlDefaultSeason")==="all"'));assert.ok(js.includes('preferenceSet("rlGoalTarget"+mode'));assert.ok(js.includes('preferenceSet("rlGoalRate"+mode'));assert.ok(js.includes('const view=preferenceGet("rlStartupTab")'));});
+
+test('settings dropdown interaction does not close the settings panel and season follows verification',()=>{assert.ok(js.includes('closest(".modal-backdrop,#rlSelectMenu")'));assert.ok(js.includes('if(!e.detail?.settingsDefault)selectedSeason='));assert.ok(js.includes('detail:{settingsDefault:true}'));});

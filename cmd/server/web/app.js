@@ -3055,6 +3055,7 @@ function initSettingsPanel(){
  const check=(id,key,apply)=>{const el=$(id);if(!el)return;el.checked=pref(key)==="1";el.addEventListener("change",()=>{preferenceSet(key,el.checked?"1":"0");apply?.(el.checked);});};
  const close=()=>{settings.open=false;settings.querySelector("summary")?.focus({preventScroll:true});};
  $("settingsClose")?.addEventListener("click",close);
+ settings.addEventListener("click",e=>{if(e.target===settings)close();});
  $("themeToggle")?.addEventListener("click",()=>{settings.open=false;});
  $("perfOpen")?.addEventListener("click",()=>{settings.open=false;});
  settings.addEventListener("toggle",()=>{if(settings.open){const el=$("settingsThemeName");if(el)el.textContent=({bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"})[currentTheme()]||currentTheme();}});
@@ -3063,7 +3064,7 @@ function initSettingsPanel(){
  select("settingsQuality","rlRenderQuality",v=>{root.classList.toggle("rl-render-light",v==="light");syncEmbers();});
  select("settingsTime","rlTimeFormat",()=>{if(status)status.textContent="Time format saved. Applied to newly rendered timestamps.";});
  select("settingsGoalBudget","rlGoalBudget");
- const playlistIDs=["overviewGraphMode","overviewRecentMode","overviewSeasonMode","overviewBoardMode","historyRankMode","historyTableMode"];
+ const playlistIDs=["overviewGraphMode","overviewRecentMode","overviewSeasonMode","overviewBoardMode","historyRankMode"];
  const applyPlaylist=(value,notify)=>{if(!["10","11","13"].includes(value))return;for(const id of playlistIDs){const el=$(id);if(el&&el.value!==value){el.value=value;if(notify)el.dispatchEvent(new Event("change"));}}};
  applyPlaylist(pref("rlDefaultPlaylist"),false);
  select("settingsPlaylist","rlDefaultPlaylist",v=>applyPlaylist(v,true));
@@ -3174,7 +3175,7 @@ function initPersonalDashboard(){
  document.querySelectorAll("[data-dashboard-view]").forEach(b=>b.addEventListener("click",()=>{const target=b.dataset.dashboardView,back=b.classList.contains("dashboard-more")&&b.getAttribute("aria-expanded")==="true";void change(back?"overview":target,b);}));
  const graph=document.getElementById("historyPlot");graph?.addEventListener("click",()=>{if(current==="overview")void change("history",host.querySelector(".dashboard-chart .dashboard-more"));});
  document.addEventListener("keydown",e=>{if(e.defaultPrevented||document.querySelector("dialog[open]"))return;if(e.key==="Escape"&&settings?.open){settings.open=false;settings.querySelector("summary")?.focus();}else if(e.key==="Escape"&&current!=="overview"&&!document.querySelector(".modal-backdrop.open"))void change("overview");});
- document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop"))settings.open=false;});
+ document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop,#rlSelectMenu"))settings.open=false;});
  if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
  const zoom=document.getElementById("dashboardZoom");if(zoom){zoom.checked=preferenceGet("rlPageZoom")==="1";zoom.addEventListener("change",()=>{preferenceSet("rlPageZoom",zoom.checked?"1":"0");window.rlApplyPageZoom?.(zoom.checked);});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
@@ -3534,9 +3535,9 @@ function initRecordedHistory(){
   root.querySelectorAll("[data-history-range]").forEach(b=>b.setAttribute("aria-pressed",String(!custom&&(b.dataset.historyRange==="all"?90:Number(b.dataset.historyRange))===days)));
   $("historyCustomButton").setAttribute("aria-pressed",String(!!custom));
  }
- document.addEventListener("rl:settings-season",e=>{selectedSeason=e.detail==="all"?"all":"";custom=null;resetViewport();setRangeButtons();syncSeasonPicker();seasonPicker?.dispatchEvent(new Event("change"));});
- seasonPicker?.addEventListener("change",()=>{
-  selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;resetViewport();setRangeButtons();syncSeasonPicker();render();
+ document.addEventListener("rl:settings-season",e=>{selectedSeason=e.detail==="all"?"all":"";custom=null;resetViewport();setRangeButtons();syncSeasonPicker();seasonPicker?.dispatchEvent(new CustomEvent("change",{detail:{settingsDefault:true}}));});
+ seasonPicker?.addEventListener("change",e=>{
+  if(!e.detail?.settingsDefault)selectedSeason=seasonPicker.value===confirmedSeason?"":seasonPicker.value;custom=null;resetViewport();setRangeButtons();syncSeasonPicker();render();
  });
  document.addEventListener("rl:season-label",()=>{
   const changed=syncSeasonPicker();if(loaded)updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");

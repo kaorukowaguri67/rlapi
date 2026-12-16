@@ -3060,3 +3060,15 @@ html.rl-background-off .bg-clouds,html.rl-render-light .bg-clouds{display:none!i
 html.rl-render-light .dashboard-panel{box-shadow:none}
 html.rl-density-compact #personalDashboard{gap:8px}
 html.rl-density-compact .dashboard-panel{padding:10px}
+
+/* Avoid fixed-position containment on History, and lock the page behind Settings. */
+body:has(#dashboardSettings[open]){overflow:hidden;overscroll-behavior:none}
+main:has(#dashboardSettings[open]){container-type:normal}
+#dashboardSettings[open]::before{pointer-events:auto}
+#dashboardSettings .settings-row>.rl-select-wrap{flex:0 1 auto;max-width:52%;min-width:94px}
+#dashboardSettings .settings-row>.rl-select-wrap>.rl-select-trigger{font-size:14px!important}
+#dashboardSettings .settings-row>input[type=checkbox]{appearance:none;width:42px;height:24px;border-radius:20px;background:var(--border);position:relative;cursor:pointer;transition:background .15s}
+#dashboardSettings .settings-row>input[type=checkbox]::before{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+#dashboardSettings .settings-row>input[type=checkbox]:checked{background:var(--control-accent)}
+#dashboardSettings .settings-row>input[type=checkbox]:checked::before{transform:translateX(18px)}
+#dashboardSettings .settings-row>input[type=checkbox]:focus-visible{outline:2px solid var(--control-accent);outline-offset:3px}
