@@ -28,10 +28,8 @@ html.mobile-install-gate{overflow-x:hidden}
   window.rlNeedsMobileInstall=function(){
     var publicPage=location.pathname==="/"||location.pathname==="/stats";
     var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
-    var ua=navigator.userAgent||"";
-    var tablet=/iPad|Tablet|PlayBook|Silk/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)||(/Android/i.test(ua)&&!/Mobile/i.test(ua));
-    var phone=!tablet&&(/iPhone|iPod|Windows Phone/i.test(ua)||(/Android/i.test(ua)&&/Mobile/i.test(ua)));
-    return publicPage&&!installed&&phone;
+    var phone=/iPhone|iPod|iPad|Android/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+    return publicPage&&!installed&&(phone||window.matchMedia("(max-width:700px)").matches);
   };
   if(window.rlNeedsMobileInstall()){root.classList.add("mobile-install-gate");return;}
   root.classList.add("boot-scroll-lock");
@@ -116,17 +114,14 @@ window.cakeFallback=function(img){
   window.rlSyncChromeColor=function(){
     var active=root.getAttribute("data-theme")||"bw";
     var boot=root.classList.contains("boot-scroll-lock");
-    var styles=getComputedStyle(root);
-    var palette=styles.getPropertyValue(boot?"--boot-edge":"--bg").trim();
-    if(palette==="var(--bg)")palette=styles.getPropertyValue("--bg").trim();
-    var color=palette|| (boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":active==="bw"?"#000000":chromeColors[active]):chromeColors[active])||chromeColors.bw;
+    var color=boot?(active==="kaoruko"?"#d8b6c1":active==="naruto"?"#040203":"#000000"):(chromeColors[active]||chromeColors.bw);
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
   if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate"))root.classList.add("naruto-intro-covered");
 })();
 </script>
-<link rel="stylesheet" href="/static/style.css" onload="window.rlSyncChromeColor?.()">
+<link rel="stylesheet" href="/static/style.css">
 <noscript><style>main{visibility:visible!important}.reveal-item{opacity:1!important}#loadingScreen{display:none}</style></noscript>
 <style>
 html.boot-recovered #loadingScreen{display:none!important}
@@ -398,7 +393,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
     <small>You can change the app theme later without changing its installed icon.</small>
   </section>
   <div class="install-guide" data-install-platform="ios">
-    <h2>Install on iPhone</h2>
+    <h2>Install on iPhone or iPad</h2>
     <p class="install-guide-intro">Use Safari. If you're in another app's browser, open this link in Safari first.</p>
     <ol class="install-steps">
       <li><span class="install-step-num">1</span><div><strong>Tap Share</strong><p>Find the share icon in Safari's toolbar or menu.</p></div><span class="install-step-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 19V4m-5 5 5-5 5 5M10 12H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V14a2 2 0 0 0-2-2h-2"/></svg></span></li>
