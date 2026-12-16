@@ -242,6 +242,7 @@ type statsCache struct {
 	snapshot *statsSnapshot
 	inFlight chan struct{}
 	retryAt time.Time
+	failures int
 	lastErr error
 	peaks []HistoricalPeak
 	peakChecked *statsSnapshot
@@ -261,6 +262,15 @@ func statsTTL() time.Duration {
 		}
 	}
 	return 15*time.Second
+}
+
+// Bound upstream retries during outages, while retaining the last verified snapshot.
+func statsRecoveryDelay(failures int) time.Duration {
+ switch {
+ case failures<=1:return 15*time.Second
+ case failures==2:return 30*time.Second
+ default:return 60*time.Second
+ }
 }
 
 func (a *App) fetchStatsSnapshot() (*statsSnapshot, error) {
@@ -309,9 +319,11 @@ func (a *App) sharedStats(ctx context.Context) (*statsSnapshot, bool, error) {
 				if err == nil {
 					c.snapshot = snapshot
 					c.retryAt = time.Time{}
+					c.failures = 0
 				} else {
 					log.Printf("Statistics refresh failed: %v", err)
-					c.retryAt = time.Now().Add(15*time.Second)
+					if c.failures<3 {c.failures++}
+					c.retryAt = time.Now().Add(statsRecoveryDelay(c.failures))
 				}
 				c.lastErr = err
 				c.inFlight = nil
@@ -1224,7 +1236,7 @@ func perfSnapshot(a *App) map[string]interface{} {
  cache:=map[string]interface{}{"ttl_seconds":statsTTL().Seconds(),"available":false}
  if a.stats.mu.TryLock(){
   if a.stats.snapshot!=nil {cache["available"]=true;cache["age_seconds"]=time.Since(a.stats.snapshot.fetchedAt).Seconds()}
-  cache["refreshing"]=a.stats.inFlight!=nil;cache["last_refresh_failed"]=a.stats.lastErr!=nil
+  cache["refreshing"]=a.stats.inFlight!=nil;cache["last_refresh_failed"]=a.stats.lastErr!=nil;cache["failure_backoff_level"]=a.stats.failures;if !a.stats.retryAt.IsZero(){cache["next_retry_at"]=a.stats.retryAt.UTC()}
   cache["peak_syncing"]=a.stats.peakBusy;cache["peak_status"]=a.stats.peakStatus
   a.stats.mu.Unlock()
  }else{cache["busy"]=true}
