@@ -1485,6 +1485,12 @@ func main() {
    Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
    SuspiciousCounters *int64 `json:"suspicious_counters"`
    ProbableResetIntervals *int64 `json:"probable_reset_intervals"`
+   SeasonCoverage *struct {
+    CalendarSeason24 int64 `json:"calendar_season24"`
+    CalendarSeason25 int64 `json:"calendar_season25"`
+    TransitionUnknown int64 `json:"transition_unknown"`
+    RemainingUnknown int64 `json:"remaining_unknown"`
+   } `json:"season_coverage"`
    CounterDetails []struct {
     PlaylistID int `json:"playlist_id"`
     MatchesPlayed int64 `json:"matches_played"`
