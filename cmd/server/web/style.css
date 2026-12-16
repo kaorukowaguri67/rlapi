@@ -2897,8 +2897,8 @@ html[data-motion="off"] :is(.history-speed-toggle span,.history-rank-guide,.hist
 #pwaNote{font-size:12px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
 .pwa-connection{padding:10px 12px;margin:8px 0;border:1px solid #d6b24d80;border-radius:10px;background:var(--panel);color:#e8c677;font-size:12px;line-height:1.4}
 @media(display-mode:standalone){html{overscroll-behavior-y:none}}
-/* Native-feeling page transitions. Keep the tab bar and the theme background still. */
-:root{--motion-page-out:150ms;--motion-page-in:270ms}
-@media(max-width:700px){#personalDashboard.mobile-view-changing{pointer-events:none}html[data-app-mode="standalone"] main:has(.personal-dashboard){padding-top:max(12px,env(safe-area-inset-top))}}
+/* Staggered mobile card entrances; keep the background and navigation stationary. */
+:root{--motion-card-enter:360ms}
+@media(max-width:700px){html[data-app-mode="standalone"] main:has(.personal-dashboard){padding-top:max(12px,env(safe-area-inset-top))}}
 #pwaMode{color:var(--muted);font-size:12px;line-height:1.4}
 #pwaMode:empty{display:none}
