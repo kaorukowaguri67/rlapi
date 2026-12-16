@@ -1331,10 +1331,12 @@ func main() {
 	mux.HandleFunc("GET /debug/twitch-preview", ownerDashboardOnly(twitchLivePreviewHandler))
 	mux.HandleFunc("POST /debug/twitch-preview", ownerDashboardOnly(twitchLivePreviewHandler))
 
-	mux.Handle("GET /badges/", http.StripPrefix(
-		"/badges/",
-		http.FileServer(http.Dir("./badge")),
-	))
+	badgeFiles := http.StripPrefix("/badges/", http.FileServer(http.Dir("./badge")))
+	mux.Handle("GET /badges/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") { http.NotFound(w, r); return }
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		badgeFiles.ServeHTTP(w, r)
+	}))
 
 	// Theme artwork (katana, backgrounds, peak-card decorations).
 	mux.Handle("GET /assets/", assetsHandler())
