@@ -40,8 +40,9 @@ html.mobile-install-gate{overflow-x:hidden}
   // A social-browser round trip can recreate an iOS standalone document.
   // Consume only a recent, explicit external-link handoff, not a normal launch.
   try{
-    var handoff=Number(sessionStorage.getItem("rlExternalHandoffV1"));
+    var handoff=Math.max(Number(sessionStorage.getItem("rlExternalHandoffV1")),Number(localStorage.getItem("rlExternalHandoffV1")));
     sessionStorage.removeItem("rlExternalHandoffV1");
+    localStorage.removeItem("rlExternalHandoffV1");
     if((navigator.standalone===true||matchMedia("(display-mode: standalone)").matches)&&handoff>0&&Date.now()>=handoff&&Date.now()-handoff<1800000){
       root.classList.add("external-resume");
     }
