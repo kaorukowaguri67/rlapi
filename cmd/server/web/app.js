@@ -3101,7 +3101,7 @@ function initPersonalDashboard(){
    return;
   }
   busy=true;
-  const animated=mobileMedia.matches&&view!=="history"&&!reduceMotion&&!document.hidden&&!rlPerf.isolated("css");
+  // Mobile tab changes are atomic: no opacity or staggered card entry.
   try{
   stopCardEntrance();
   const old=current;
@@ -3119,8 +3119,7 @@ function initPersonalDashboard(){
   const scrollTop=view==="overview"&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav"))?overviewScroll:0;
   window.scrollTo({top:scrollTop,left:0,behavior:"instant"});
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
-  if(animated)startCardEntrance();
-  else if(!mobileMedia.matches){
+  if(!mobileMedia.matches){
    await new Promise(resolve=>requestAnimationFrame(resolve));
    for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
   }
@@ -4433,13 +4432,15 @@ function initRecordedHistory(){
   playTimer=requestAnimationFrame(frame);
  }
  $("historyPlayPause").addEventListener("click",()=>play(false));$("historyReplay").addEventListener("click",()=>{stop();play(true);});
- if("ResizeObserver" in window){let width=plot.clientWidth,height=plot.clientHeight;new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===width&&h===height)return;width=w;height=h;if(playTimer===null&&!replayActive)render();}).observe(plot);}
+ let observedPlotWidth=plot.clientWidth,observedPlotHeight=plot.clientHeight;
+ if("ResizeObserver" in window){new ResizeObserver(()=>{const w=plot.clientWidth,h=plot.clientHeight;if(w===observedPlotWidth&&h===observedPlotHeight)return;observedPlotWidth=w;observedPlotHeight=h;if(w>0&&h>0&&playTimer===null&&!replayActive)render();}).observe(plot);}
  if("IntersectionObserver" in window){new IntersectionObserver(entries=>{for(const entry of entries){if(entry.target!==plot)continue;const next=entranceVisibility(entranceArmed,graphInView,entry.isIntersecting?entry.intersectionRatio:0);entranceArmed=next.armed;graphInView=next.inView;if(!graphInView)stopEntrance();else maybeEntrance();}},{threshold:[0,.05,.25]}).observe(plot);}
  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopEntrance();else{if(!custom&&playTimer===null&&!replayActive&&Date.now()-viewNow>=60000)render();maybeEntrance();}});
  document.addEventListener("rl:scroll-unlocked",maybeEntrance);
  let analyticsGraphOptions={compare:false,dynamic:true,ranks:true,peakScale:false};
  document.addEventListener("rl:dashboard-before-view",e=>{
   stopEntrance();stop();clearReplay();
+  if(window.matchMedia("(max-width:700px)").matches)entranceArmed=false;
   const previous=$("personalDashboard")?.dataset.view;
   if(e.detail.view==="overview"){if(custom){custom=null;setRangeButtons();}closeRange();}
   if(previous==="analytics")analyticsGraphOptions={compare,dynamic,ranks,peakScale};
@@ -4448,7 +4449,7 @@ function initRecordedHistory(){
   for(const [id,val] of [["historyCompare",compare],["historyColors",dynamic],["historyRanks",ranks],["historyPeakScale",peakScale]])$(id).setAttribute("aria-pressed",String(val));
   $("historyPeakScale").textContent=peakScale?"Peak: Full":"Peak: Smart";
  });
- document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){if(e.detail.view==="history")render();else requestAnimationFrame(render);}});
+ document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){observedPlotWidth=plot.clientWidth;observedPlotHeight=plot.clientHeight;render();}});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  render();const initialHistoryRequest=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
  return initialHistoryRequest;

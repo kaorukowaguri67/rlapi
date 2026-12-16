@@ -74,7 +74,7 @@ test('PWA never intercepts private or live API requests',async()=>{
  assert.equal(await (await request('/','GET','navigate')).text(),'offline');
 });
 
-test('mobile cards rise in visual order, staggered, without fading the page',async()=>{
+test('mobile tab switches keep cards visible without competing entrance effects',async()=>{
  const start=js.indexOf(' function stopCardEntrance()'),end=js.indexOf(' document.querySelectorAll("[data-dashboard-view]")',start);
  assert.ok(start>0&&end>start);
  const calls=[],cancelled=[],classes=new Set();
@@ -87,16 +87,17 @@ test('mobile cards rise in visual order, staggered, without fading the page',asy
  const source={dataset:{},closest:()=>true};
  await run.change('history',source);
  assert.equal(host.dataset.view,'history');
- assert.equal(calls.map(x=>x.id).join(','),'upper,lower');
- assert.equal(calls[0].delay,0);
- assert.equal(calls[1].delay,55);
- assert.equal(calls[0].frames[0].translate,'0 26px');
- assert.equal(calls[0].frames.at(-1).translate,'0 0');
- assert.equal(calls[0].fill,'backwards');
+ assert.equal(calls.length,0);
  await run.change('rankings',source);
  assert.equal(host.dataset.view,'rankings');
- assert.equal(cancelled.join(','),'upper,lower');
- assert.equal(calls.at(-1).id,'rank');
+ assert.equal(calls.length,0);
+ await run.change('analytics',source);
+ assert.equal(host.dataset.view,'analytics');
+ assert.equal(calls.length,0);
+ await run.change('overview',source);
+ assert.equal(host.dataset.view,'overview');
+ assert.equal(calls.length,0);
+ assert.equal(cancelled.length,0);
 });
 
 test('installed app uses dark theme chrome consistently from startup',()=>{
