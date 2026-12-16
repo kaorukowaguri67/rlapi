@@ -384,7 +384,8 @@ const rlPerf=(()=>{
       if(details&&flaggedTotal>details.length)detailLines.push("Showing "+details.length+" of "+flaggedTotal+" flagged intervals.");
       out.textContent=[issues?"WARNING · Integrity issues detected":d.probable_reset_intervals>0?"REVIEW · Probable season reset, verification pending":s.total?"PASS · No checked integrity issues":"UNKNOWN · No records",
        "Suspicious counter intervals: "+(d.suspicious_counters??"Not checked"),"Probable reset intervals: "+(d.probable_reset_intervals??"Not checked"),"Stored records: "+s.total.toLocaleString(),"Invalid records: "+s.invalid_rows,"Invalid confirmations: "+s.invalid_confirmations,
-       "Duplicate timestamps (extra rows): "+d.duplicate_timestamp_rows,"Unknown season: "+s.unknown_season_rows+" (legacy or unverified)",
+       "Duplicate timestamps (extra rows): "+d.duplicate_timestamp_rows,"Missing stored season labels: "+s.unknown_season_rows,
+       ...(d.season_coverage?["Recovered Season 24: "+d.season_coverage.calendar_season24,"Recovered Season 25: "+d.season_coverage.calendar_season25,"Still unknown: "+d.season_coverage.remaining_unknown+" (transition: "+d.season_coverage.transition_unknown+")"]:["Calendar coverage: Not available on active Worker"]),
        "Oldest: "+date(s.oldest),"Newest: "+date(s.newest),...d.playlists.map(p=>({10:"1v1",11:"2v2",13:"3v3"}[p.playlist_id]||"Unknown playlist")+" · "+p.total+" records · latest "+date(p.newest)),"Scanned: "+date(d.sampled_at),...detailLines,"","No records modified."].join("\n");
     }catch(e){out.textContent="Scan unavailable: "+e.message;}
     finally{clearTimeout(timer);button.disabled=false;}
