@@ -2979,6 +2979,24 @@ html.mobile-install-gate body.modal-open #installGate{filter:blur(5px)}
 @media(prefers-reduced-motion:no-preference){.install-icon-options button{transition:background .2s ease,border-color .2s ease,transform .16s ease}.install-icon-options button:active{transform:scale(.96)}}
 /* The root paints the iOS home-indicator safe area, even when a fixed loader
    is clipped to the viewport. Match its edge until the loader has retired. */
-html.boot-scroll-lock{background-color:#000!important}
-html.boot-scroll-lock[data-theme="kaoruko"]{background-color:#d8b6c1!important}
-html.boot-scroll-lock[data-theme="naruto"]{background-color:#040203!important}
+html.boot-scroll-lock{--boot-edge:#000;background:var(--boot-edge)!important}
+html.boot-scroll-lock[data-theme="kaoruko"]{--boot-edge:#d8b6c1}
+html.boot-scroll-lock[data-theme="naruto"]{--boot-edge:#040203}
+/* WebKit can sample the body or the bottommost painted layer rather than
+   the root for the home-indicator area. Paint both during startup. */
+html.boot-scroll-lock body{background:var(--boot-edge)!important}
+@media(display-mode:standalone){
+ html.boot-scroll-lock #loadingScreen:not(.loader-hidden):not([hidden]){
+  bottom:calc(-1 * env(safe-area-inset-bottom,0px));
+ }
+ html.boot-scroll-lock #loadingScreen .loader-text{
+  bottom:calc(2 * env(safe-area-inset-bottom,0px) + 28px);
+ }
+}
+/* Ensure the extra painted strip fades with the loader, not after it. */
+html.boot-scroll-lock[data-theme="kaoruko"] #loadingScreen{
+ background:radial-gradient(ellipse at 50% 48%,#f0dde2 0%,#d8b6c1 75%);
+}
+html.boot-scroll-lock[data-theme="kaoruko"] .bg-layer{opacity:0}
+html.boot-scroll-lock[data-theme="kaoruko"] body.revealed .bg-kaoruko{opacity:1}
+
