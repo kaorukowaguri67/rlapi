@@ -2010,8 +2010,8 @@ function updateFeatured(peak,currentSkill) {
   const record=document.getElementById("peakRecord"),date=new Date(peak.first_recorded_at);
   record.title=(peak.season||"Season unknown")+" · First recorded "+formatRecordedDate(peak.first_recorded_at);
   record.textContent=(peak.season||"Season unknown").replace(/^Season /,"S")+" · "+(peak.first_recorded_at&&!Number.isNaN(date.getTime())?date.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"Date unavailable");
-  document.getElementById("peakEmblem").dataset.rankTier=String(peak.tier);
-  document.getElementById("peakEmblem").replaceChildren(rankBadgeImage(Number(peak.tier)));
+  const emblem=document.getElementById("peakEmblem"),tier=String(peak.tier);
+  if(emblem.dataset.rankTier!==tier||!emblem.firstElementChild){emblem.dataset.rankTier=tier;emblem.replaceChildren(rankBadgeImage(Number(peak.tier)));}
 }
 // Historical peaks must never be populated from current skill statistics.
 function showPeakPlaceholder(status){
@@ -2042,9 +2042,10 @@ function updateRewards(data) {
   const levels=data&&data.RewardLevels;
   const rewardLevel=document.getElementById("rewardLevel"),rawLevel=levels?.SeasonLevel,level=Number(rawLevel),rewardNames=["Unranked","Bronze","Silver","Gold","Platinum","Diamond","Champion","Grand Champion","Supersonic Legend"],rewardTiers=[0,1,4,7,10,13,16,19,22];
   const knownLevel=rawLevel!=null&&rawLevel!==""&&Number.isInteger(level)&&level>=0&&level<rewardNames.length;
-  rewardLevel.replaceChildren();
+  const rewardKey=knownLevel?"tier:"+level:"raw:"+String(rawLevel);
+  if(rewardLevel.dataset.renderKey!==rewardKey){rewardLevel.replaceChildren();rewardLevel.dataset.renderKey=rewardKey;
   if(knownLevel){const badge=rankBadgeImage(rewardTiers[level],"reward-rank-badge");rewardLevel.append(badge,document.createTextNode(level===0?"Unranked":rewardNames[level]+" Rewards"));}
-  else rewardLevel.textContent=rawLevel==null?DASH:formatNumber(rawLevel);
+  else rewardLevel.textContent=rawLevel==null?DASH:formatNumber(rawLevel);}
   rewardLevel.title=knownLevel?"Earned season reward level: "+rewardNames[level]:"Reward tier unavailable";
   document.getElementById("rewardWins").textContent=
     levels&&levels.SeasonLevelWins!==undefined?formatNumber(levels.SeasonLevelWins):DASH;
@@ -2060,6 +2061,8 @@ function updateRewards(data) {
 }
 const historyLiveRanks=new Map();
 const rankDetailModels=new Map();
+const rankCardRenderKeys=new WeakMap();
+function rankCardRenderKey(model,delta=0){return JSON.stringify([model?.skill??null,model?.peak??null,model?.status??null,delta]);}
 let rankEventRows=[],rankEventSeason="",rankAnimationTimer=0,rankSyncRequested=new Map();
 const rankSeenInTab=new Map();
 function recentRankEvent(rows,now,season){
@@ -2091,15 +2094,16 @@ function latestRecordedRankEvent(rows,id,now,season){
 function renderRankDetails(){
   const dialog=document.getElementById("rankDetailsDialog"),grid=document.getElementById("rankDetailsCards");
   if(!dialog?.open||!grid)return;
-  grid.replaceChildren();
   for(const [index,id] of mainPlaylistIDs.entries()){
-    const model=rankDetailModels.get(id);
+    const model=rankDetailModels.get(id),key=rankCardRenderKey(model);
+    const existing=grid.children[index];
+    if(existing&&rankCardRenderKeys.get(existing)===key){paintOverviewWeek(existing,id);continue;}
     const card=model?.skill?makeModeCard(model.skill,index,model.peak,0,model.status):makeUnavailableCard(playlistName(id),index);
     if(!model?.skill)appendModePeak(card,model?.peak,null,model?.status);
-    card.dataset.playlist=String(id);card.classList.add("no-enter");grid.append(card);
+    card.dataset.playlist=String(id);card.classList.add("no-enter");rankCardRenderKeys.set(card,key);if(existing)existing.replaceWith(card);else grid.append(card);
   }
   const season=document.getElementById("currentSeasonLabel")?.textContent||"Current season";
-  document.getElementById("rankDetailsScope").textContent=season+" · Current competitive statistics"+(Array.from(historyLiveRanks.values()).some(r=>r.stale)?" · Cached":"");
+  const scope=document.getElementById("rankDetailsScope"),label=season+" · Current competitive statistics"+(Array.from(historyLiveRanks.values()).some(r=>r.stale)?" · Cached":"");if(scope.textContent!==label)scope.textContent=label;
 }
 function openRankDetails(){
   const dialog=document.getElementById("rankDetailsDialog");if(!dialog)return;
@@ -2150,7 +2154,6 @@ function renderSkills(skills,data) {
   historyLiveRanks.clear();rankDetailModels.clear();
   for(const skill of skills)historyLiveRanks.set(Number(skill.Playlist),{mmr:numericMMR(skill),tier:Number(skill.Tier),streak:Number(skill.WinStreak),stale:!!data.StatsStale});
   const mainModes=document.getElementById("mainModes");
-  mainModes.replaceChildren();
 
   const sorted=skills.slice().sort((a,b)=>Number(a.Playlist)-Number(b.Playlist));
   const byPlaylist=new Map();
@@ -2170,11 +2173,13 @@ function renderSkills(skills,data) {
       if(previous!==undefined) delta=current-previous;
       previousMMR.set(id,current);
     }
-    rankDetailModels.set(id,{skill,peak,status:data.HistoricalPeaksStatus});
-    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier),oldTier=previousCardTier.get(id);if(oldTier===tier&&Number.isFinite(previous)&&current!==null&&previous!==current&&document.getElementById("personalDashboard")?.dataset.view==="overview"&&!document.hidden)animateRankCard(card,previous,current,oldTier,tier);previousCardTier.set(id,tier);}}
+    const model={skill,peak,status:data.HistoricalPeaksStatus};rankDetailModels.set(id,model);
+    const key=rankCardRenderKey(model,delta),existing=mainModes.children[index];
+    if(existing&&rankCardRenderKeys.get(existing)===key){paintOverviewWeek(existing,id);return;}
+    if(skill) {const card=makeModeCard(skill,index,peak,delta,data.HistoricalPeaksStatus);rankCardRenderKeys.set(card,key);if(existing)existing.replaceWith(card);else mainModes.appendChild(card);if(!data.StatsStale){const tier=Number(skill.Tier),oldTier=previousCardTier.get(id);if(oldTier===tier&&Number.isFinite(previous)&&current!==null&&previous!==current&&document.getElementById("personalDashboard")?.dataset.view==="overview"&&!document.hidden)animateRankCard(card,previous,current,oldTier,tier);previousCardTier.set(id,tier);}}
     else {
       const card=makeUnavailableCard(playlistName(id),index);
-      appendModePeak(card,peak,null,data.HistoricalPeaksStatus);mainModes.appendChild(card);
+      appendModePeak(card,peak,null,data.HistoricalPeaksStatus);rankCardRenderKeys.set(card,key);if(existing)existing.replaceWith(card);else mainModes.appendChild(card);
     }
   });
 
