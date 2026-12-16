@@ -249,7 +249,7 @@ test('peak entrance shares Native Flow without blur or sheen',()=>{
 test('personal season picker excludes untracked historical distribution seasons',()=>{
  const start=js.indexOf(' function knownSeasons()'),end=js.indexOf(' function syncSeasonPicker()',start);
  assert.ok(start>0&&end>start);
- const context={confirmedSeason:'Season 25',data:[{season:'Season 24'},{season:'Season 23'}],verifiedPeaks:new Map(),seasonKey:s=>s,seasonSort:(a,b)=>Number(b.slice(7))-Number(a.slice(7))};
+ const context={historySeasonNames:null,syncHistoryCache:()=>{},confirmedSeason:'Season 25',data:[{season:'Season 24'},{season:'Season 23'}],verifiedPeaks:new Map(),seasonKey:s=>s,seasonSort:(a,b)=>Number(b.slice(7))-Number(a.slice(7))};
  const result=vm.runInNewContext(js.slice(start,end)+';selectableSeasons()',context);
  assert.deepEqual(Array.from(result),['Season 25','Season 24']);
 });
@@ -264,7 +264,7 @@ test('rank goal keeps a stable match horizon and batches slider updates',()=>{
 test("installed app has opt-in page zoom and a stationary identity card",()=>{const css=fs.readFileSync("cmd/server/web/style.css","utf8");assert.ok(html.includes("minimum-scale=1, maximum-scale="));assert.ok(html.includes('window.rlApplyPageZoom(pref("rlPageZoom")==="1")'));assert.ok(html.includes('id="dashboardZoom"'));assert.ok(css.includes(".personal-header .profile-card.reveal-item{animation:none!important"));});
 
 test('history row cache is isolated by playlist, season and snapshot identity',()=>{
- const start=js.indexOf(' let historyCacheSource=null;'),end=js.indexOf(' const seasonSort=',start);assert.ok(start>0&&end>start);
+ const start=js.indexOf(' let historyCacheSource=null,'),end=js.indexOf(' const seasonSort=',start);assert.ok(start>0&&end>start);
  const run=vm.runInNewContext('let data=[{playlist_id:11,season:"Season 24"},{playlist_id:11,season:"Season 25"},{playlist_id:10,season:"Season 25"}];const $=()=>null;const preferenceGet=()=>null;'+js.slice(start,end)+';({filtered,seasonRows,scope:s=>selectedSeason=s,replace:v=>data=v})');
  assert.equal(run.filtered(11).length,2);assert.equal(run.filtered(11),run.filtered(11));run.scope("Season 25");assert.equal(run.seasonRows(11).length,1);assert.equal(run.seasonRows(11),run.seasonRows(11));run.scope("Season 24");assert.equal(run.seasonRows(11)[0].season,"Season 24");run.replace([{playlist_id:11,season:"Season 24",mmr:1234}]);assert.equal(run.seasonRows(11)[0].mmr,1234);
 });
@@ -378,3 +378,10 @@ test("contradictory streak and raw rating evidence does not become a result",()=
  assert.equal(classify([prev,next])[0].outcome,"Loss");
  assert.equal(classify([prev,{...next,win_streak:2}])[0].outcome,"Unknown");
 });
+
+ test("season cache stays bounded across many historical seasons",()=>{
+ const start=js.indexOf(' let historyCacheSource=null,'),end=js.indexOf(' const seasonSort=',start);
+ const run=vm.runInNewContext('let data=Array.from({length:20},(_,i)=>({playlist_id:11,season:"Season "+(24+i)}));const $=()=>null;const preferenceGet=()=>null;'+js.slice(start,end)+';({seasonRows,scope:s=>selectedSeason=s,size:()=>historySeasonCache.size,replace:v=>data=v})');
+ for(let i=24;i<44;i++){run.scope("Season "+i);assert.equal(run.seasonRows(11).length,1);assert.ok(run.size()<=6);}
+ run.replace([{playlist_id:11,season:"Season 43",mmr:1234}]);assert.equal(run.seasonRows(11)[0].mmr,1234);assert.equal(run.size(),1);
+ });
