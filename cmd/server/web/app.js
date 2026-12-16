@@ -772,8 +772,10 @@ const THEME_COLORS = {bw:"#050505", kaoruko:"#24151e", naruto:"#030303", purple:
 function preferenceGet(key) {
   try {
     const saved=localStorage.getItem(key);
-    if(saved!==null) return saved;
+    if(saved!==null) {window.rlPreferenceCookieSet?.(key,saved);return saved;}
   } catch (_) {}
+  const durable=window.rlPreferenceCookieGet?.(key);
+  if(durable!=null){try{localStorage.setItem(key,durable);}catch(_){}return durable;}
   try {
     const previous=sessionStorage.getItem(key);
     if(previous!==null) {
@@ -785,6 +787,7 @@ function preferenceGet(key) {
 function preferenceSet(key,value) {
   try { localStorage.setItem(key,value); } catch (_) {}
   try { sessionStorage.setItem(key,value); } catch (_) {}
+  window.rlPreferenceCookieSet?.(key,value);
 }
 function unlockedThemes() {
   if(window.rlPWAThemeContext==="app"||window.rlPWAThemeContext==="install")return SECRET_THEMES.slice();
@@ -942,9 +945,10 @@ function fxSetup() {
   const canvas=document.getElementById("fxCanvas");
   const ctx=canvas.getContext("2d");
   const dpr=Math.min(window.devicePixelRatio||1,1.5);
-  const w=window.innerWidth,h=window.innerHeight;
-  canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
   canvas.style.display="block";
+  const rect=canvas.getBoundingClientRect();
+  const w=rect.width||window.innerWidth,h=rect.height||window.innerHeight;
+  canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.lineJoin="round"; ctx.lineCap="round";
   return {canvas,ctx,w,h};
@@ -1161,6 +1165,7 @@ async function playScroll(onPeak,artwork) {
     fx.paperH=fx.paper.offsetHeight;
     renderScroll(fx,0,performance.now());
     await tween(SC_FADE_IN,u=>{ fx.root.style.opacity=String(u); });
+    setThemeTransitionEdge("#000000");
     await tween(SC_APPEAR,u=>{
       const e=easeOut(u,2);
       fx.scroll.style.opacity=String(e);
@@ -1171,6 +1176,7 @@ async function playScroll(onPeak,artwork) {
     apply(); /* theme is applied underneath the fully open scroll */
     await Promise.all([tween(SC_HOLD,(u,ts)=>renderScroll(fx,1,ts)),themeSettled(artwork)]);
     await tween(SC_ROLLUP,(u,ts)=>renderScroll(fx,1-easeInOut(u),ts));
+    setThemeTransitionEdge("");
     await tween(SC_FADE_OUT,u=>{ fx.root.style.opacity=String(1-u); });
   } finally {
     apply(); /* only reached early if something threw */
@@ -1249,11 +1255,13 @@ function renderRibbon(ctx,w,h,t,st) {
   if(t>=RB_EXPAND&&t<=revealStart){
     if(!st.covered){
       st.covered=true;
+      setThemeTransitionEdge("#f2bccd");
       ctx.fillStyle="#f2bccd";
       ctx.fillRect(0,0,w,h);
     }
     return;
   }
+  if(st.covered){st.covered=false;setThemeTransitionEdge("");}
   ctx.clearRect(0,0,w,h);
   const g=st.geometry ||= ribbonGeom(w,h);
   const head=easeOut(t/RB_HEAD,2.2);
@@ -1300,6 +1308,11 @@ function playRibbon(onPeak) {
 let fxBusy=false;
 let queuedTheme;
 let themeScrollRelease=null;
+function setThemeTransitionEdge(color){
+ const root=document.documentElement;
+ if(color)root.style.setProperty("--theme-transition-edge",color);else root.style.removeProperty("--theme-transition-edge");
+ window.rlSyncChromeColor?.();
+}
 function lockThemeScroll(){
  if(themeScrollRelease)return;
  const root=document.documentElement,body=document.body;
@@ -1315,6 +1328,7 @@ function lockThemeScroll(){
  window.addEventListener("keydown",blockKey,true);
  themeScrollRelease=()=>{
   root.classList.remove("theme-scroll-lock");
+  setThemeTransitionEdge("");
   if(prior)body.style.setProperty("--theme-lock-y",prior,priority);else body.style.removeProperty("--theme-lock-y");
   window.removeEventListener("wheel",block,true);window.removeEventListener("touchmove",block,true);window.removeEventListener("keydown",blockKey,true);
   window.scrollTo({left:x,top:y,behavior:"instant"});
