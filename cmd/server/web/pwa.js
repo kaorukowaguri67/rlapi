@@ -90,7 +90,7 @@
  update?.addEventListener("click",()=>{if(!registration?.waiting)return;requested=true;update.disabled=true;status("Applying update…");registration.waiting.postMessage({type:"RL_PWA_ACTIVATE"});setTimeout(()=>{if(requested){requested=false;update.disabled=false;status("Close and reopen the app to finish updating.");}},8000);});
  navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"}).then(reg=>{
   registration=reg;showUpdate();reg.addEventListener("updatefound",()=>{const worker=reg.installing;worker?.addEventListener("statechange",()=>{if(worker.state==="installed"&&navigator.serviceWorker.controller)showUpdate();});});
-  const check=()=>{if(!document.hidden&&Date.now()-lastUpdate>300000){lastUpdate=Date.now();reg.update().catch(()=>{});}};
+  const check=()=>{if(!document.hidden&&navigator.onLine!==false&&Date.now()-lastUpdate>300000){lastUpdate=Date.now();reg.update().catch(()=>{lastUpdate=0;});}};
   document.addEventListener("visibilitychange",check);window.addEventListener("online",check);check();
  }).catch(()=>status("Offline installation support is unavailable in this browser."));
 })();

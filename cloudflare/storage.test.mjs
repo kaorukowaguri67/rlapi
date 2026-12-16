@@ -29,7 +29,7 @@ test("private routes and legacy writes fail closed",async()=>{
  assert.equal((await call("/add-player?name=a")).status,405);
 });
 test("atomic duplicate protection and read-only diagnostics",async()=>{
- const snapshot={player_id:"p",records:[10,11,13].map(playlist_id=>({playlist_id,mmr:1200,matches_played:20})),observed_at:Math.floor(Date.now()/1000)-100};
+ const snapshot={player_id:"p",records:[10,11,13].map(playlist_id=>({playlist_id,mmr:1200,matches_played:20,season:"Season 25"})),observed_at:Math.floor(Date.now()/1000)-100};
  const post=async()=> (await call("/internal/history",snapshot)).json();
  assert.equal((await post()).confirmed,3);
  assert.equal((await post()).confirmed,0);
@@ -50,7 +50,7 @@ test("atomic duplicate protection and read-only diagnostics",async()=>{
  assert.equal(detail.matches_played,1);
  assert.equal(detail.prior_mmr,1200);
  assert.equal(detail.mmr,1200);
- assert.equal(detail.reason,"counter_decrease_unknown_season");
+ assert.equal(detail.reason,"counter_decrease_same_season");
  assert.equal(detail.observed_at,snapshot.observed_at);
  assert.equal(detail.prior_at,snapshot.observed_at-2);
 
@@ -58,7 +58,7 @@ test("atomic duplicate protection and read-only diagnostics",async()=>{
 test("10,005 rows, timestamp ties, concurrent append, cross-page inference",async()=>{
  sql.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10005)
  INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season)
- SELECT 'large',11,100+i/2,1000+i%2,i,'Season 25' FROM n`);
+ SELECT 'large',11,100+(i-1)/2,1000+i%2,i,'Season 25' FROM n`);
  const path="/internal/history?player_id=large";
  assert.equal((await call(path)).status,409);
  let cursor="",count=0;
@@ -143,4 +143,46 @@ test("verified historical season calendar preserves transition uncertainty and r
   assert.deepEqual(empty.season_coverage,{calendar_season24:0,calendar_season25:0,transition_unknown:0,remaining_unknown:0});
  }finally{sql.exec("PRAGMA query_only=OFF");}
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM mmr_history WHERE player_id='calendar' AND season IS NULL").get().n,3);
+});
+
+test("delta carries predecessor evidence, calendar invalidation forces full read",async()=>{
+ const get=async c=>(await call("/internal/history?player_id=delta&cursor="+c)).json();
+ sql.exec("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played) VALUES('delta',11,1798761600,1500,7)");
+ const a=await get("");
+ const cursor=a.revision+"."+a.calendar_revision;
+ assert.equal((await get(cursor)).unchanged,true);
+ assert.equal((await get(a.revision+".0")).history[0].season,"Season 25");
+ sql.exec("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played) VALUES('delta',11,1798761700,1490,8)");
+ const b=await get(cursor);
+ assert.equal(b.append_from,a.revision);
+ assert.equal(b.history.length,1);
+ assert.equal(b.history[0].outcome,"inferred_loss");
+ sql.exec("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played) VALUES('delta',10,1798761500,1400,0)");
+ assert.equal((await get(b.revision+"."+b.calendar_revision)).history.length,3);
+});
+test("auth writes reject blank fields and unconfirmed storage",async()=>{
+ assert.equal((await call("/internal/auth",{refresh_token:"test",device_secret:""})).status,400);
+ const db={prepare:()=>({bind(){return this},run:()=>({success:true,meta:{changes:0}})})};
+ const response=await worker.fetch(new Request("https://example.test/internal/auth",{method:"POST",headers:{Authorization:"Bearer test-only"},body:JSON.stringify({refresh_token:"fixture"})}),{...env,DB:db});
+ assert.equal(response.status,503);
+});
+test("future reset and missing evidence stay separate",async()=>{
+ sql.exec(`INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season)
+ VALUES ('future',10,1900000000,1500,44,'Season 28'),('future',10,1900000100,1430,0,'Season 29'),
+ ('future',10,1900000200,1440,1,'Season 29'),('future',10,1900000300,1420,0,NULL)`);
+ const d=await (await call("/internal/history-integrity?player_id=future")).json();
+ assert.equal(d.confirmed_reset_intervals,1);
+ assert.equal(d.suspicious_counters,1);
+ assert.equal(d.probable_reset_intervals,0);
+});
+test("observer and backup reporter have separate minimal permissions",async()=>{
+ const bindings={...env,MONITOR_SECRET:"read",BACKUP_RECEIPT_SECRET:"write"};
+ const probe=(path,key,body)=>worker.fetch(new Request("https://fixture/internal/"+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+key},body:body&&JSON.stringify(body)}),bindings);
+ assert.equal((await probe("auth","read")).status,401);
+ assert.equal((await probe("monitor","write")).status,401);
+ assert.equal((await probe("backup-receipt","read",{status:"ok"})).status,401);
+ assert.equal((await probe("backup-receipt","write",{status:"ok"})).status,200);
+ const d=await (await probe("monitor","read")).json();
+ assert.equal(d.collectors.find(c=>c.name==="backup").status,"ok");
+ assert.ok(d.collectors.every(c=>!c.failures));
 });

@@ -5,11 +5,12 @@ const files=Object.fromEntries(await Promise.all(['index.html','app.js','style.c
 const now=Math.floor(Date.now()/1000);
 const skills={Skills:[10,11,13].map(Playlist=>({Playlist,Tier:19,Division:2,MMR:70,MatchesPlayed:120,WinStreak:3})),StatsFetchedAt:new Date().toISOString(),HistoricalPeaksStatus:'complete',HistoricalPeaks:[]};
 const history=[{playlist_id:11,mmr:1490,observed_at:now-1200,season:'Season 25',event:'baseline'},{playlist_id:11,mmr:1500,observed_at:now-600,season:'Season 25',event:'single_match',matches_delta:1}];
-for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{width:1440,height:900}}],['iPhone WebKit',webkit,devices['iPhone 13']]]){
+for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{width:1440,height:900}}],['mobile Chromium',chromium,devices['Pixel 7']],['iPhone WebKit',webkit,devices['iPhone 13']]]){
+ if(process.env.TEST_BROWSER&&!name.includes(process.env.TEST_BROWSER))continue;
  const browser=await engine.launch();try{
  const context=await browser.newContext({...options,serviceWorkers:'block'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- if(name.includes('iPhone'))await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
- let revoked=false,historyCalls=0,failHistory=false;
+ if(options.isMobile)await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
+ let revoked=false,historyCalls=0,failHistory=false,append=false;
  await context.route('**/*',async route=>{
   const u=new URL(route.request().url());if(u.hostname!=='rl-stats.test')return route.abort();
   if(u.pathname==='/'||u.pathname==='/stats')return route.fulfill({contentType:'text/html',body:files['index.html'].replaceAll('{{TRACKER_URL}}','#')});
@@ -18,8 +19,12 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
   if(u.pathname==='/mmr-history'){
    historyCalls++;
    if(failHistory)return route.fulfill({status:503});
+   if(append&&u.searchParams.get("cursor")==="3.42")return route.fulfill({json:{
+    success:true,schema_version:3,calendar_revision:42,revision:4,append_from:3,next:null,
+    history:[{...history[1],observed_at:now-30,mmr:1510}]
+   }});
   }
-  const data={'/get-skills':skills,'/mmr-history':{success:true,schema_version:3,revision:3,next:null,history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
+  const data={'/get-skills':skills,'/mmr-history':{success:true,schema_version:3,calendar_revision:42,revision:3,next:null,history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
   if(data)return route.fulfill({json:data});
   return route.fulfill({status:404,body:''});
  });
@@ -27,8 +32,33 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  await page.waitForFunction(()=>document.body.classList.contains('revealed')&&!document.documentElement.classList.contains('boot-scroll-lock'),{},{timeout:45000});
  await page.locator('#dashboardSettings>summary').click();
  await page.locator('#settingsClose').waitFor({state:'visible'});
- const rect=await page.locator('.dashboard-settings-panel').boundingBox();const vp=page.viewportSize();assert.ok(rect.x>=-1&&rect.y>=-1&&rect.x+rect.width<=vp.width+1&&rect.y+rect.height<=vp.height+1,'settings fits viewport');
+ await page.locator(".dashboard-settings-panel").evaluate(panel=>Promise.all(panel.getAnimations().map(a=>a.finished.catch(()=>{}))));
+ const rect=await page.locator('.dashboard-settings-panel').boundingBox();const vp=page.viewportSize();assert.ok(rect.x>=-1&&rect.y>=-1&&rect.x+rect.width<=vp.width+1&&rect.y+rect.height<=vp.height+1,JSON.stringify({name,rect,vp}));
  assert.ok(await page.locator('#settingsClearCache').count());
+ // Exercise native change handlers even when the visual dropdown wraps the select.
+ const controls=await page.locator('#dashboardSettings').evaluate(panel=>{
+  const checked=[];
+  for(const el of panel.querySelectorAll('select:not([hidden])')){
+   const original=el.value;
+   for(const value of [...Array.from(el.options,o=>o.value),original]){
+    el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
+    if(el.value!==value)throw Error(el.id);
+   }
+   checked.push(el.id);
+  }
+  for(const id of ['settingsGraphColors','settingsGraphRanks','settingsReducedMotion','dashboardZoom']){
+   const el=document.getElementById(id),before=el.checked;
+   el.click();if(el.checked===before)throw Error(id);el.click();
+   checked.push(id);
+  }
+  const toggle=document.getElementById("autoStatsRefresh");
+  toggle.click();if(toggle.getAttribute("aria-pressed")!=="true")throw Error("refresh");
+  toggle.click();
+  return checked;
+ });
+ assert.ok(controls.includes('settingsPlaylist')&&controls.includes('settingsStartup'));
+ await page.locator('#settingsClearCache').evaluate(b=>b.click());
+ await page.waitForFunction(()=>!document.getElementById('settingsClearCache').disabled);
  await page.locator('#settingsBackground').click();assert.equal(await page.evaluate(()=>localStorage.getItem('rlBackground')),'0');
  await page.locator('#settingsClose').click();assert.equal(await page.locator('#dashboardSettings').evaluate(e=>e.open),false);
  await page.locator('.dashboard-nav [data-dashboard-view="history"]').click();await page.waitForFunction(()=>document.getElementById('personalDashboard').dataset.view==='history');
@@ -63,6 +93,20 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
   await page.locator('.dashboard-nav [data-dashboard-view="'+view+'"]').click();
   await page.waitForFunction(v=>document.getElementById('personalDashboard').dataset.view===v,view);
  }
+ for(let i=0;i<Number(process.env.SOAK_ROUNDS||0);i++){
+  for(const view of ['history','analytics','rankings','overview']){
+   await page.locator('.dashboard-nav [data-dashboard-view="'+view+'"]').click();
+   await page.waitForFunction(v=>document.getElementById('personalDashboard').dataset.view===v,view);
+   await page.waitForTimeout(400);
+  }
+  if(i%5===0)console.log(name,i,await page.evaluate(()=>({nodes:document.querySelectorAll('*').length,heap:performance.memory?.usedJSHeapSize})));
+ }
+ append=true;
+ await page.evaluate(()=>document.dispatchEvent(new Event('rl:rank-stats-updated')));
+ await page.waitForFunction(()=>document.getElementById("historyCurrent").textContent==="1,510");
+ page.once('dialog',dialog=>dialog.accept());
+ await Promise.all([page.waitForEvent('domcontentloaded'),page.evaluate(()=>document.getElementById('settingsReset').click())]);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('rlBackground')),'1');
  assert.equal(errors.length,0,errors.join('\n'));console.log(name+': PASS');
  }finally{await browser.close();}
 }
