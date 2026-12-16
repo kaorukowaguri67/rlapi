@@ -873,14 +873,25 @@ function updatePicker() {
   const more=document.getElementById("pickMore");
   if(more) more.hidden=allUnlocked()&&window.rlPWAThemeContext!=="app";
 }
+const themeArtworkReady=new Map();
 function prepareThemeArtwork(name) {
   const background=document.querySelector(".bg-"+name);
   if(background)background.classList.add("art-requested");
   if(document.documentElement.classList.contains("debug-entry"))return;
+  if(themeArtworkReady.has(name))return themeArtworkReady.get(name);
   const peak=document.querySelector(".peak-art-"+name);
-  if(!peak || peak.hasAttribute("src"))return;
-  peak.src=peak.dataset.src;
-  return peak.decode?.().catch(()=>{});
+  const pending=[];
+  if(peak){
+    if(!peak.hasAttribute("src"))peak.src=peak.dataset.src;
+    if(typeof peak.decode==="function")pending.push(peak.decode());
+  }
+  if(name==="kaoruko"&&background){
+    const img=new Image();img.src="/assets/bg-kaoruko.jpeg";
+    if(typeof img.decode==="function")pending.push(img.decode());
+  }
+  const ready=Promise.allSettled(pending).then(results=>{if(results.some(r=>r.status==="rejected"))themeArtworkReady.delete(name);});
+  themeArtworkReady.set(name,ready);
+  return ready;
 }
 function applyTheme(name) {
   const next=SECRET_THEMES.indexOf(name)>=0 && isUnlocked(name) ? name : "bw";
