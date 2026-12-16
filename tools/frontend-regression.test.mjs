@@ -165,9 +165,9 @@ test('installation theme is independent from the installed dashboard theme',()=>
  assert.ok(early);
  function evaluate({query='',gate=false,installed=false,boot=false,prefs={}}={}){
   const attributes={},links={},chrome={},storage=new Map(Object.entries(prefs));
-  const root={classList:{contains:c=>gate&&c==='mobile-install-gate'||boot&&c==='boot-scroll-lock',add(){},remove(c){if(c==='boot-scroll-lock')boot=false;}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v,getAttribute:k=>attributes[k]};
+  const root={classList:{contains:c=>gate&&c==='mobile-install-gate'||boot&&c==='boot-scroll-lock',add(){},toggle(){},remove(c){if(c==='boot-scroll-lock')boot=false;}},matches:()=>false,setAttribute:(k,v)=>attributes[k]=v,getAttribute:k=>attributes[k]};
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
-  const document={documentElement:root,querySelector:()=>({setAttribute:(k,v)=>chrome[k]=v}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
+  const document={documentElement:root,addEventListener(){},querySelector:()=>({setAttribute:(k,v)=>chrome[k]=v}),getElementById:id=>({setAttribute:(k,v)=>links[id]=v})};
   const window={matchMedia:()=>({matches:installed})};
   vm.runInNewContext(early,{window,document,localStorage,sessionStorage:{getItem:()=>null},navigator:{standalone:installed},location:{pathname:'/',search:query},URLSearchParams});
   return {window,attributes,links,storage,chrome,root};
@@ -262,3 +262,9 @@ test('rank goal keeps a stable match horizon and batches slider updates',()=>{
 });
 
 test("installed app has opt-in page zoom and a stationary identity card",()=>{const css=fs.readFileSync("cmd/server/web/style.css","utf8");assert.ok(html.includes("minimum-scale=1, maximum-scale="));assert.ok(html.includes('window.rlApplyPageZoom(pref("rlPageZoom")==="1")'));assert.ok(html.includes('id="dashboardZoom"'));assert.ok(css.includes(".personal-header .profile-card.reveal-item{animation:none!important"));});
+
+test('history row cache is isolated by playlist, season and snapshot identity',()=>{
+ const start=js.indexOf(' let historyCacheSource=null;'),end=js.indexOf(' const seasonSort=',start);assert.ok(start>0&&end>start);
+ const run=vm.runInNewContext('let data=[{playlist_id:11,season:"Season 24"},{playlist_id:11,season:"Season 25"},{playlist_id:10,season:"Season 25"}];const $=()=>null;'+js.slice(start,end)+';({filtered,seasonRows,scope:s=>selectedSeason=s,replace:v=>data=v})');
+ assert.equal(run.filtered(11).length,2);assert.equal(run.filtered(11),run.filtered(11));run.scope("Season 25");assert.equal(run.seasonRows(11).length,1);assert.equal(run.seasonRows(11),run.seasonRows(11));run.scope("Season 24");assert.equal(run.seasonRows(11)[0].season,"Season 24");run.replace([{playlist_id:11,season:"Season 24",mmr:1234}]);assert.equal(run.seasonRows(11)[0].mmr,1234);
+});

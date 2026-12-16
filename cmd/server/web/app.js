@@ -3410,7 +3410,8 @@ function initRankingDashboard(){
  async function refresh(){
   if(!shown())return;const id=selected,s=scope(),key=id+"|"+s,now=Date.now();if(key===loadedScope&&now-lastLoad<60000)return;loadedScope=key;lastLoad=now;const seq=++request;
   const get=async url=>{const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("Unavailable");return r.json();};
-  const updateIfCurrent=fn=>value=>{if(seq!==request||selected!==id||scope()!==s)return;fn(value);render();};
+  let pendingRender=false;
+  const updateIfCurrent=fn=>value=>{if(seq!==request||selected!==id||scope()!==s)return;fn(value);if(!pendingRender){pendingRender=true;requestAnimationFrame(()=>{pendingRender=false;if(seq===request&&selected===id&&scope()===s)render();});}};
   await Promise.allSettled([
    get("/rank-distribution?playlist="+id).then(updateIfCurrent(value=>distributions.set(id,value))),
    get("/ranking-history?playlist="+id).then(updateIfCurrent(value=>{if(Array.isArray(value.history))positionHistory.set(id,value.history);})),
@@ -3434,7 +3435,10 @@ function initRecordedHistory(){
  const label=(x,y,text,anchor="start")=>{const el=node("text",{x,y,"text-anchor":anchor,fill:"var(--muted)","font-size":11});el.textContent=text;return el;};
  const set=(id,text)=>{const e=$(id);if(e&&e.textContent!==String(text))e.textContent=text;};
  if(![1,7,30,90].includes(days))days=7;
- const filtered=m=>data.filter(p=>p.playlist_id===m);
+ // History snapshots are replaced atomically on refresh. Reuse read-only filtered arrays.
+ let historyCacheSource=null;const historyPlaylistCache=new Map(),historySeasonCache=new Map();
+ function syncHistoryCache(){if(historyCacheSource===data)return;historyCacheSource=data;historyPlaylistCache.clear();historySeasonCache.clear();}
+ const filtered=m=>{syncHistoryCache();if(!historyPlaylistCache.has(m))historyPlaylistCache.set(m,data.filter(p=>p.playlist_id===m));return historyPlaylistCache.get(m);};
  // One canonical season identity. Empty selection follows the verified current season.
  let selectedSeason="",confirmedSeason="",seasonVerified=false;
  const seasonPicker=$("dashboardSeasonPicker");
@@ -3447,7 +3451,7 @@ function initRecordedHistory(){
   return inferred?{...p,season:inferred,season_from_verified_date:true}:p;
  }
  const activeSeason=()=>selectedSeason==="all"?"":selectedSeason||confirmedSeason;
- const seasonRows=m=>filtered(m).filter(p=>!activeSeason()||seasonKey(p.season)===activeSeason());
+ const seasonRows=m=>{const rows=filtered(m),scope=activeSeason();if(!scope)return rows;const key=m+"|"+scope;if(!historySeasonCache.has(key))historySeasonCache.set(key,rows.filter(p=>seasonKey(p.season)===scope));return historySeasonCache.get(key);};
  const seasonSort=(a,b)=>Number(b.slice(7))-Number(a.slice(7));
  function knownSeasons(){
   return [...new Set([confirmedSeason,...data.map(p=>seasonKey(p.season)),...Array.from(verifiedPeaks.values(),p=>seasonKey(p.season))].filter(s=>s&&Number(s.slice(7))>=24))].sort(seasonSort);
