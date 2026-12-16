@@ -460,6 +460,7 @@ export default {
     const corsHeaders = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
     const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json",...corsHeaders}});
     if (request.method === "OPTIONS") return new Response(null,{headers:corsHeaders});
+    // Persistent theme reset generations (D1); authenticated bridge only.
     if (url.pathname === "/internal/theme-resets") {
       if (!env.AUTH_BRIDGE_SECRET || request.headers.get("Authorization") !== "Bearer "+env.AUTH_BRIDGE_SECRET) return json({error:"Unauthorized"},401);
       try {
