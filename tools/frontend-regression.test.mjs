@@ -90,15 +90,17 @@ test('Native Flow uses one interruptible content animation on every tab',async()
   assert.equal(panels.filter(p=>!p.hidden).length,1);
   assert.equal(calls.at(-1).node,host);
   assert.equal(calls.at(-1).token,'native-flow');
-  assert.equal(calls.at(-1).easing,'cubic-bezier(.25,.7,.25,1)');
-  assert.equal(calls.at(-1).frames[0].transform,'translate3d(0,15px,0)');
-  assert.equal(calls.at(-1).frames[0].opacity,.96);
+  assert.equal(calls.at(-1).easing,'cubic-bezier(.25,.1,.25,1)');
+  assert.equal(calls.at(-1).frames[0].transform,'translate3d(0,22px,0) scale(.98)');
+  assert.equal(calls.at(-1).frames[1].transform,'translate3d(0,0,0) scale(1)');
+  assert.equal(calls.at(-1).frames[0].opacity,.90);
+  assert.equal(calls.at(-1).frames[1].opacity,1);
   assert.equal(events.at(-2),'rl:dashboard-view');
   assert.equal(events.at(-1),'rl:native-flow-settled');
  }
  assert.equal(calls.length,4);
  assert.equal(stops.length,4);
- assert.match(fs.readFileSync("cmd/server/web/style.css","utf8"),/--motion-native-flow:670ms/);
+ assert.match(fs.readFileSync("cmd/server/web/style.css","utf8"),/--motion-native-flow:850ms/);
 });
 
 test('installed app uses dark theme chrome consistently from startup',()=>{

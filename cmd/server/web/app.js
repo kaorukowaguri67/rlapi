@@ -3068,7 +3068,7 @@ function initPersonalDashboard(){
  function stopCardEntrance(){flowGeneration++;uiMotion.stop(host);document.documentElement.classList.remove("native-flow-active");}
  function startNativeFlow(){
   const generation=++flowGeneration;
-  const animation=uiMotion.play(host,[{transform:"translate3d(0,15px,0)",opacity:.96},{transform:"translate3d(0,0,0)",opacity:1}],"native-flow","cubic-bezier(.25,.7,.25,1)");
+  const animation=uiMotion.play(host,[{transform:"translate3d(0,22px,0) scale(.98)",opacity:.90},{transform:"translate3d(0,0,0) scale(1)",opacity:1}],"native-flow","cubic-bezier(.25,.1,.25,1)");
   const finish=()=>{if(generation!==flowGeneration)return;document.documentElement.classList.remove("native-flow-active");document.dispatchEvent(new CustomEvent("rl:native-flow-settled"));};
   if(animation)animation.finished.then(finish,finish);else finish();
  }
