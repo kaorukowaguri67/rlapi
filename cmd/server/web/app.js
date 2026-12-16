@@ -2950,6 +2950,36 @@ function initPersonalDashboard(){
  const host=document.getElementById("personalDashboard");if(!host)return;
  const panels=[...host.querySelectorAll("[data-dash-panel]")],nav=[...document.querySelectorAll(".dashboard-nav [data-dashboard-view]")],settings=document.getElementById("dashboardSettings"),range=document.getElementById("dashboardDefaultRange"),entrance=document.getElementById("dashboardEntrance");
  let current="overview",busy=false,overviewScroll=0,returnFocus=null;
+// The phone layout reuses the actual nav and Twitch link, not cloned controls or IDs.
+// Restore their original DOM positions on desktop; all existing listeners survive.
+ const mobileMedia=window.matchMedia("(max-width:700px)");
+ const navRoot=nav[0]?.closest(".dashboard-nav"),navHome=document.createComment("dashboard navigation home");
+ const header=host.parentElement?.querySelector(".personal-header"),live=document.getElementById("twitchLive"),liveHome=document.createComment("Twitch live home");
+ const mobileTitle=document.createElement("div"),mobileHeading=document.createElement("h2");
+ mobileTitle.className="mobile-view-title";mobileTitle.hidden=true;mobileTitle.append(mobileHeading);
+ if(navRoot)navRoot.before(navHome);
+ if(live)live.before(liveHome);
+ if(header)header.append(mobileTitle);
+ function syncMobileShell(){
+   const phone=mobileMedia.matches;
+   if(navRoot){
+     if(phone&&navRoot.parentNode!==document.body)document.body.append(navRoot);
+     if(!phone&&navHome.parentNode&&navRoot.parentNode!==navHome.parentNode)navHome.after(navRoot);
+     navRoot.classList.toggle("mobile-dashboard-nav",phone);
+   }
+   mobileTitle.hidden=!phone||current==="overview";
+   if(phone&&current!=="overview"){
+     const active=nav.find(b=>b.dataset.dashboardView===current);
+     const glyph=active?.querySelector("svg")?.cloneNode(true);
+     mobileHeading.replaceChildren(...(glyph?[glyph]:[]),current[0].toUpperCase()+current.slice(1));
+     if(live&&live.parentNode!==mobileTitle)mobileTitle.append(live);
+   }else if(live&&liveHome.parentNode&&live.parentNode!==liveHome.parentNode)liveHome.after(live);
+   if(header)header.dataset.mobileView=phone?current:"";
+ }
+ if(mobileMedia.addEventListener)mobileMedia.addEventListener("change",syncMobileShell);
+ else mobileMedia.addListener?.(syncMobileShell);
+ syncMobileShell();
+
  async function change(view,source){
   if(busy||!["overview","history","rankings","analytics"].includes(view))return;
   if(view===current){
@@ -2962,7 +2992,7 @@ function initPersonalDashboard(){
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
   document.dispatchEvent(new CustomEvent("rl:dashboard-before-view",{detail:{view}}));
-  current=view;host.dataset.view=view;
+  current=view;host.dataset.view=view;syncMobileShell();
   for(const p of panels)p.hidden=!dashboardVisible(p.dataset.dashPanel,view);
   for(const b of nav){if(b.dataset.dashboardView===view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");}
   for(const b of host.querySelectorAll(".dashboard-more[data-dashboard-view]")){
@@ -2970,14 +3000,15 @@ function initPersonalDashboard(){
    b.setAttribute("aria-expanded",String(expanded));
    if(b.closest(".dashboard-chart")){const label=b.querySelector(".dash-expand-label");if(label)label.textContent=expanded?"Back":"Expand";b.setAttribute("aria-label",expanded?"Back to overview":"Expand graph");}else if(b.classList.contains("overview-more-icon")){const label=expanded?"Back to overview":b.dataset.actionLabel;b.setAttribute("aria-label",label);b.title=label;const path=b.querySelector("path");if(path)path.setAttribute("d",expanded?"m14 6-6 6 6 6M8 12h12":"M4 12h16m-6-6 6 6-6 6");}
   }
-  if(view==="overview")window.scrollTo(0,overviewScroll);
+  if(view==="overview")window.scrollTo(0,mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")?0:overviewScroll);
   else window.scrollTo(0,0);
   document.dispatchEvent(new CustomEvent("rl:dashboard-view",{detail:{view}}));
   await new Promise(resolve=>requestAnimationFrame(resolve));
-  for(const panel of panels)if(!panel.hidden)uiMotion.fade(panel,"release",.45);
+  for(const panel of panels)if(!panel.hidden){if(mobileMedia.matches){const rect=panel.getBoundingClientRect();if(rect.top<window.innerHeight&&rect.bottom>0)uiMotion.play(panel,[{opacity:.6,translate:"0 7px"},{opacity:1,translate:"0 0"}],"panel");}else uiMotion.fade(panel,"release",.45);}
+  if(mobileMedia.matches&&!mobileTitle.hidden)uiMotion.play(mobileTitle,[{opacity:.65,translate:"0 4px"},{opacity:1,translate:"0 0"}],"menu");
   if(["history","analytics"].includes(view)&&source?.dataset.historyTarget){document.dispatchEvent(new CustomEvent("rl:history-target",{detail:{target:source.dataset.historyTarget}}));document.getElementById(source.dataset.historyTarget)?.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"start"});}
   if(view==="analytics"&&!source?.dataset.historyTarget)window.scrollTo(0,0);
-  if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected)returnFocus.focus({preventScroll:true});
+  if(view==="overview"&&returnFocus instanceof HTMLElement&&returnFocus.isConnected&&!(mobileMedia.matches&&source?.closest(".mobile-dashboard-nav")))returnFocus.focus({preventScroll:true});
   else if(source&&host.contains(source)&&!source.dataset.historyTarget)host.querySelector(view==="rankings"?".dashboard-board .dashboard-more":".dashboard-chart .dashboard-more")?.focus({preventScroll:true});
   busy=false;
  }
