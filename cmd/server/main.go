@@ -31,7 +31,7 @@ import (
 	"github.com/dank/rlapi"
 )
 
-//go:embed web/index.html web/style.css web/app.js web/rl-shield.webp web/rl-shield-padded.svg
+//go:embed web/index.html web/style.css web/app.js web/rl-shield.webp web/rl-shield-padded.svg web/manifest.webmanifest web/sw.js web/pwa-offline.html web/pwa.js
 var dashboardFiles embed.FS
 
 var rankPlayerID = os.Getenv("RL_PLAYER_ID")
@@ -1258,7 +1258,7 @@ func main() {
 	// Content-derived URLs ensure every deployed frontend revision gets a new
 	// cache key, while unchanged assets can still be served from browser cache.
 	versionedHTML := string(dashboardHTML)
-	for _, name := range []string{"style.css", "app.js", "rl-shield.webp", "rl-shield-padded.svg"} {
+	for _, name := range []string{"style.css", "app.js", "rl-shield.webp", "rl-shield-padded.svg", "pwa.js"} {
 		data, err := dashboardFiles.ReadFile("web/" + name)
 		if err != nil {
 			log.Fatal(err)
@@ -1296,6 +1296,7 @@ func main() {
 		_, _ = io.WriteString(w, strings.ReplaceAll(page, "{{TRACKER_URL}}", trackerURL()))
 	}
 
+	registerPWA(mux, versionedHTML)
 	mux.HandleFunc("GET /", dashboardHandler)
 	mux.HandleFunc("GET /stats", dashboardHandler)
 	mux.HandleFunc("GET /debug", dashboardHandler)
