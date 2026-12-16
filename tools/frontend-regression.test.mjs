@@ -138,3 +138,15 @@ test('Twitch preview never masquerades as genuine live status',()=>{
  render({live:true,preview:true});assert.equal(label.textContent,'LIVE');assert.equal(link.dataset.preview,'false');
  render({live:false,preview:false});assert.equal(link.hidden,true);
 });
+
+test('Smart Fit stays enabled across graph modes and range analysis has no zoom action',()=>{
+ assert.ok(!/\b(smartFit|setSmart|smartButton|historySmartFit|raZoom)\b/.test(js));
+ assert.ok(!js.includes('Zoom to range'));
+ assert.ok(js.includes('const axisModes=compare?[10,11,13]:[mode]'));
+ assert.ok(js.includes('const axis=smartTimeScale(start,end,'));
+ assert.ok(js.includes('function resetViewport(){autoFit=true;zoom=1;pan=1;}'));
+ assert.ok(js.includes('$("historyZoomReset").addEventListener("click",()=>{resetViewport();render();})'));
+ assert.ok(js.includes('$("historyZoomIn").addEventListener'));
+ assert.ok(js.includes('$("raStart").addEventListener'));
+ assert.ok(js.includes('$("raEnd").addEventListener'));
+});
