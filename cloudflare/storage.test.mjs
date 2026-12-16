@@ -107,3 +107,20 @@ test("health reports distinguish unobserved schedules and retained failures",asy
  assert.equal(mmr.status,"ok");
  assert.deepEqual(mmr.failures.map(f=>f.status),["unconfirmed","network_error"]);
 });
+
+test("synchronized reset evidence remains probable and does not modify history",async()=>{
+ sql.exec(`INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played)
+ VALUES ('reset',10,100,1044,236),('reset',11,101,1776,969),('reset',13,102,1242,16),
+ ('reset',10,200,1011,0),('reset',11,200,1660,0),('reset',13,200,1194,0),
+ ('reset',10,300,1000,12),('reset',10,400,990,0)`);
+ sql.exec("PRAGMA query_only=ON");
+ let d;
+ try{d=await (await call("/internal/history-integrity?player_id=reset")).json();}
+ finally{sql.exec("PRAGMA query_only=OFF");}
+ assert.equal(d.summary.total,8);
+ assert.equal(d.summary.unknown_season_rows,8);
+ assert.equal(d.probable_reset_intervals,3);
+ assert.equal(d.suspicious_counters,2);
+ assert.equal(d.counter_details.filter(p=>p.reason==="probable_season_reset").length,3);
+ assert.equal(d.counter_details.filter(p=>p.reason==="counter_decrease_unknown_season").length,1);
+});
