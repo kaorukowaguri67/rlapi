@@ -65,11 +65,23 @@ window.cakeFallback=function(img){
 /* Apply the saved theme before first paint so there is no flash. */
 (function(){
   var t="bw";
+  // Only non-sensitive appearance preferences; never credentials or API data.
+  var durableKeys=["rlTheme","rlPwaTheme","rlInstallTheme","rlUnlockedThemes","rlThemeUnlocked","rlMotion","rlDefaultHistoryRange","rlGraphEntrance"];
+  window.rlPreferenceCookieGet=function(key){
+    if(durableKeys.indexOf(key)<0)return null;
+    try{var prefix=key+"=";var entry=document.cookie.split(";").map(function(v){return v.trim();}).find(function(v){return v.indexOf(prefix)===0;});return entry?decodeURIComponent(entry.slice(prefix.length)):null;}catch(_){return null;}
+  };
+  window.rlPreferenceCookieSet=function(key,value){
+    if(durableKeys.indexOf(key)<0)return;
+    try{document.cookie=key+"="+encodeURIComponent(value)+"; Max-Age=34560000; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
+  };
   function pref(key){
       try {
         var saved=localStorage.getItem(key);
-        if(saved!==null) return saved;
+        if(saved!==null){window.rlPreferenceCookieSet(key,saved);return saved;}
       }catch(e){}
+      var durable=window.rlPreferenceCookieGet(key);
+      if(durable!==null){try{localStorage.setItem(key,durable);}catch(_){}return durable;}
       try {
         var previous=sessionStorage.getItem(key);
         if(previous!==null){
@@ -99,7 +111,7 @@ window.cakeFallback=function(img){
     window.rlPWAIconTheme=selected;
     if(gate){
       t=selected;
-      try{localStorage.setItem("rlInstallTheme",selected);}catch(e){}
+      try{localStorage.setItem("rlInstallTheme",selected);}catch(e){} window.rlPreferenceCookieSet("rlInstallTheme",selected);
     }else{
       var appTheme=pref("rlPwaTheme");
       if(valid(appTheme))t=appTheme;
@@ -129,6 +141,7 @@ window.cakeFallback=function(img){
         if(palette&&window.CSS&&window.CSS.supports("color",palette))color=palette;
       }catch(_){}
     }
+    if(root.classList.contains("theme-scroll-lock")&&typeof window.getComputedStyle==="function"){try{var edge=window.getComputedStyle(root).getPropertyValue("--theme-transition-edge").trim();if(edge&&window.CSS&&window.CSS.supports("color",edge))color=edge;}catch(_){}}
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
