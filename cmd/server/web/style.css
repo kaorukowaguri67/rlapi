@@ -315,8 +315,7 @@ body.katana-reveal.revealed .featured.reveal-item:not(.no-enter) {
 }
 .social-row:hover { border-color:var(--border-hover); }
 .brand-icon {
-  display:block; width:24px; height:24px; flex-shrink:0; background:currentColor;
-  -webkit-mask:var(--icon) center/contain no-repeat; mask:var(--icon) center/contain no-repeat;
+  display:block; width:24px; height:24px; flex-shrink:0; fill:currentColor;
 }
 .social-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .social-text small { color:var(--muted); font-size:12px; font-weight:600; overflow-wrap:anywhere; }
@@ -2978,3 +2977,8 @@ html.mobile-install-gate body.modal-open #installGate{filter:blur(5px)}
 .install-icon-picker>small{display:block;color:var(--muted);font-size:11px;margin:10px 0 0;line-height:1.35}
 .install-step-icon svg{stroke-linecap:round;stroke-linejoin:round}
 @media(prefers-reduced-motion:no-preference){.install-icon-options button{transition:background .2s ease,border-color .2s ease,transform .16s ease}.install-icon-options button:active{transform:scale(.96)}}
+/* The root paints the iOS home-indicator safe area, even when a fixed loader
+   is clipped to the viewport. Match its edge until the loader has retired. */
+html.boot-scroll-lock{background-color:#000!important}
+html.boot-scroll-lock[data-theme="kaoruko"]{background-color:#d8b6c1!important}
+html.boot-scroll-lock[data-theme="naruto"]{background-color:#040203!important}
