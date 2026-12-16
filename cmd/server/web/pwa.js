@@ -73,7 +73,17 @@
  }
  install?.addEventListener("click",requestInstall);gateAction?.addEventListener("click",requestInstall);
  // The page was selected before first paint. Reload only if display mode or width changes the gate decision.
- const checkGate=()=>{if(typeof window.rlNeedsMobileInstall==="function"&&window.rlNeedsMobileInstall()!==gateAtBoot)location.reload();};
+ const installedAtBoot=standalone();
+ let gateTimer=0;
+ const checkGate=()=>{
+  clearTimeout(gateTimer);
+  // A standalone iOS app can temporarily report browser display mode
+  // while its external browser sheet is presented or dismissed.
+  if(installedAtBoot&&!gateAtBoot)return;
+  gateTimer=setTimeout(()=>{
+   if(!document.hidden&&typeof window.rlNeedsMobileInstall==="function"&&window.rlNeedsMobileInstall()!==gateAtBoot)location.reload();
+  },300);
+ };
  window.matchMedia("(max-width:700px)").addEventListener?.("change",checkGate);
  for(const mode of displayModes)mode.addEventListener?.("change",checkGate);
  if(gateAtBoot&&!ios&&!android)status("On your phone, use Safari or Chrome to install. On a desktop, open the site in a full-size browser window.");
