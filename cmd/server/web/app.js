@@ -4834,3 +4834,7 @@ function initDashboardTextFit(){
  document.fonts?.ready.then(schedule).catch(()=>{});schedule();
 }
 try{initDashboardTextFit();}catch(err){console.error('Dashboard text fit failed',err);}
+
+// Pause decorative CSS effects without changing their appearance or timing while visible.
+function syncPageVisibility(){document.documentElement.classList.toggle("rl-page-hidden",document.hidden);}
+document.addEventListener("visibilitychange",syncPageVisibility);syncPageVisibility();
