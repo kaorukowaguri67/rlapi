@@ -430,9 +430,14 @@ async function collectDailyRankings(env){
  await ensureRankingSchema(env.DB);
  const claim=await env.DB.prepare("INSERT INTO ranking_daily_job(id,attempted_at) VALUES(1,unixepoch()) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE ranking_daily_job.attempted_at<=unixepoch()-86400 RETURNING attempted_at").first();
  if(!claim)return;
+ try {
  const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
- if(!response.ok)throw Error("Ranking collector HTTP "+response.status);
- console.log("Daily ranking collection:",await response.text());
+ if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);throw Error("Ranking collector HTTP "+response.status);}
+ const result=await response.json();
+ const complete=[10,11,13].every(id=>result[String(id)]==="recorded");
+ await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,complete?"ok":"partial");
+ console.log("Daily ranking collection",complete?"complete":"partial");
+ }catch(e){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"network_or_response_error");throw e;}
 }
 function verifyTrackerIdentity(html,id){
  const labels={10:/^(?:Ranked )?(?:Duel|Solo Duel)(?: 1v1)?$/i,11:/^(?:Ranked )?Doubles(?: 2v2)?$/i,13:/^(?:Ranked )?(?:Standard|Standard 3v3|3v3)$/i};
