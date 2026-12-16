@@ -1,6 +1,6 @@
 package main
 
-import "testing"
+import ("testing";"time")
 
 func TestDashboardVisitorMode(t *testing.T) {
  cases := []struct{
@@ -22,4 +22,10 @@ func TestDashboardVisitorMode(t *testing.T) {
   got,login:=dashboardVisitorMode(tc.path,tc.query,tc.authorized)
   if got!=tc.wantClass||login!=tc.wantLogin{t.Fatalf("mode=%q login=%v; want %q %v",got,login,tc.wantClass,tc.wantLogin)}
  })}
+}
+
+func TestStatsRecoveryDelay(t *testing.T){
+ for _,tc:=range []struct{failures int;seconds int}{{0,15},{1,15},{2,30},{3,60},{100,60}}{
+  if got:=statsRecoveryDelay(tc.failures);got!=time.Duration(tc.seconds)*time.Second{t.Fatalf("failures=%d: got %s",tc.failures,got)}
+ }
 }
