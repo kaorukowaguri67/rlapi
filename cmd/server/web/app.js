@@ -3172,16 +3172,16 @@ initSocials();
   if(!(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
   const key="rlExternalHandoffV1";
   let handedOff=false,wasHidden=false;
-  function clear(){try{sessionStorage.removeItem(key);}catch(_){} handedOff=false;wasHidden=false;}
+  function clear(){try{sessionStorage.removeItem(key);}catch(_){}try{localStorage.removeItem(key);}catch(_){} handedOff=false;wasHidden=false;}
   document.addEventListener("click",e=>{
    const link=e.target.closest?.(".dashboard-social-icon[href],#socialModal a[href],#twitchLive[href]");
    if(!link||!document.body.classList.contains("revealed"))return;
-   try{sessionStorage.setItem(key,String(Date.now()));handedOff=true;wasHidden=false;}catch(_){}
+   const at=String(Date.now());handedOff=true;wasHidden=false;try{sessionStorage.setItem(key,at);}catch(_){}try{localStorage.setItem(key,at);}catch(_){}
   },true);
   document.addEventListener("visibilitychange",()=>{
    if(!handedOff)return;
    if(document.hidden)wasHidden=true;
-   else if(wasHidden)clear();
+   else if(wasHidden&&document.body.classList.contains("revealed"))clear();
   });
   window.addEventListener("pageshow",e=>{if(e.persisted)clear();});
  })();
