@@ -3072,3 +3072,8 @@ main:has(#dashboardSettings[open]){container-type:normal}
 #dashboardSettings .settings-row>input[type=checkbox]:checked{background:var(--control-accent)}
 #dashboardSettings .settings-row>input[type=checkbox]:checked::before{transform:translateX(18px)}
 #dashboardSettings .settings-row>input[type=checkbox]:focus-visible{outline:2px solid var(--control-accent);outline-offset:3px}
+
+/* Lightweight, theme-colored Settings header. Avoid shifting the full panel on button presses. */
+#dashboardSettings .settings-top>button{display:grid;place-items:center;height:40px;flex:none;color:var(--text)}
+#dashboardSettings .settings-card button:active,#dashboardSettings .settings-top button:active{transform:none;scale:none}
+#dashboardSettings .settings-row>input[type=checkbox]{touch-action:manipulation}

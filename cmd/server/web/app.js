@@ -3046,6 +3046,18 @@ function initAutoStats(){
  sync();if(available())schedule();
 }
 function dashboardVisible(panel,view){return view==="overview"&&!["history-only","rankings-only"].includes(panel)||view==="rankings"&&["rankings","rankings-only"].includes(panel)||view==="history"&&["history-only","history"].includes(panel)||view==="analytics"&&panel==="history";}
+// Keep settings input responsive: coalesce expensive dashboard changes until dismissal.
+const settingsPending=new Map();
+function applyAfterSettings(key,fn){
+ if(document.getElementById("dashboardSettings")?.open){settingsPending.set(key,fn);return;}
+ fn();
+}
+function flushSettingsChanges(){
+ if(document.getElementById("dashboardSettings")?.open)return;
+ const updates=Array.from(settingsPending.values());settingsPending.clear();
+ for(const apply of updates){try{apply();}catch(err){rlPerf.fault("Settings update failed",err);}}
+ document.dispatchEvent(new Event("rl:settings-settled"));
+}
 function initSettingsPanel(){
  const $=id=>document.getElementById(id),root=document.documentElement,settings=$("dashboardSettings"),status=$("settingsStatus");
  if(!settings)return;
@@ -3058,20 +3070,20 @@ function initSettingsPanel(){
  settings.addEventListener("click",e=>{if(e.target===settings)close();});
  $("themeToggle")?.addEventListener("click",()=>{settings.open=false;});
  $("perfOpen")?.addEventListener("click",()=>{settings.open=false;});
- settings.addEventListener("toggle",()=>{if(settings.open){const el=$("settingsThemeName");if(el)el.textContent=({bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"})[currentTheme()]||currentTheme();}});
+ settings.addEventListener("toggle",()=>{if(settings.open){const el=$("settingsThemeName");if(el)el.textContent=({bw:"Black & White",kaoruko:"Kaoruko",naruto:"Naruto",purple:"Nebula"})[currentTheme()]||currentTheme();}else requestAnimationFrame(()=>setTimeout(flushSettingsChanges,0));});
  check("settingsBackground","rlBackground",on=>{root.classList.toggle("rl-background-off",!on);syncEmbers();});
- select("settingsDensity","rlDensity",v=>root.classList.toggle("rl-density-compact",v==="compact"));
+ select("settingsDensity","rlDensity",v=>applyAfterSettings("density",()=>root.classList.toggle("rl-density-compact",v==="compact")));
  select("settingsQuality","rlRenderQuality",v=>{root.classList.toggle("rl-render-light",v==="light");syncEmbers();});
  select("settingsTime","rlTimeFormat",()=>{if(status)status.textContent="Time format saved. Applied to newly rendered timestamps.";});
  select("settingsGoalBudget","rlGoalBudget");
  const playlistIDs=["overviewGraphMode","overviewRecentMode","overviewSeasonMode","overviewBoardMode","historyRankMode"];
  const applyPlaylist=(value,notify)=>{if(!["10","11","13"].includes(value))return;for(const id of playlistIDs){const el=$(id);if(el&&el.value!==value){el.value=value;if(notify)el.dispatchEvent(new Event("change"));}}};
  applyPlaylist(pref("rlDefaultPlaylist"),false);
- select("settingsPlaylist","rlDefaultPlaylist",v=>applyPlaylist(v,true));
- select("settingsSeason","rlDefaultSeason",v=>document.dispatchEvent(new CustomEvent("rl:settings-season",{detail:v})));
+ select("settingsPlaylist","rlDefaultPlaylist",v=>applyAfterSettings("playlist",()=>applyPlaylist(v,true)));
+ select("settingsSeason","rlDefaultSeason",v=>applyAfterSettings("season",()=>document.dispatchEvent(new CustomEvent("rl:settings-season",{detail:v}))));
  select("settingsStartup","rlStartupTab",()=>{if(status)status.textContent="Startup tab saved for the next app launch.";});
- check("settingsGraphColors","rlGraphColors",()=>document.dispatchEvent(new Event("rl:settings-graph")));
- check("settingsGraphRanks","rlGraphRanks",()=>document.dispatchEvent(new Event("rl:settings-graph")));
+ check("settingsGraphColors","rlGraphColors",()=>applyAfterSettings("graph",()=>document.dispatchEvent(new Event("rl:settings-graph"))));
+ check("settingsGraphRanks","rlGraphRanks",()=>applyAfterSettings("graph",()=>document.dispatchEvent(new Event("rl:settings-graph"))));
  const motion=$("dashboardMotion"),reduced=$("settingsReducedMotion");if(motion&&reduced){reduced.checked=motion.value!=="full";reduced.addEventListener("change",()=>{motion.value=reduced.checked?"reduced":"full";motion.dispatchEvent(new Event("change"));});}
  if($("settingsZoomRow"))$("settingsZoomRow").hidden=window.rlPWAThemeContext!=="app";
  const version=$("settingsVersion");if(version){const src=document.querySelector('script[src*="/static/app.js"]')?.src||"";const build=new URL(src||location.href,location.href).searchParams.get("v");version.textContent=build?"Build "+build.slice(0,8):"Web edition";}
@@ -3176,7 +3188,7 @@ function initPersonalDashboard(){
  const graph=document.getElementById("historyPlot");graph?.addEventListener("click",()=>{if(current==="overview")void change("history",host.querySelector(".dashboard-chart .dashboard-more"));});
  document.addEventListener("keydown",e=>{if(e.defaultPrevented||document.querySelector("dialog[open]"))return;if(e.key==="Escape"&&settings?.open){settings.open=false;settings.querySelector("summary")?.focus();}else if(e.key==="Escape"&&current!=="overview"&&!document.querySelector(".modal-backdrop.open"))void change("overview");});
  document.addEventListener("pointerdown",e=>{if(settings?.open&&!settings.contains(e.target)&&!e.target.closest(".modal-backdrop,#rlSelectMenu"))settings.open=false;});
- if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;document.querySelector('[data-history-range="'+key+'"]')?.click();});}
+ if(range){range.value=["1","7","30","90"].includes(preferenceGet("rlDefaultHistoryRange"))?preferenceGet("rlDefaultHistoryRange"):"7";range.addEventListener("change",()=>{preferenceSet("rlDefaultHistoryRange",range.value);const key=range.value==="90"?"all":range.value;applyAfterSettings("range",()=>document.querySelector('[data-history-range="'+key+'"]')?.click());});}
  const zoom=document.getElementById("dashboardZoom");if(zoom){zoom.checked=preferenceGet("rlPageZoom")==="1";zoom.addEventListener("change",()=>{preferenceSet("rlPageZoom",zoom.checked?"1":"0");window.rlApplyPageZoom?.(zoom.checked);});}
  if(entrance){entrance.checked=preferenceGet("rlGraphEntrance")!=="0";entrance.addEventListener("change",()=>preferenceSet("rlGraphEntrance",entrance.checked?"1":"0"));}
  const rankDetails=document.getElementById("rankDetailsToggle"),rankDialog=document.getElementById("rankDetailsDialog");
@@ -3782,7 +3794,7 @@ function initRecordedHistory(){
  $("goalRecent").addEventListener("click",()=>{goalRates.delete(mode);preferenceSet("rlGoalRate"+mode,"recent");renderRankProjection();});
  goal.querySelectorAll("[data-goal-rate]").forEach(b=>b.addEventListener("click",()=>{goalRates.set(mode,Number(b.dataset.goalRate)/100);preferenceSet("rlGoalRate"+mode,String(goalRates.get(mode)));renderRankProjection();}));
  $("goalBudget").addEventListener("change",()=>{goalBudget=Number($("goalBudget").value)||20;preferenceSet("rlGoalBudget",String(goalBudget));const pref=$("settingsGoalBudget");if(pref)pref.value=String(goalBudget);renderRankProjection();});
- $("settingsGoalBudget")?.addEventListener("change",e=>{goalBudget=Number(e.target.value)||20;renderRankProjection();});
+ $("settingsGoalBudget")?.addEventListener("change",e=>{const budget=Number(e.target.value)||20;applyAfterSettings("goal-budget",()=>{goalBudget=budget;renderRankProjection();});});
  function latestSession(all){
   let session=null;
   for(let i=1;i<all.length;i++){
@@ -4752,9 +4764,9 @@ function initDashboardTextFit(){
  const selector=["#peakMMR","#rankingPosition","#rankingPercentileValue","#rankingCompareBefore","#rankingCompareNow","#personalDashboard .history-rank-mmr","#personalDashboard .history-metric-value>strong","#personalDashboard .history-number","#personalDashboard .history-stat-copy>strong","#personalDashboard .history-activity-copy>strong","#personalDashboard .history-streak-row>strong","#personalDashboard .time-bucket-value","#personalDashboard .ranking-dist-bar-area>span","#personalDashboard .ranking-mode-tile>strong","#personalDashboard .goal-route strong","#personalDashboard .goal-metrics strong","#rangeAnalysisDialog .ra-metrics strong"].join(",");
  const scopes="#personalDashboard,#rangeAnalysisDialog,#rankDetailsDialog";let frame=0;const observed=new Set(),widths=new WeakMap();
  const ro=typeof ResizeObserver==="function"?new ResizeObserver(entries=>{let changed=false;for(const e of entries){const w=e.contentRect.width;if(Math.abs((widths.get(e.target)??-1)-w)>.5){widths.set(e.target,w);changed=true;}}if(changed)schedule();}):null;
- function schedule(){if(document.documentElement.classList.contains("native-flow-active"))return;if(!frame)frame=requestAnimationFrame(fit);}
+ function schedule(){if(document.documentElement.classList.contains("native-flow-active")||document.getElementById("dashboardSettings")?.open)return;if(!frame)frame=requestAnimationFrame(fit);}
  function fit(){
-  frame=0;if(document.documentElement.classList.contains("native-flow-active"))return;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
+  frame=0;if(document.documentElement.classList.contains("native-flow-active")||document.getElementById("dashboardSettings")?.open)return;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
   for(const el of all){el.removeAttribute("data-rl-fit");el.style.removeProperty("--rl-fit-size");}
   const sizes=[];
   for(const el of all){const p=el.parentElement,cs=getComputedStyle(el),pc=getComputedStyle(p),base=parseFloat(cs.fontSize);if(!base||!/\d/.test(el.textContent))continue;
@@ -4768,7 +4780,7 @@ function initDashboardTextFit(){
   for(const [el,size] of sizes){el.style.setProperty("--rl-fit-size",size+"px");el.setAttribute("data-rl-fit","");}
   if(ro){const next=new Set(document.querySelectorAll("#personalDashboard>.dashboard-panel,#mmrPreview>.card,#rankGoal,#rangeAnalysisDialog,#rankDetailsDialog"));for(const el of observed)if(!next.has(el)){ro.unobserve(el);observed.delete(el);}for(const el of next)if(!observed.has(el)){observed.add(el);ro.observe(el);}}
  }
- window.addEventListener("resize",schedule,{passive:true});window.visualViewport?.addEventListener("resize",schedule,{passive:true});document.addEventListener("rl:dashboard-view",schedule);document.addEventListener("rl:native-flow-settled",schedule);
+ window.addEventListener("resize",schedule,{passive:true});window.visualViewport?.addEventListener("resize",schedule,{passive:true});document.addEventListener("rl:dashboard-view",schedule);document.addEventListener("rl:native-flow-settled",schedule);document.addEventListener("rl:settings-settled",schedule);
  if(typeof MutationObserver==="function")new MutationObserver(records=>{if(records.some(r=>{const el=r.target.nodeType===1?r.target:r.target.parentElement;return !!el?.closest(scopes)&&!el.closest("svg");}))schedule();}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["open","hidden"]});
  document.fonts?.ready.then(schedule).catch(()=>{});schedule();
 }
