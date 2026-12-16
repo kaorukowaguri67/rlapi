@@ -66,7 +66,7 @@ window.cakeFallback=function(img){
 (function(){
   var t="bw";
   // Only non-sensitive appearance preferences; never credentials or API data.
-  var durableKeys=["rlTheme","rlPwaTheme","rlInstallTheme","rlUnlockedThemes","rlThemeUnlocked","rlMotion","rlDefaultHistoryRange","rlGraphEntrance","rlPageZoom","rlBackground","rlDensity","rlTimeFormat","rlGoalBudget","rlAutoRefresh","rlRenderQuality"];
+  var durableKeys=["rlTheme","rlPwaTheme","rlInstallTheme","rlUnlockedThemes","rlThemeUnlocked","rlMotion","rlDefaultHistoryRange","rlGraphEntrance","rlPageZoom","rlBackground","rlDensity","rlTimeFormat","rlGoalBudget","rlAutoRefresh","rlRenderQuality","rlDefaultPlaylist","rlDefaultSeason","rlStartupTab","rlGraphColors","rlGraphRanks","rlGoalTarget10","rlGoalTarget11","rlGoalTarget13","rlGoalRate10","rlGoalRate11","rlGoalRate13"];
   window.rlPreferenceCookieGet=function(key){
     if(durableKeys.indexOf(key)<0)return null;
     try{var prefix=key+"=";var entry=document.cookie.split(";").map(function(v){return v.trim();}).find(function(v){return v.indexOf(prefix)===0;});return entry?decodeURIComponent(entry.slice(prefix.length)):null;}catch(_){return null;}
@@ -482,8 +482,12 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
             <label class="settings-row">Card density<select id="settingsDensity"><option value="default">Default</option><option value="compact">Compact</option></select></label>
           </div></section>
           <section class="settings-group"><h3>Statistics</h3><div class="settings-card">
+            <label class="settings-row">Default playlist<select id="settingsPlaylist"><option value="10">1v1</option><option value="11">2v2</option><option value="13">3v3</option></select></label>
+            <label class="settings-row">Default season<select id="settingsSeason"><option value="current">Current season</option><option value="all">All recorded seasons</option></select></label>
             <label class="settings-row">Default graph range<select id="dashboardDefaultRange"><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label>
             <label class="settings-row">Time format<select id="settingsTime"><option value="12">12-hour</option><option value="24">24-hour</option></select></label>
+            <label class="settings-row">Dynamic graph colors<input type="checkbox" id="settingsGraphColors" checked></label>
+            <label class="settings-row">Graph rank guides<input type="checkbox" id="settingsGraphRanks" checked></label>
             <label class="settings-row">Rank Goal match budget<select id="settingsGoalBudget"><option value="10">10 matches</option><option value="20">20 matches</option><option value="50">50 matches</option><option value="100">100 matches</option></select></label>
             <button class="settings-link secondary-btn" id="autoStatsRefresh" type="button" aria-pressed="false" aria-describedby="autoStatsNote">Auto refresh: OFF</button>
           </div></section>
@@ -495,6 +499,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
             <label class="settings-row">Rendering quality<select id="settingsQuality"><option value="auto">Auto</option><option value="light">Lightweight</option></select></label>
           </div></section>
           <section class="settings-group"><h3>Application</h3><div class="settings-card">
+            <label class="settings-row">Startup tab<select id="settingsStartup"><option value="overview">Overview</option><option value="history">History</option><option value="rankings">Rankings</option><option value="analytics">Analytics</option></select></label>
             <button class="settings-link secondary-btn" id="settingsClearCache" type="button"><span>Clear temporary cache</span><span aria-hidden="true">›</span></button>
             <button class="settings-link secondary-btn" id="pwaInstall" type="button" hidden>Install RL Stats</button>
             <button class="settings-link secondary-btn" id="pwaUpdate" type="button" hidden>Apply available update</button>
@@ -503,6 +508,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
           </div></section>
           <section class="settings-group"><h3>About</h3><div class="settings-card">
             <details class="settings-disclosure"><summary>About RL Stats</summary><p>Personal Rocket League dashboard. Recorded statistics are stored separately from your device preferences.</p><small id="settingsVersion"></small></details>
+            <details class="settings-disclosure"><summary>Credits</summary><p>Rocket League is developed by Psyonix. Game names and rank artwork belong to their respective owners. This is an independent personal dashboard, not an official Rocket League product.</p></details>
             <details class="settings-disclosure"><summary>What's new</summary><p>Improved history calculations, graph rendering and mobile settings.</p></details>
             <button class="settings-link secondary-btn" id="settingsReset" type="button">Reset preferences</button>
           </div></section>

@@ -290,3 +290,5 @@ test('match interval cache preserves classification and invalidates with a new r
 });
 
 test('settings preserves existing control IDs and excludes public animation customization',()=>{for(const id of ["themeToggle","dashboardDefaultRange","dashboardMotion","dashboardEntrance","autoStatsRefresh","dashboardZoom","pwaInstall","pwaUpdate","perfOpen","settingsClearCache","settingsReducedMotion"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(html.includes('id="dashboardMotion" hidden'));assert.ok(js.includes('if(!name.startsWith("rl-stats-pwa-"))continue'));assert.ok(js.includes('pathname==="/pwa-offline"'));});
+
+test('local default preferences are wired to graph, playlist and startup controls',()=>{for(const id of ["settingsPlaylist","settingsSeason","settingsStartup","settingsGraphColors","settingsGraphRanks"])assert.equal(html.split('id="'+id+'"').length,2,id);assert.ok(js.includes('preferenceGet("rlDefaultSeason")==="all"'));assert.ok(js.includes('preferenceSet("rlGoalTarget"+mode'));assert.ok(js.includes('preferenceSet("rlGoalRate"+mode'));assert.ok(js.includes('const view=preferenceGet("rlStartupTab")'));});
