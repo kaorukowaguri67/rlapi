@@ -348,6 +348,25 @@ const rlPerf=(()=>{
     finally{clearTimeout(timeout);collectorHealthPending=false;}
   }
   $("collectorHealthRefresh")?.addEventListener("click",()=>void refreshCollectorHealth(true));
+  $("historyIntegrityScan")?.addEventListener("click",async()=>{
+    const button=$("historyIntegrityScan"),out=$("historyIntegrityStatus");
+    if(!enabled||button.disabled||!out)return;
+    button.disabled=true;out.textContent="Scanning stored history…";
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),12000);
+    try{
+      const r=await fetch("/debug/history-integrity",{cache:"no-store",credentials:"same-origin",signal:ctrl.signal});
+      if(!r.ok)throw Error("HTTP "+r.status);
+      const d=await r.json(),s=d.summary;
+      if(d.success!==true||!s||!Array.isArray(d.playlists)||![s.total,s.invalid_rows,s.invalid_confirmations,s.unknown_season_rows,d.duplicate_timestamp_rows].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Invalid integrity response");
+      const issues=s.invalid_rows+s.invalid_confirmations+d.duplicate_timestamp_rows;
+      const date=v=>v==null?"None":new Date(v*1000).toLocaleString();
+      out.textContent=[issues?"WARNING · Integrity issues detected":s.total?"PASS · No checked integrity issues":"UNKNOWN · No records",
+       "Stored records: "+s.total.toLocaleString(),"Invalid records: "+s.invalid_rows,"Invalid confirmations: "+s.invalid_confirmations,
+       "Duplicate timestamps (extra rows): "+d.duplicate_timestamp_rows,"Unknown season: "+s.unknown_season_rows+" (legacy or unverified)",
+       "Oldest: "+date(s.oldest),"Newest: "+date(s.newest),...d.playlists.map(p=>({10:"1v1",11:"2v2",13:"3v3"}[p.playlist_id]||"Unknown playlist")+" · "+p.total+" records · latest "+date(p.newest)),"Scanned: "+date(d.sampled_at),"No records modified."].join("\n");
+    }catch(e){out.textContent="Scan unavailable: "+e.message;}
+    finally{clearTimeout(timer);button.disabled=false;}
+  });
   async function refresh(){
     if(!enabled||document.hidden||fetchAbort)return;
     if(labTab==="server")void refreshCollectorHealth();
