@@ -98,3 +98,15 @@ test('mobile cards rise in visual order, staggered, without fading the page',asy
  assert.equal(cancelled.join(','),'upper,lower');
  assert.equal(calls.at(-1).id,'rank');
 });
+
+test('installed app uses dark theme chrome consistently from startup',()=>{
+ assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style" content="black-translucent"'));
+ const startup=html.match(/var chromeColors=(\{[^\n]+\});/);
+ const runtime=js.match(/const THEME_COLORS = (\{[^\n]+\});/);
+ assert.ok(startup&&runtime);
+ const initial=vm.runInNewContext('('+startup[1]+')');
+ const changed=vm.runInNewContext('('+runtime[1]+')');
+ for(const theme of ['bw','kaoruko','naruto','purple'])assert.equal(initial[theme],changed[theme],theme);
+ assert.equal(changed.kaoruko,'#24151e');
+ assert.ok(fs.readFileSync('cmd/server/web/style.css','utf8').includes('padding-top:calc(12px + env(safe-area-inset-top))'));
+});
