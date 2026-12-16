@@ -767,7 +767,7 @@ const mainPlaylistIDs = [10,11,13];
 const PREF_UNLOCK_KEY = "rlUnlockedThemes";
 const PREF_THEME_KEY = "rlTheme";
 const SECRET_THEMES = ["kaoruko","naruto","purple"];
-const THEME_COLORS = {bw:"#050505", kaoruko:"#e6d0d6", naruto:"#030303", purple:"#0d0913"};
+const THEME_COLORS = {bw:"#050505", kaoruko:"#24151e", naruto:"#030303", purple:"#0d0913"};
 
 function preferenceGet(key) {
   try {
