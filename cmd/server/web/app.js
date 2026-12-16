@@ -2771,7 +2771,7 @@ function renderTwitchLive(status){
  const link=document.getElementById("twitchLive"),label=document.getElementById("twitchLiveText");if(!link)return;
  const live=status.live===true,preview=!live&&status.preview===true;
  link.hidden=!live&&!preview;link.dataset.preview=String(preview);
- if(label)label.textContent=preview?"LIVE preview":"LIVE";
+ if(label)label.textContent="LIVE";
  link.setAttribute("aria-label",preview?"Twitch LIVE layout preview — stream may be offline":"il3mrr is live on Twitch — watch stream");
 }
 async function updateTwitchLive() {

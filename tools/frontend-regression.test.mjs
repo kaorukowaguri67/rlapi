@@ -130,13 +130,14 @@ test('mobile browser gets install guide, installed app and desktop get dashboard
  assert.ok(html.includes('data-install-platform="ios"')&&html.includes('data-install-platform="android"'));
  assert.ok(js.includes('if(document.documentElement.classList.contains("mobile-install-gate"))return;'));
 });
-test('Twitch preview never masquerades as genuine live status',()=>{
+test('Twitch preview matches live badge visually while retaining separate state',()=>{
  const source=js.slice(js.indexOf('function renderTwitchLive('),js.indexOf('async function updateTwitchLive()'));
- const link={dataset:{},setAttribute(){}},label={};
+ const link={dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}},label={};
  const render=vm.runInNewContext(source+';renderTwitchLive',{document:{getElementById:id=>id==='twitchLive'?link:label}});
- render({live:false,preview:true});assert.equal(link.hidden,false);assert.equal(label.textContent,'LIVE preview');assert.equal(link.dataset.preview,'true');
+ render({live:false,preview:true});assert.equal(link.hidden,false);assert.equal(label.textContent,'LIVE');assert.equal(link.dataset.preview,'true');assert.ok(link.attrs['aria-label'].includes('preview'));
  render({live:true,preview:true});assert.equal(label.textContent,'LIVE');assert.equal(link.dataset.preview,'false');
  render({live:false,preview:false});assert.equal(link.hidden,true);
+ assert.ok(!fs.readFileSync('cmd/server/web/style.css','utf8').includes('.twitch-live[data-preview="true"]'));
 });
 
 test('Smart Fit stays enabled across graph modes and range analysis has no zoom action',()=>{

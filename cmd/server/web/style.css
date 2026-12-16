@@ -2962,7 +2962,6 @@ html.mobile-install-gate body.modal-open #installGate{filter:blur(5px)}
  .personal-header .dashboard-tools #dashboardSeasonPicker{width:auto;min-width:0;max-width:116px;min-height:36px;font-size:13px;padding:6px 23px 6px 8px;flex:0 1 auto}
  .personal-header .dashboard-tools #refresh,.personal-header .dashboard-settings>summary{width:38px;min-width:38px;height:38px;min-height:38px}
 }
-.twitch-live[data-preview="true"]{border-style:dashed}
 /* Artwork picker: theme and home screen icon are chosen together on install. */
 .install-gate-tag{font-size:11px;color:var(--muted);border:1px solid var(--border);padding:6px 9px;border-radius:8px}
 .install-icon-picker{padding:14px 12px;margin:0 0 14px;border:1px solid var(--border);border-radius:16px;background:var(--panel);box-shadow:0 8px 24px var(--shadow)}
