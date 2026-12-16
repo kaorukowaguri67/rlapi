@@ -3116,3 +3116,30 @@ main:has(#dashboardSettings[open]){container-type:normal}
 @keyframes nebulaOrbit{to{transform:rotate(360deg)}}
 @keyframes nebulaPulse{50%{transform:scale(1.08);opacity:.85}}
 @media(prefers-reduced-motion:reduce){.nebula-loader *,.nebula-orbit::after{animation:none!important}}
+
+/* Settings switches: full-row native label activation and a 56 x 48 touch target.
+   Paint the compact track and thumb inside the larger transparent input box. */
+#dashboardSettings .settings-row:has(>input[type=checkbox]){
+ min-height:56px;padding-block:4px;cursor:pointer;touch-action:manipulation;
+ -webkit-tap-highlight-color:transparent;
+}
+#dashboardSettings .settings-row>input[type=checkbox]{
+ box-sizing:border-box;flex:0 0 56px;width:56px;height:48px;
+ padding:0;margin:0 -7px 0 0;border:0;border-radius:0;background:transparent;
+ touch-action:manipulation;transition:none;
+}
+#dashboardSettings .settings-row>input[type=checkbox]::after{
+ content:"";position:absolute;left:7px;top:12px;width:42px;height:24px;
+ border-radius:20px;background:var(--border);transition:background .15s;
+ pointer-events:none;
+}
+#dashboardSettings .settings-row>input[type=checkbox]::before{
+ left:10px;top:15px;z-index:1;pointer-events:none;
+}
+#dashboardSettings .settings-row>input[type=checkbox]:checked{background:transparent}
+#dashboardSettings .settings-row>input[type=checkbox]:checked::after{background:var(--control-accent)}
+#dashboardSettings .settings-row>input[type=checkbox]:focus-visible{outline-offset:-3px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){
+ #dashboardSettings .settings-row>input[type=checkbox]::before,
+ #dashboardSettings .settings-row>input[type=checkbox]::after{transition:none}
+}
