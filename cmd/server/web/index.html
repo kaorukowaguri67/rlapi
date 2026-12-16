@@ -89,7 +89,9 @@ window.cakeFallback=function(img){
   var installed=navigator.standalone===true||window.matchMedia("(display-mode: standalone)").matches;
   var gate=root.classList.contains("mobile-install-gate");
   var valid=function(name){return ["bw","kaoruko","naruto","purple"].indexOf(name)>=0;};
-  if(publicPage&&!root.matches(".debug-entry,.login-required,.debug-test")&&(gate||installed)){
+  var tablet=/iPad|Tablet|PlayBook|Silk/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)||(/Android/i.test(navigator.userAgent||"")&&!/Mobile/i.test(navigator.userAgent||""));
+  if(tablet)root.setAttribute("data-tablet","true");
+  if(publicPage&&!tablet&&!root.matches(".debug-entry,.login-required,.debug-test")&&(gate||installed)){
     window.rlPWAThemeContext=gate?"install":"app";
     var requested=new URLSearchParams(location.search).get("icon"),explicit=valid(requested);
     var selected=explicit?requested:gate?(pref("rlInstallTheme")||t):"bw";
