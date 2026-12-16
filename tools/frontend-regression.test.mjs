@@ -276,3 +276,15 @@ test('navigation profiling is opt-in, bounded and records preparation before ani
  probe.navStart('overview','history');probe.navEnd();assert.equal(probe.samples.length,0);context.enabled=true;probe.navStart('overview','history');time=25;probe.navPrepared();time=32;probe.navFrame(32,16);time=80;probe.navEnd();assert.equal(probe.samples[0].prepare,25);assert.equal(probe.samples[0].firstFrame,32);assert.equal(probe.samples[0].reason,'completed');
  for(let i=0;i<50;i++){probe.navStart('history','overview');probe.navEnd();}assert.equal(probe.samples.length,40);assert.ok(html.includes('id="perfNavigation"'));
 });
+
+test('sorted history window preserves inclusive endpoints and duplicate observations',()=>{
+ const start=js.indexOf(' function historyWindowRows('),end=js.indexOf(' function graphRows(',start);assert.ok(start>0&&end>start);
+ const windowRows=vm.runInNewContext(js.slice(start,end)+';historyWindowRows');const rows=[0,1,1,2,5,8,8,10].map((t,i)=>({t,i}));
+ for(const a of [-1,0,1,2,3,8,10,11])for(const b of [-1,0,1,2,3,8,10,11])assert.deepEqual(Array.from(windowRows(rows,a,b)),rows.filter(p=>p.t>=a&&p.t<=b));
+ assert.equal(windowRows([],0,1).length,0);assert.equal(windowRows(rows,NaN,2).length,0);
+});
+test('match interval cache preserves classification and invalidates with a new row array',()=>{
+ const start=js.indexOf(' const intervalCache=new WeakMap();'),end=js.indexOf(' const historyIcons=',start);assert.ok(start>0&&end>start);
+ const read=vm.runInNewContext(js.slice(start,end)+';recordedIntervals',{crossedReset:(a,b)=>b.event==='season_change',observationStart:a=>a.t});
+ const rows=[{t:1,mmr:100},{t:2,mmr:109,event:'single_match',matches_delta:1},{t:3,mmr:100,event:'single_match',matches_delta:1}];const out=read(rows);assert.equal(read(rows),out);assert.equal(out[0].outcome,'Win');assert.equal(out[1].outcome,'Loss');assert.notEqual(read(rows.slice()),out);
+});

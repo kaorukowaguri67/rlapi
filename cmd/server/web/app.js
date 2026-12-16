@@ -3510,7 +3510,9 @@ function initRecordedHistory(){
  // Official patch v2.80: https://www.rocketleague.com/news/rocket-league-s25-patch-notes-v280
  // Schedule markers do not insert artificial MMR observations.
  const officialResets=[{t:Date.UTC(2026,11,14,17),name:"Season 25",official:true}];
+ let resetCache=null;
  function resetMarkers(){
+  if(resetCache?.source===data)return resetCache.markers;
   const markers=officialResets.slice(),seen=new Set();
   for(const m of [10,11,13]){
    const list=filtered(m);
@@ -3521,7 +3523,8 @@ function initRecordedHistory(){
     const key=p.season||String(p.t);if(seen.has(key))continue;seen.add(key);markers.push({t:p.t,name:p.season||"Season reset",official:false});
    }
   }
-  return markers.sort((a,b)=>a.t-b.t);
+  markers.sort((a,b)=>a.t-b.t);
+  resetCache={source:data,markers};return markers;
  }
  function crossedReset(prev,p){return p.event==="season_change"||p.event==="counter_reset"||officialResets.some(r=>prev.t<r.t&&p.t>=r.t)||(p.season&&prev.season&&p.season!=="Season unknown"&&prev.season!=="Season unknown"&&p.season!==prev.season);}
  // Attribute match MMR only to observed match intervals; reset and unknown
@@ -3763,10 +3766,16 @@ function initRecordedHistory(){
   const start=custom?custom.start:end-days*DAY;
   return end>start?[start,end]:[start,start+1];
  }
- function graphRows(m,start,end){
+ // Recorded history is sorted by timestamp at ingestion; preserve both inclusive boundaries.
+ function historyWindowRows(rows,start,end){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return [];
-  return seasonRows(m).filter(p=>Number.isFinite(p.t)&&p.t>=start&&p.t<=end);
+  let lo=0,hi=rows.length;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(rows[mid].t<start)lo=mid+1;else hi=mid;}
+  const first=lo;hi=rows.length;
+  while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(rows[mid].t<=end)lo=mid+1;else hi=mid;}
+  return rows.slice(first,lo);
  }
+ function graphRows(m,start,end){return historyWindowRows(seasonRows(m),start,end);}
  // Fit actual recent observations, not empty calendar time.
  function fitRecentWindow(all,start,end,resets=[]){
   const list=all.filter(p=>p.t>=start&&p.t<=end);
@@ -3909,7 +3918,9 @@ function initRecordedHistory(){
   for(let i=1;i<points.length;i++)if(points[i].x-points[i-1].x<8)crowded++;
   return crowded<=Math.max(1,Math.floor(points.length*.15));
  }
+ const intervalCache=new WeakMap();
  function recordedIntervals(rows){
+  const cached=intervalCache.get(rows);if(cached)return cached;
   const out=[];
   for(let i=1;i<rows.length;i++){
    const p=rows[i],prev=rows[i-1],count=Number(p.matches_delta),delta=p.mmr-prev.mmr;
@@ -3920,7 +3931,7 @@ function initRecordedHistory(){
    const outcome=count>1?"Group":confirmed?(streak>0?"Win":"Loss"):delta>0?"Win":delta<0?"Loss":"Unknown";
    out.push({p,prev,count,delta,outcome,confirmed,start:observationStart(prev,p)});
   }
-  return out;
+  intervalCache.set(rows,out);return out;
  }
  const historyIcons={"crown":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 6 5 5 4-8 4 8 5-5-2 13H5L3 6Zm2 16h14\"/></svg>","zap":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m13 2-9 12h7l-1 8 10-13h-7l1-7Z\"/></svg>","game":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 7h10c3 0 5 5 5 9 0 3-3 4-5 1l-2-2H9l-2 2c-2 3-5 2-5-1 0-4 2-9 5-9ZM7 10v4m-2-2h4m7-1h.01m3 2h.01\"/></svg>","clock":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6v6l4 2\"/></svg>","trophy":"<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3h8v5a4 4 0 0 1-8 0V3ZM8 5H4v2a5 5 0 0 0 5 5m7-7h4v2a5 5 0 0 1-5 5M12 12v6m-5 3h10\"/></svg>"};
  function historyIcon(name){const el=hx("span","history-feature-icon");el.innerHTML=historyIcons[name]||"";return el;}
