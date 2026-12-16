@@ -1330,6 +1330,7 @@ function switchTheme(name) {
     return;
   }
   if(name===currentTheme())return;
+  if(document.documentElement.classList.contains("mobile-install-gate")){applyTheme(name);return;}
   const artwork=prepareThemeArtwork(name);
   rlPerf.begin("Theme switch "+name,5500);
   if(reduceMotion || name==="purple" || SECRET_THEMES.indexOf(name)<0) { applyTheme(name); return; }
@@ -1444,6 +1445,7 @@ function initAppearance() {
   }
 
   rlPerf.listen(document.getElementById("themeToggle"),"click",openThemeModal,false,"Theme selector");
+  document.getElementById("installGateTheme")?.addEventListener("click",openThemeModal);
   document.getElementById("unlockCancel").addEventListener("click",()=>{
     if(isUnlocked()) showThemeView("pick"); else closeThemeModal();
   });
@@ -2778,6 +2780,7 @@ async function updateTwitchLive() {
 }
 let peakSyncTimer=0,peakSyncAttempts=0;
 function schedulePeakSync(status){
+  if(document.documentElement.classList.contains("mobile-install-gate"))return;
   if(status==="ready"||verifiedPeaks.size>0){clearTimeout(peakSyncTimer);peakSyncTimer=0;peakSyncAttempts=0;return;}
   if(!["syncing","unavailable"].includes(status)||peakSyncTimer||peakSyncAttempts>=6)return;
   peakSyncTimer=setTimeout(()=>{
@@ -2821,6 +2824,7 @@ async function startupSkillsRequest(signal,fetcher,notify){
   throw lastError||new Error("Server unavailable after startup retries.");
 }
 async function loadStats(initial=false,automatic=false) {
+  if(document.documentElement.classList.contains("mobile-install-gate"))return;
   const button=document.getElementById("refresh");
   if(button.disabled&&!initial)return;
   if(!initial&&!automatic)void updateTwitchLive();
@@ -3073,7 +3077,7 @@ function initPersonalDashboard(){
 }
 let extrasStarted=false;
 function startDashboardExtras(){
-  if(extrasStarted||document.documentElement.classList.contains("debug-entry"))return;
+  if(extrasStarted||document.documentElement.matches(".debug-entry,.mobile-install-gate"))return;
   extrasStarted=true;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     try{initPersonalDashboard();initRecordedHistory();initLiveLeaderboard();initRankingDashboard();initAutoStats();}catch(err){rlPerf.fault("Live dashboard initialization failed",err);}
@@ -3081,7 +3085,7 @@ function startDashboardExtras(){
     void updateTwitchLive();
   }));
 }
-if(!document.documentElement.classList.contains("debug-entry"))void loadStats(true);
+if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
 
 // Live dashboard: only observed server snapshots, never preview samples.
