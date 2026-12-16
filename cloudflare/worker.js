@@ -56,9 +56,15 @@ function historyConfirm(db,player,record,at){
 const season24Start=Date.parse("2026-09-23T16:00:00Z")/1000;
 const seasonTransitionStart=Date.parse("2026-12-14T16:00:00Z")/1000;
 const season25Start=Date.parse("2026-12-14T17:00:00Z")/1000;
-const season25VerifiedThrough=Date.parse("2026-12-17T00:00:00Z")/1000;
+const season25VerifiedThrough=Date.parse("2027-03-18T07:00:00Z")/1000;
+// Invalidate derived events even when the underlying ID has not advanced.
+const calendarRevision=[season24Start,seasonTransitionStart,season25Start,season25VerifiedThrough]
+ .reduce((v,t)=>(Math.imul(v,31)+t)>>>0,2);
 function historicalSeason(row){
-  if(row.season&&row.season!=="Season unknown")return {...row,season_source:"recorded"};
+  if(row.season&&row.season!=="Season unknown"){
+    if(!/^Season [1-9][0-9]{0,2}$/.test(row.season))return {...row,season:null,season_source:"unknown"};
+    return {...row,season_source:"recorded"};
+  }
   const at=row.observed_at;
   const season=at>=season24Start&&at<seasonTransitionStart?"Season 24":
     at>=season25Start&&at<season25VerifiedThrough?"Season 25":null;
@@ -70,8 +76,14 @@ function historyEvents(rows){
     const old=previous.get(row.playlist_id);previous.set(row.playlist_id,row);
     let event="baseline",matches=null,delta=old?row.mmr-old.mmr:null,outcome=null;
     if(old){
-      if(old.season&&row.season&&old.season!==row.season)event="season_change";
+      const elapsed=row.observed_at-old.observed_at;
+      const uncertain=p=>p.observed_at>=seasonTransitionStart&&p.observed_at<season25Start;
+      if(uncertain(old)||uncertain(row)||elapsed<=0||old.last_confirmed_at>=row.observed_at||
+         (old.observed_at<seasonTransitionStart&&row.observed_at>=season25Start&&old.season===row.season))event="unknown_interval";
+      else if(old.season&&row.season&&old.season!==row.season)event="season_change";
       else if(!old.season||!row.season||old.matches_played==null||row.matches_played==null)event="unknown_interval";
+      else if(![old.matches_played,row.matches_played].every(n=>Number.isSafeInteger(n)&&n>=0)||
+              row.matches_played-old.matches_played>10+Math.floor(elapsed/60))event="unknown_interval";
       else if(row.matches_played<old.matches_played)event="counter_reset";
       else {
         matches=row.matches_played-old.matches_played;
@@ -94,21 +106,34 @@ async function historyPage(db,player,cursor){
  const fields="id,playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",");
  // A one-part cursor asks whether the append-only history has changed.
  // Confirmations alone do not create new events. Send their timestamps separately.
- const known=cursor&&!cursor.includes(".")?Number(cursor):null;
- if(known!==null)cursor="";
+ const parts=cursor?cursor.split(".").map(Number):[];
+ const incremental=parts.length===2&&parts[1]===calendarRevision;
+ const known=parts.length===1||incremental?parts[0]:null;
+ if(parts.length<=2)cursor="";
  const [at,id,high]=cursor?cursor.split(".").map(Number):[0,0,
    (await db.prepare("SELECT COALESCE(MAX(id),0) AS high FROM mmr_history").first()).high];
  if(![at,id,high].every(Number.isSafeInteger)||id>high)throw Error("Invalid cursor");
+ const meta={success:true,schema_version:3,revision:high,calendar_revision:calendarRevision};
+ // Bound incremental reads by primary key. Fall back to a complete snapshot
+ // for a long gap or an insertion before the previous chronological tail.
+ if(incremental&&known>0&&high>known&&high-known<=1000){
+  const {results}=await db.prepare("SELECT "+fields+" FROM mmr_history NOT INDEXED WHERE player_id=? AND id>? AND id<=? ORDER BY observed_at,id").bind(player,known,high).all();
+  const prior=await Promise.all([10,11,13].map(mode=>db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND playlist_id=? AND id<=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode,known).first()));
+  const seed=prior.filter(Boolean);
+  if(results.length&&seed.every(p=>p.observed_at<=results[0].observed_at)){
+   return {...meta,append_from:known,next:null,history:historyEvents([...seed,...results]).slice(seed.length).map(({id,...row})=>row)};
+  }
+ }
  if(known===high){
   const latest=await Promise.all([10,11,13].map(mode=>db.prepare("SELECT playlist_id,observed_at,last_confirmed_at FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode).first()));
-  return {success:true,schema_version:3,revision:high,unchanged:true,latest:latest.filter(Boolean)};
+  return {...meta,unchanged:true,latest:latest.filter(Boolean)};
  }
  const {results}=await db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND (observed_at,id)>(?,?) AND id<=? ORDER BY observed_at,id LIMIT 1001").bind(player,at,id,high).all();
  const more=results.length>1000;
  if(more)results.pop();
  const last=results.at(-1);
  const prior=cursor?(await Promise.all([10,11,13].map(mode=>db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND playlist_id=? AND (observed_at,id)<=(?,?) AND id<=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode,at,id,high).first()))).filter(Boolean):[];
- return {success:true,schema_version:3,revision:high,next:more?[last.observed_at,last.id,high].join("."):null,
+ return {...meta,next:more?[last.observed_at,last.id,high].join("."):null,
    history:historyEvents([...prior,...results]).slice(prior.length).map(({id,...row})=>row)};
 }
 
@@ -128,13 +153,13 @@ async function refreshEOS(env) {
     const credentials = btoa(Array.from(credentialBytes, byte => String.fromCharCode(byte)).join(""));
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),25000);
-    let response;
+    let response,responseText;
     try {
       response = await fetch("https://api.epicgames.dev/epic/oauth/v2/token",{
-        method:"POST",headers:{"Authorization":"Basic "+credentials,"Content-Type":"application/x-www-form-urlencoded","User-Agent":"UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit"},body:form.toString(),signal:controller.signal
+        redirect:"error",method:"POST",headers:{"Authorization":"Basic "+credentials,"Content-Type":"application/x-www-form-urlencoded","User-Agent":"UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit"},body:form.toString(),signal:controller.signal
       });
+      responseText = await response.text();
     } finally {clearTimeout(timeout);}
-    const responseText = await response.text();
     if (!response.ok) {
       console.error("EOS refresh failed:",response.status);
       return {success:false,status:502,error:"EOS rejected the refresh request",upstream_status:response.status};
@@ -142,7 +167,7 @@ async function refreshEOS(env) {
     const token = JSON.parse(responseText);
     if (!token.access_token || !token.refresh_token) return {success:false,status:502,error:"EOS returned an incomplete token response"};
     const saved = await env.DB.prepare("UPDATE service_auth SET refresh_token = ?, eos_refresh_token = ?, updated_at = unixepoch() WHERE id = 1 AND EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id = 1 AND lock_token = ?)").bind(token.refresh_token,token.refresh_token,lockToken).run();
-    if (saved.meta.changes !== 1) throw new Error("Could not safely save refreshed token");
+    if (!saved.success || saved.meta?.changes !== 1) throw new Error("Could not safely save refreshed token");
     return {success:true,token};
   } finally {
     await env.DB.prepare("DELETE FROM auth_refresh_lock WHERE id = 1 AND lock_token = ?").bind(lockToken).run();
@@ -453,6 +478,7 @@ async function rankingSnapshotRoute(request,env,url,json){
    let snapshot;try{snapshot=validateRankingSnapshot(await request.json());}catch(e){return json({error:"Invalid snapshot"},400);}
    const {playlist,day,season,observed_at,scope,position,ratings}=snapshot;
    const write=await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
+   if(!write.success||![0,1].includes(write.meta?.changes))return json({error:"Ranking write unconfirmed"},503);
    return json({status:write.meta?.changes===1?"recorded":"already_recorded"});
   }
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
@@ -473,7 +499,7 @@ async function collectDailyRankings(env){
  const claim=await env.DB.prepare("INSERT INTO ranking_daily_job(id,attempted_at) VALUES(1,unixepoch()) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE ranking_daily_job.attempted_at<=unixepoch()-86400 RETURNING attempted_at").first();
  if(!claim)return;
  try {
- const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
+ const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{redirect:"error",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
  if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);throw Error("Ranking collector HTTP "+response.status);}
  const result=await response.json();
  const complete=[10,11,13].every(id=>result[String(id)]==="recorded");
@@ -516,7 +542,8 @@ async function recordCollectorHealth(db,name,at,status){
   writes.push(db.prepare("INSERT OR IGNORE INTO collector_failures VALUES(?,?,?)").bind(name,at,status));
   writes.push(db.prepare("DELETE FROM collector_failures WHERE name=? AND at IN (SELECT at FROM collector_failures WHERE name=? ORDER BY at DESC LIMIT -1 OFFSET 20)").bind(name,name));
  }
- await db.batch(writes);
+ const results=await db.batch(writes);
+ if(results.length!==writes.length||results.some(r=>!r.success))throw Error("Health write unconfirmed");
 }
 async function safeCollectorHealth(db,name,at,status){
  try{await recordCollectorHealth(db,name,at,status);}catch(e){console.warn("Collector health write failed",name);}
@@ -560,11 +587,12 @@ export default {
         try {body = await request.json();} catch {return json({error:"Invalid JSON"},400);}
         const fields = ["account_id","device_id","device_secret","epic_refresh_token","eos_refresh_token","refresh_token"];
         for (const field of fields) {
-          if (body[field] !== undefined && body[field] !== null && (typeof body[field] !== "string" || body[field].length > 8192)) return json({error:"Invalid "+field},400);
+          if (body?.[field] !== undefined && body[field] !== null && (typeof body[field] !== "string" || !body[field].trim() || body[field].length > 8192)) return json({error:"Invalid "+field},400);
         }
-        if (!fields.some(field => typeof body[field] === "string" && body[field].length > 0)) return json({error:"No authentication credentials provided"},400);
+        if (!fields.some(field => typeof body?.[field] === "string" && body[field].length > 0)) return json({error:"No authentication credentials provided"},400);
         try {
-          await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
+          const saved=await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
+          if(!saved.success||saved.meta?.changes!==1)return json({error:"Storage unconfirmed"},503);
           return json({success:true,message:"Authentication credentials saved"});
         } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
@@ -613,21 +641,36 @@ export default {
         }
         try {
           const results = await env.DB.batch(statements);
+          if(results.length!==statements.length||results.some(r=>!r.success||![0,1].includes(r.meta?.changes)))return json({error:"Peak storage unconfirmed"},503);
           const changed = results.reduce((total,result) => total + (result.meta?.changes || 0),0);
           return json({success:true,records_received:records.length,changed});
         } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
       }
       return json({error:"Method not allowed"},405);
     }
-    if(url.pathname==="/internal/collector-health"){
-      if(!env.AUTH_BRIDGE_SECRET||request.headers.get("Authorization")!=="Bearer "+env.AUTH_BRIDGE_SECRET)return json({error:"Unauthorized"},401);
+    if(url.pathname==="/internal/backup-receipt"){
+      if(!env.BACKUP_RECEIPT_SECRET||request.headers.get("Authorization")!=="Bearer "+env.BACKUP_RECEIPT_SECRET)return json({error:"Unauthorized"},401);
+      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      try{
+        const {status}=await request.json();
+        if(!["ok","failed"].includes(status))return json({error:"Invalid status"},400);
+        await recordCollectorHealth(env.DB,"backup",Math.floor(Date.now()/1000),status);
+        return json({success:true});
+      }catch{return json({error:"Receipt unavailable"},503);}
+    }
+    if(url.pathname==="/internal/collector-health"||url.pathname==="/internal/monitor"){
+      const probe=url.pathname==="/internal/monitor";
+      const secret=probe?env.MONITOR_SECRET:env.AUTH_BRIDGE_SECRET;
+      if(!secret||request.headers.get("Authorization")!=="Bearer "+secret)return json({error:"Unauthorized"},401);
       if(request.method!=="GET")return json({error:"Method not allowed"},405);
       try{
         await ensureCollectorHealth(env.DB);
         const rows=await env.DB.prepare("SELECT name,last_attempt,last_success,status,consecutive_failures FROM collector_health ORDER BY name").all();
         const expected=["mmr","rankings"];
         if(env.TRACKER_DISTRIBUTION_ENABLED==="1")expected.push("distribution_10","distribution_11","distribution_13");
+        if(env.BACKUP_RECEIPT_SECRET)expected.push("backup");
         const collectors=expected.map(name=>rows.results.find(r=>r.name===name)??{name,status:"unknown",consecutive_failures:0});
+        if(probe)return json({success:true,sampled_at:Math.floor(Date.now()/1000),collectors:collectors.map(({name,last_attempt,last_success,status})=>({name,last_attempt,last_success,status}))});
         const failures=await env.DB.prepare("SELECT name,at,status FROM collector_failures ORDER BY at DESC").all();
         for(const c of collectors)c.failures=failures.results.filter(f=>f.name===c.name).slice(0,5);
         return json({success:true,collectors,sampled_at:Math.floor(Date.now()/1000)});
@@ -639,19 +682,29 @@ export default {
       const player=url.searchParams.get("player_id");
       if(!player||player.length>200)return json({error:"Invalid player"},400);
       try{
-        const counters=await env.DB.prepare(`WITH changes AS (
+        const counters=await env.DB.prepare(`WITH observations AS (
+          SELECT playlist_id,id,matches_played,observed_at,mmr,
+          CASE WHEN observed_at>=? AND observed_at<? THEN NULL
+               WHEN season IS NULL OR season='Season unknown' THEN
+                 CASE WHEN observed_at>=? AND observed_at<? THEN 'Season 24'
+                      WHEN observed_at>=? AND observed_at<? THEN 'Season 25' END
+               WHEN season GLOB 'Season [1-9]*' AND printf('Season %d',CAST(substr(season,8) AS INTEGER))=season
+                 AND length(season)<=10 THEN season END AS season
+          FROM mmr_history WHERE player_id=?),
+          changes AS (
           SELECT playlist_id,id,matches_played,season,observed_at,mmr,
           lag(matches_played) OVER w AS previous,lag(season) OVER w AS prior_season,
           lag(observed_at) OVER w AS prior_at,lag(mmr) OVER w AS prior_mmr
-          FROM mmr_history WHERE player_id=?
+          FROM observations
           WINDOW w AS (PARTITION BY playlist_id ORDER BY observed_at,id)),
           flagged AS (
           SELECT playlist_id,matches_played,season,observed_at,mmr,previous,prior_season,prior_at,prior_mmr,
-          CASE WHEN matches_played<previous AND season IS prior_season THEN
-          CASE WHEN season IS NULL THEN 'counter_decrease_unknown_season' ELSE 'counter_decrease_same_season' END
-          ELSE 'counter_increase_above_threshold' END AS reason,
+          CASE WHEN matches_played<previous AND (season IS NULL OR prior_season IS NULL) THEN 'counter_decrease_unknown_season'
+               WHEN matches_played<previous AND season<>prior_season AND observed_at>prior_at THEN 'confirmed_season_reset'
+               WHEN matches_played<previous THEN 'counter_decrease_same_season'
+               ELSE 'counter_increase_above_threshold' END AS reason,
           1 AS flagged
-          FROM changes WHERE (matches_played<previous AND season IS prior_season)
+          FROM changes WHERE matches_played<previous
           OR matches_played-previous>10+(observed_at-prior_at)/60
           ),
           reset_candidates AS (
@@ -666,18 +719,19 @@ export default {
           THEN 'probable_season_reset' ELSE f.reason END AS classification
           FROM flagged f LEFT JOIN reset_candidates r ON r.observed_at=f.observed_at
           )
-          SELECT *,SUM(CASE WHEN classification='probable_season_reset' THEN 0 ELSE 1 END) OVER () AS suspicious,
-          SUM(CASE WHEN classification='probable_season_reset' THEN 1 ELSE 0 END) OVER () AS probable
-          FROM classified ORDER BY observed_at DESC,playlist_id LIMIT 25`).bind(player).all();
+          SELECT *,SUM(CASE WHEN classification IN ('probable_season_reset','confirmed_season_reset') THEN 0 ELSE 1 END) OVER () AS suspicious,
+          SUM(CASE WHEN classification='probable_season_reset' THEN 1 ELSE 0 END) OVER () AS probable,
+          SUM(CASE WHEN classification='confirmed_season_reset' THEN 1 ELSE 0 END) OVER () AS confirmed
+          FROM classified ORDER BY observed_at DESC,playlist_id LIMIT 25`).bind(seasonTransitionStart,season25Start,season24Start,seasonTransitionStart,season25Start,season25VerifiedThrough,player).all();
         const suspicious=counters.results[0]?.suspicious??0;
         const probable=counters.results[0]?.probable??0;
-        const details=counters.results.map(({suspicious,probable,flagged,classification,reason,...row})=>({...row,reason:classification}));
-        const summary=await env.DB.prepare("SELECT COUNT(*) AS total, MIN(observed_at) AS oldest, MAX(observed_at) AS newest, COALESCE(SUM(CASE WHEN playlist_id NOT IN (10,11,13) OR mmr<0 OR mmr>10000 OR observed_at<=0 OR observed_at>unixepoch()+600 OR tier<0 OR tier>22 OR division<0 OR division>3 OR matches_played<0 THEN 1 ELSE 0 END),0) AS invalid_rows, COALESCE(SUM(CASE WHEN last_confirmed_at IS NOT NULL AND (last_confirmed_at<observed_at OR last_confirmed_at>unixepoch()+600) THEN 1 ELSE 0 END),0) AS invalid_confirmations, COALESCE(SUM(CASE WHEN season IS NULL THEN 1 ELSE 0 END),0) AS unknown_season_rows FROM mmr_history WHERE player_id=?").bind(player).first();
+        const details=counters.results.map(({suspicious,probable,confirmed,flagged,classification,reason,...row})=>({...row,reason:classification}));
+        const summary=await env.DB.prepare("SELECT COUNT(*) AS total, MIN(observed_at) AS oldest, MAX(observed_at) AS newest, COALESCE(SUM(CASE WHEN playlist_id NOT IN (10,11,13) OR mmr<0 OR mmr>10000 OR observed_at<=0 OR observed_at>unixepoch()+600 OR tier<0 OR tier>22 OR division<0 OR division>3 OR matches_played<0 THEN 1 ELSE 0 END),0) AS invalid_rows, COALESCE(SUM(CASE WHEN last_confirmed_at IS NOT NULL AND (last_confirmed_at<observed_at OR last_confirmed_at>unixepoch()+600) THEN 1 ELSE 0 END),0) AS invalid_confirmations, COALESCE(SUM(CASE WHEN season IS NULL OR season='Season unknown' THEN 1 ELSE 0 END),0) AS unknown_season_rows FROM mmr_history WHERE player_id=?").bind(player).first();
         const calendar=await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN observed_at>=? AND observed_at<? THEN 1 ELSE 0 END),0) AS season24, COALESCE(SUM(CASE WHEN observed_at>=? AND observed_at<? THEN 1 ELSE 0 END),0) AS season25, COALESCE(SUM(CASE WHEN observed_at>=? AND observed_at<? THEN 1 ELSE 0 END),0) AS transition, COUNT(*) AS missing FROM mmr_history WHERE player_id=? AND (season IS NULL OR season='Season unknown')").bind(season24Start,seasonTransitionStart,season25Start,season25VerifiedThrough,seasonTransitionStart,season25Start,player).first();
         const seasonCoverage={calendar_season24:calendar.season24,calendar_season25:calendar.season25,transition_unknown:calendar.transition,remaining_unknown:calendar.missing-calendar.season24-calendar.season25};
         const duplicate=await env.DB.prepare("SELECT COALESCE(SUM(n-1),0) AS extra_rows FROM (SELECT COUNT(*) AS n FROM mmr_history WHERE player_id=? GROUP BY playlist_id,observed_at HAVING COUNT(*)>1)").bind(player).first();
         const playlists=await env.DB.prepare("SELECT playlist_id,COUNT(*) AS total,MAX(observed_at) AS newest FROM mmr_history WHERE player_id=? GROUP BY playlist_id ORDER BY playlist_id").bind(player).all();
-        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,season_coverage:seasonCoverage,suspicious_counters:suspicious,probable_reset_intervals:probable,counter_details:details,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
+        return json({success:true,sampled_at:Math.floor(Date.now()/1000),summary,season_coverage:seasonCoverage,suspicious_counters:suspicious,probable_reset_intervals:probable,confirmed_reset_intervals:counters.results[0]?.confirmed??0,counter_details:details,duplicate_timestamp_rows:duplicate.extra_rows,playlists:playlists.results});
       }catch(e){console.warn("History integrity scan failed");return json({error:"History integrity unavailable"},503);}
     }
     if (url.pathname === "/internal/history") {
@@ -690,7 +744,7 @@ export default {
           await ensureHistorySchema(env.DB);
           if(url.searchParams.has("cursor")){
             const cursor=url.searchParams.get("cursor");
-            if(cursor&&!/^\d{1,16}(?:(?:\.\d{1,16}){2})?$/.test(cursor))return json({error:"Invalid cursor"},400);
+            if(cursor&&!/^\d{1,16}(?:(?:\.\d{1,16}){1,2})?$/.test(cursor))return json({error:"Invalid cursor"},400);
             return json(await historyPage(env.DB,player,cursor));
           }
           const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10001").bind(player).all();
@@ -707,7 +761,7 @@ export default {
         const results=await env.DB.batch(normalized.flatMap(rec=>[historyInsert(env.DB,player_id,rec,observed_at),historyConfirm(env.DB,player_id,rec,observed_at)]));
         if(results.length!==normalized.length*2||results.some(r=>!r.success))return json({error:"Incomplete write"},503);
         const confirmed=results.filter(r=>r.meta?.changes===1).length;
-        return json({success:true,schema_version:2,confirmed,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
+        return json({success:confirmed===normalized.length,schema_version:2,confirmed,changed:results.reduce((n,r,i)=>n+(i%2===0?(r.meta?.changes||0):0),0)});
       }catch(error){console.error("MMR history:");return json({error:"History unavailable"},500);}
     }
     if (url.pathname === "/internal/ranking-snapshot") return rankingSnapshotRoute(request,env,url,json);
@@ -763,7 +817,7 @@ export default {
     let status="network_error";
     try {
       const response = await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr", {
-        method:"POST", headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET}, signal:AbortSignal.timeout(55000)
+        redirect:"error",method:"POST", headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET}, signal:AbortSignal.timeout(55000)
       });
       if(!response.ok){status="http_"+response.status;throw Error("Collector HTTP "+response.status);}
       const result=await response.json();
