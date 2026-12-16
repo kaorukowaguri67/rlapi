@@ -1484,6 +1484,7 @@ func main() {
    SampledAt int64 `json:"sampled_at"`
    Summary struct {Total int64 `json:"total"`;Oldest *int64 `json:"oldest"`;Newest *int64 `json:"newest"`;InvalidRows int64 `json:"invalid_rows"`;InvalidConfirmations int64 `json:"invalid_confirmations"`;UnknownSeasonRows int64 `json:"unknown_season_rows"`} `json:"summary"`
    SuspiciousCounters *int64 `json:"suspicious_counters"`
+   ProbableResetIntervals *int64 `json:"probable_reset_intervals"`
    CounterDetails []struct {
     PlaylistID int `json:"playlist_id"`
     MatchesPlayed int64 `json:"matches_played"`
