@@ -186,3 +186,25 @@ test("observer and backup reporter have separate minimal permissions",async()=>{
  assert.equal(d.collectors.find(c=>c.name==="backup").status,"ok");
  assert.ok(d.collectors.every(c=>!c.failures));
 });
+
+test("bounded history retains predecessor evidence and stable pagination without writes",async()=>{
+ const from=1798761600,to=from+2000;
+ sql.prepare("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season) VALUES('range',11,?,1400,0,'Season 25')").run(from-60);
+ sql.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1005)
+ INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season)
+ SELECT 'range',11,?+i-1,1400+i,i,'Season 25' FROM n`).run(from);
+ const path="/internal/history?player_id=range&from="+from+"&to="+to+"&cursor=";
+ assert.equal((await call(path,null,false)).status,401);
+ for(const invalid of ["from=0&to=1","from=100&to=1","from=1&to=9999999999","from=100","from=1&to=2&cursor=100.1.2"])
+  assert.equal((await call("/internal/history?player_id=range&"+invalid)).status,400);
+ sql.exec("PRAGMA query_only=ON");
+ let first;try{first=await (await call(path)).json();}finally{sql.exec("PRAGMA query_only=OFF");}
+ assert.deepEqual(first.range,{from,to});assert.equal(first.history.length,1000);assert.equal(first.history[0].observed_at,from);
+ assert.equal(first.history[0].event,"single_match");assert.equal(first.history[0].interval_start_at,from-60);
+ assert.equal(first.history[0].mmr_delta,1);assert.ok(first.next);
+ sql.prepare("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr,matches_played,season) VALUES('range',11,?,2500,1006,'Season 25')").run(from+1500);
+ const second=await (await call(path+first.next)).json();
+ assert.equal(second.revision,first.revision);assert.equal(second.history.length,5);assert.equal(second.history[0].event,"single_match");assert.equal(second.next,null);
+ const empty=await (await call("/internal/history?player_id=range&from=1&to=2")).json();assert.deepEqual(empty.history,[]);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM mmr_history WHERE player_id='range'").get().n,1007);
+});
