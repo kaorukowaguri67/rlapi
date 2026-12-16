@@ -97,7 +97,7 @@ test('Native Flow uses one interruptible content animation on every tab',async()
  }
  assert.equal(calls.length,4);
  assert.equal(stops.length,4);
- assert.match(css,/--motion-native-flow:670ms/);
+ assert.match(readFileSync(new URL("../cmd/server/web/style.css",import.meta.url),"utf8"),/--motion-native-flow:670ms/);
 });
 
 test('installed app uses dark theme chrome consistently from startup',()=>{
