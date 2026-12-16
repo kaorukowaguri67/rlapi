@@ -3014,3 +3014,7 @@ html.theme-scroll-lock{background:var(--theme-transition-edge,var(--bg))!importa
 html.theme-scroll-lock body{background-color:var(--theme-transition-edge,var(--bg))!important}
 html[data-app-mode="standalone"].theme-scroll-lock #fxCanvas,html[data-app-mode="standalone"].theme-scroll-lock #scrollFx{bottom:calc(-1 * env(safe-area-inset-bottom,0px));height:calc(100% + env(safe-area-inset-bottom,0px))}
 @media(display-mode:standalone){html.theme-scroll-lock #fxCanvas,html.theme-scroll-lock #scrollFx{bottom:calc(-1 * env(safe-area-inset-bottom,0px));height:calc(100% + env(safe-area-inset-bottom,0px))}}
+
+/* Promote the moving content only during navigation; freeze decorative paint, not its appearance. */
+html.native-flow-active #personalDashboard{will-change:transform,opacity}
+html.native-flow-active .cloud{animation-play-state:paused!important}

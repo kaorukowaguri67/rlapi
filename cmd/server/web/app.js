@@ -715,7 +715,7 @@ const uiMotion=(()=>{
     animation.finished.then(done,done);
     return animation;
   }
-  function fade(el,token,opacity=.65){return play(el,[{opacity},{opacity:1}],token);}
+  function fade(el,token,opacity=.65){if(root.classList.contains("native-flow-active")&&el?.closest?.("#personalDashboard"))return;return play(el,[{opacity},{opacity:1}],token);}
   function indicator(from,to){
     if(reduceMotion||!from||!to||from===to)return;
     const a=from.getBoundingClientRect(),b=to.getBoundingClientRect();
@@ -887,7 +887,7 @@ function newChakra() {
   return p;
 }
 function emberFrame(ts) {
-  if(rlPerf.isolated("embers")){embersRAF=requestAnimationFrame(emberFrame);return;}
+  if(rlPerf.isolated("embers")||document.documentElement.classList.contains("native-flow-active")){embersLast=ts;embersRAF=requestAnimationFrame(emberFrame);return;}
   const dt=Math.min(.05,(ts-embersLast)/1000)||.016;
   embersLast=ts;
   embersCtx.clearRect(0,0,ew,eh);
@@ -3063,9 +3063,13 @@ function initPersonalDashboard(){
  syncMobileShell();
 
  // One interruptible content animation; never animate the header or fixed nav.
- function stopCardEntrance(){uiMotion.stop(host);}
+ let flowGeneration=0;
+ function stopCardEntrance(){flowGeneration++;uiMotion.stop(host);document.documentElement.classList.remove("native-flow-active");}
  function startNativeFlow(){
-  uiMotion.play(host,[{transform:"translateY(15px)",opacity:.96},{transform:"translateY(0)",opacity:1}],"native-flow","cubic-bezier(.25,.7,.25,1)");
+  const generation=++flowGeneration;
+  const animation=uiMotion.play(host,[{transform:"translate3d(0,15px,0)",opacity:.96},{transform:"translate3d(0,0,0)",opacity:1}],"native-flow","cubic-bezier(.25,.7,.25,1)");
+  const finish=()=>{if(generation!==flowGeneration)return;document.documentElement.classList.remove("native-flow-active");document.dispatchEvent(new CustomEvent("rl:native-flow-settled"));};
+  if(animation)animation.finished.then(finish,finish);else finish();
  }
  async function change(view,source){
   if(!["overview","history","rankings","analytics"].includes(view))return;
@@ -3079,6 +3083,7 @@ function initPersonalDashboard(){
   // Commit layout and graph changes before starting the shared content motion.
   try{
   stopCardEntrance();
+  if(!reduceMotion&&!document.hidden&&!rlPerf.isolated("css"))document.documentElement.classList.add("native-flow-active");
   const old=current;
   uiMotion.indicator(nav.find(b=>b.dataset.dashboardView===old),nav.find(b=>b.dataset.dashboardView===view));
   if(old==="overview"){overviewScroll=window.scrollY;returnFocus=source;}
@@ -4652,9 +4657,9 @@ function initDashboardTextFit(){
  const selector=["#peakMMR","#rankingPosition","#rankingPercentileValue","#rankingCompareBefore","#rankingCompareNow","#personalDashboard .history-rank-mmr","#personalDashboard .history-metric-value>strong","#personalDashboard .history-number","#personalDashboard .history-stat-copy>strong","#personalDashboard .history-activity-copy>strong","#personalDashboard .history-streak-row>strong","#personalDashboard .time-bucket-value","#personalDashboard .ranking-dist-bar-area>span","#personalDashboard .ranking-mode-tile>strong","#personalDashboard .goal-route strong","#personalDashboard .goal-metrics strong","#rangeAnalysisDialog .ra-metrics strong"].join(",");
  const scopes="#personalDashboard,#rangeAnalysisDialog,#rankDetailsDialog";let frame=0;const observed=new Set(),widths=new WeakMap();
  const ro=typeof ResizeObserver==="function"?new ResizeObserver(entries=>{let changed=false;for(const e of entries){const w=e.contentRect.width;if(Math.abs((widths.get(e.target)??-1)-w)>.5){widths.set(e.target,w);changed=true;}}if(changed)schedule();}):null;
- function schedule(){if(!frame)frame=requestAnimationFrame(fit);}
+ function schedule(){if(document.documentElement.classList.contains("native-flow-active"))return;if(!frame)frame=requestAnimationFrame(fit);}
  function fit(){
-  frame=0;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
+  frame=0;if(document.documentElement.classList.contains("native-flow-active"))return;const all=Array.from(document.querySelectorAll(selector)).filter(el=>el.getClientRects().length&&el.parentElement);
   for(const el of all){el.removeAttribute("data-rl-fit");el.style.removeProperty("--rl-fit-size");}
   const sizes=[];
   for(const el of all){const p=el.parentElement,cs=getComputedStyle(el),pc=getComputedStyle(p),base=parseFloat(cs.fontSize);if(!base||!/\d/.test(el.textContent))continue;
@@ -4668,7 +4673,7 @@ function initDashboardTextFit(){
   for(const [el,size] of sizes){el.style.setProperty("--rl-fit-size",size+"px");el.setAttribute("data-rl-fit","");}
   if(ro){const next=new Set(document.querySelectorAll("#personalDashboard>.dashboard-panel,#mmrPreview>.card,#rankGoal,#rangeAnalysisDialog,#rankDetailsDialog"));for(const el of observed)if(!next.has(el)){ro.unobserve(el);observed.delete(el);}for(const el of next)if(!observed.has(el)){observed.add(el);ro.observe(el);}}
  }
- window.addEventListener("resize",schedule,{passive:true});window.visualViewport?.addEventListener("resize",schedule,{passive:true});document.addEventListener("rl:dashboard-view",schedule);
+ window.addEventListener("resize",schedule,{passive:true});window.visualViewport?.addEventListener("resize",schedule,{passive:true});document.addEventListener("rl:dashboard-view",schedule);document.addEventListener("rl:native-flow-settled",schedule);
  if(typeof MutationObserver==="function")new MutationObserver(records=>{if(records.some(r=>{const el=r.target.nodeType===1?r.target:r.target.parentElement;return !!el?.closest(scopes)&&!el.closest("svg");}))schedule();}).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["open","hidden"]});
  document.fonts?.ready.then(schedule).catch(()=>{});schedule();
 }

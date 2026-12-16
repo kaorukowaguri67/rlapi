@@ -81,7 +81,7 @@ test('Native Flow uses one interruptible content animation on every tab',async()
  const host={dataset:{view:'overview'},querySelectorAll:()=>[],contains:()=>false};
  const nav=['overview','history','rankings','analytics'].map(view=>({dataset:{dashboardView:view},setAttribute(){},removeAttribute(){}}));
  const panels=nav.map(n=>({dataset:{dashPanel:n.dataset.dashboardView}}));
- const context={host,nav,panels,mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{hidden:false,dispatchEvent:e=>events.push(e.type),getElementById:()=>null},window:{scrollY:0,scrollTo(){}},CustomEvent:class{constructor(type){this.type=type;}},HTMLElement:class{},uiMotion:{indicator(){},stop(node){stops.push(node);},play(node,frames,token,easing){calls.push({node,frames,token,easing,events:events.length});}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},requestAnimationFrame:fn=>fn()};
+ const context={host,nav,panels,mobileMedia:{matches:true},reduceMotion:false,rlPerf:{isolated:()=>false},document:{documentElement:{classList:{add(){},remove(){}}},hidden:false,dispatchEvent:e=>events.push(e.type),getElementById:()=>null},window:{scrollY:0,scrollTo(){}},CustomEvent:class{constructor(type){this.type=type;}},HTMLElement:class{},uiMotion:{indicator(){},stop(node){stops.push(node);},play(node,frames,token,easing){calls.push({node,frames,token,easing,events:events.length});}},dashboardVisible:(panel,view)=>panel===view,syncMobileShell(){},requestAnimationFrame:fn=>fn()};
  const run=vm.runInNewContext('let current="overview",busy=false,overviewScroll=0,returnFocus=null,queuedView=null;'+js.slice(start,end)+';({change})',context);
  const source={dataset:{},closest:()=>true};
  for(const view of ['history','rankings','analytics','overview']){
@@ -91,7 +91,7 @@ test('Native Flow uses one interruptible content animation on every tab',async()
   assert.equal(calls.at(-1).node,host);
   assert.equal(calls.at(-1).token,'native-flow');
   assert.equal(calls.at(-1).easing,'cubic-bezier(.25,.7,.25,1)');
-  assert.equal(calls.at(-1).frames[0].transform,'translateY(15px)');
+  assert.equal(calls.at(-1).frames[0].transform,'translate3d(0,15px,0)');
   assert.equal(calls.at(-1).frames[0].opacity,.96);
   assert.equal(events.at(-1),'rl:dashboard-view');
  }
