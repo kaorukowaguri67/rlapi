@@ -2868,6 +2868,7 @@ async function loadStats(initial=false,automatic=false) {
     success=true;rlPerf.networkResult(diagnosticPath,diagnosticStatus,"OK",apiMS);
     stale=Boolean(data.StatsStale);
     const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
+    if(!simulation&&!stale&&!Number.isNaN(fetched.getTime()))window.rlPWARecord?.(fetched.getTime(),data.Skills.map(skill=>({playlist:Number(skill.Playlist),mmr:numericMMR(skill),rank:rankName(skill.Tier)})));
     const time=Number.isNaN(fetched.getTime())?"unknown":fetched.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true});
     status.textContent=(data.StatsStale?"Cached statistics (live update unavailable)":"Updated")+" "+time+" \u00b7 "+data.Skills.length+" playlists loaded";
   } catch(err) {
