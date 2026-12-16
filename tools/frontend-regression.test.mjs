@@ -114,15 +114,19 @@ test('installed app uses dark theme chrome consistently from startup',()=>{
 test('mobile browser gets install guide, installed app and desktop get dashboard',()=>{
  const boot=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('window.rlNeedsMobileInstall'));
  assert.ok(boot);
- function evaluate({phone=false,narrow=false,installed=false,path='/',debug=false}={}){
+ function evaluate({phone=false,narrow=false,installed=false,path='/',debug=false,ua=phone?'iPhone':'Desktop',platform='',touch=0}={}){
   const classes=new Set(debug?['debug-entry']:[]);
   const document={documentElement:{matches:s=>s.split(',').some(x=>classes.has(x.slice(1))),classList:{add:c=>classes.add(c),contains:c=>classes.has(c)}},addEventListener(){}};
   const window={matchMedia:s=>({matches:s.includes('standalone')?installed:narrow}),addEventListener(){},removeEventListener(){}};
-  vm.runInNewContext(boot,{document,window,navigator:{standalone:installed,userAgent:phone?'iPhone':'Desktop'},location:{pathname:path},history:{}});
+  vm.runInNewContext(boot,{document,window,navigator:{standalone:installed,userAgent:ua,platform,maxTouchPoints:touch},location:{pathname:path},history:{}});
   return classes;
  }
  assert.ok(evaluate({phone:true,narrow:true}).has('mobile-install-gate'));
- assert.ok(evaluate({narrow:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate({narrow:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate({ua:'iPad',narrow:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate({ua:'Macintosh',platform:'MacIntel',touch:5,narrow:true}).has('mobile-install-gate'));
+ assert.ok(!evaluate({ua:'Android',narrow:true}).has('mobile-install-gate'));
+ assert.ok(evaluate({ua:'Android Mobile'}).has('mobile-install-gate'));
  assert.ok(!evaluate({phone:true,narrow:true,installed:true}).has('mobile-install-gate'));
  assert.ok(!evaluate().has('mobile-install-gate'));
  assert.ok(!evaluate({phone:true,narrow:true,path:'/debug/test'}).has('mobile-install-gate'));
@@ -192,8 +196,22 @@ test('social brand logos are embedded and loading safe area matches the theme',(
  assert.ok(!html.includes('cdn.jsdelivr.net/npm/simple-icons'));
  assert.ok((html.match(/<svg class="brand-icon"/g)||[]).length>=5);
  assert.ok(!css.includes('mask:var(--icon)'));
- assert.ok(css.includes('html.boot-scroll-lock[data-theme="kaoruko"]{--boot-edge:#d8b6c1}'));
+ assert.ok(css.includes(':root[data-theme="kaoruko"]{--boot-edge:#d8b6c1}'));
  assert.ok(css.includes('html.boot-scroll-lock body{background:var(--boot-edge)!important}'));
  assert.ok(css.includes('bottom:calc(-1 * env(safe-area-inset-bottom,0px))'));
  assert.ok(html.includes('window.rlSyncChromeColor?.();'));
+});
+
+test('future themes inherit startup edge and generic loader palette',()=>{
+ const css=fs.readFileSync('cmd/server/web/style.css','utf8');
+ assert.ok(css.includes(':root{--boot-edge:var(--bg)}'));
+ assert.ok(css.includes('var(--glow),var(--boot-edge)'));
+ assert.ok(html.includes('typeof window.getComputedStyle==="function"'));
+});
+test('startup image decode rejection is nonfatal',async()=>{
+ const source=js.slice(js.indexOf('async function warmStartupImages()'),js.indexOf('let initialLoadFinished=false;'));
+ const img={closest:()=>null,getAttribute:()=>'/rank.png',decode:async()=>{throw Error('decode failed');}};
+ const run=vm.runInNewContext(source+';warmStartupImages',{document:{querySelectorAll:()=>[img]},setTimeout,clearTimeout});
+ await run();
+ assert.equal(img.loading,'eager');
 });
