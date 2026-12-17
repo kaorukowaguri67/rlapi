@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery]
+    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery, fix/mmr-collector-fallback]
   pull_request:
 
 permissions:
