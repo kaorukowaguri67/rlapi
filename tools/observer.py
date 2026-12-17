@@ -12,7 +12,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request(url, secret=None, payload=None):
+def request(url, secret=None, payload=None, timeout=55):
     headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
     if secret:
         headers["Authorization"] = "Bearer " + secret
@@ -20,7 +20,7 @@ def request(url, secret=None, payload=None):
     if payload:
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload).encode()
-    with build_opener(NoRedirect).open(Request(url, data, headers), timeout=55) as response:
+    with build_opener(NoRedirect).open(Request(url, data, headers), timeout=timeout) as response:
         body = response.read(16385)
         if response.status != 200 or len(body) > 16384:
             raise ValueError()
@@ -63,8 +63,17 @@ def check(name, test):
 
 
 def render():
-    data = request("https://rocket-league-api.onrender.com/health")
-    return data.get("online") is True and data.get("authenticated") is True
+    for attempt in range(3):
+        data = request("https://rocket-league-api.onrender.com/health", timeout=55 if attempt == 0 else 15)
+        if data.get("online") is not True:
+            return False
+        if data.get("authenticated") is True:
+            return True
+        if data.get("authenticated") is not None or data.get("busy") is not True:
+            return False
+        if attempt < 2:
+            time.sleep(2)
+    return False
 
 
 if __name__ == "__main__":
