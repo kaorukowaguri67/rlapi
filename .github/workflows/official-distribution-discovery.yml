@@ -1,0 +1,28 @@
+name: Official distribution discovery
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 6 * * 2'
+permissions:
+  contents: read
+concurrency: official-distribution-discovery
+jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/master' && vars.OFFICIAL_DISTRIBUTION_DISCOVERY_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tools/official-distribution-discovery.test.mjs
+      - run: node tools/official-distribution-discovery.mjs > official-distribution-candidate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: official-distribution-candidate
+          path: official-distribution-candidate.json
+          retention-days: 14
+          if-no-files-found: error

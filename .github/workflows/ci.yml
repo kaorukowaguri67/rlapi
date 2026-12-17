@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy]
+    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery]
   pull_request:
 
 permissions:
@@ -41,5 +41,7 @@ jobs:
         run: node --test tools/frontend-regression.test.mjs
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
+      - name: Official distribution discovery regression tests
+        run: node --test tools/official-distribution-discovery.test.mjs
       - name: Isolated recovery and monitor tests
         run: python3 -B -m unittest discover -s tools -p 'test_*.py'
