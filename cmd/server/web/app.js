@@ -1748,7 +1748,7 @@ function rankBadgeImage(tier,className,small=false) {
   img.onerror=function() {
     this.onerror=null;
     this.style.display="none";
-    this.parentNode.appendChild(createElement("span","badge-fallback","Badge unavailable"));
+    this.parentNode?.appendChild(createElement("span","badge-fallback","Badge unavailable"));
   };
   return img;
 }
