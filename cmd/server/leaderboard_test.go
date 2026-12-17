@@ -2,6 +2,11 @@ package main
 
 import (
  "testing"
+ "context"
+ "errors"
+ "net/http"
+ "net/http/httptest"
+ "github.com/dank/rlapi"
  "fmt"
  "time"
 )
@@ -61,4 +66,64 @@ func TestSeasonDiscoveryConfirmsNewSeason(t *testing.T) {
   }
  }
  if n,err:=detectSeasonFromPages(now,page);err!=nil||n!=26{t.Fatalf("season=%d err=%v",n,err)}
+}
+
+func TestRankingBridgeRefusesRedirect(t *testing.T) {
+ target:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  t.Error("authenticated ranking request followed redirect")
+  w.Write([]byte("{}"))
+ }))
+ defer target.Close()
+ source:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Header.Get("Authorization")!="Bearer test-secret"{t.Error("missing test authorization")}
+  http.Redirect(w,r,target.URL,http.StatusTemporaryRedirect)
+ }))
+ defer source.Close()
+ t.Setenv("AUTH_BRIDGE_URL",source.URL)
+ t.Setenv("AUTH_BRIDGE_SECRET","test-secret")
+ if _,err:=rankingBridge(context.Background(),http.MethodPost,"/internal/ranking-snapshot",map[string]int{"playlist":11});err==nil{
+  t.Fatal("redirect response accepted as successful")
+ }
+}
+
+func TestLeaderboardCanceledBeforeAuthentication(t *testing.T) {
+ ctx,cancel:=context.WithCancel(context.Background())
+ cancel()
+ var app App
+ if _,err:=app.fetchLeaderboardContext(ctx,11);!errors.Is(err,context.Canceled){
+  t.Fatalf("expected cancellation, got %v",err)
+ }
+}
+
+func TestVerifiedListedPosition(t *testing.T) {
+ players:=[]rlapi.LeaderboardPlayer{{MMR:90},{MMR:80},{MMR:70}}
+ if got:=verifiedListedPosition(players,1,3,0,0);got!=2{t.Fatalf("position=%d",got)}
+ for _,v:=range [][3]int{{4,0,0},{3,1,0},{3,0,1}}{
+  if got:=verifiedListedPosition(players,1,v[0],v[1],v[2]);got!=0{t.Fatalf("ambiguous position=%d",got)}
+ }
+ players[2].MMR=80
+ if got:=verifiedListedPosition(players,1,3,0,0);got!=0{t.Fatalf("tied position=%d",got)}
+}
+func TestRankingSnapshotPreservesUnlistedTrackedRating(t *testing.T) {
+ d:=boardResult{Playlist:11,Season:"Season 25",FetchedAt:time.Now(),Groups:[]boardGroup{
+  {Global:true,Players:[]boardPlayer{{Position:1,MMR:1800,historyKey:"other"}}},
+ },Tracked:&boardPlayer{Tracked:true,MMR:1600,historyKey:"tracked"}}
+ s,ok:=rankingSnapshotFor(d)
+ if !ok||s.Position!=0||s.Ratings["tracked"]!=1600||s.Ratings["other"]!=1800{t.Fatalf("bad snapshot: %+v",s)}
+ d.Groups[0].Players=append(d.Groups[0].Players,boardPlayer{Position:2,MMR:1601,historyKey:"tracked",Tracked:true})
+ if _,ok:=rankingSnapshotFor(d);ok{t.Fatal("conflicting tracked observations accepted")}
+}
+
+func TestRankingAcknowledgment(t *testing.T) {
+ for _,v:=range []struct{raw,want string}{
+  {`{"status":"recorded"}`,"recorded"},
+  {`{"status":"already_recorded","confirmed":true}`,"recorded"},
+  {`{"status":"recorded","already_recorded":true,"confirmed":true}`,"recorded"},
+  {`{"status":"already_recorded"}`,""},
+  {`{"status":"already_recorded","confirmed":false}`,""},
+  {`{"status":"error","confirmed":true}`,""},
+  {`{"status":`,""},
+ }{
+  if got:=rankingAcknowledgment([]byte(v.raw));got!=v.want{t.Errorf("ack %s: got %q want %q",v.raw,got,v.want)}
+ }
 }

@@ -25,7 +25,7 @@ func rankingHistoryKey(id string) string {
  return hex.EncodeToString(mac.Sum(nil))
 }
 var rankingSeasonPattern=regexp.MustCompile("^Season [1-9][0-9]{0,2}$")
-var rankingBridgeClient=&http.Client{Timeout:5*time.Second}
+var rankingBridgeClient=&http.Client{Timeout:5*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
 func rankingBridge(ctx context.Context,method,path string,payload interface{})([]byte,error){
  base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
@@ -55,6 +55,12 @@ func rankingSnapshotFor(d boardResult) (rankingSnapshot,bool) {
  for i:=range d.Groups{g:=&d.Groups[i];if g.Global{chosen=g;out.Scope="global_list";break};if g.Platform=="Combined returned players"{chosen=g;out.Scope="combined_returned"}}
  if chosen==nil||chosen.ConflictCount>0||len(chosen.Players)==0{return out,false}
  for _,p:=range chosen.Players{if p.historyKey!=""&&(p.Position<=100||p.Tracked){out.Ratings[p.historyKey]=p.MMR}}
+ // A tracked account's directly observed rating is useful even outside the
+ // returned list. It must never be used to manufacture a global position.
+ if p:=d.Tracked;p!=nil&&p.Tracked&&p.historyKey!=""&&p.MMR>=0&&p.MMR<=10000&&len(out.Ratings)>0{
+  if previous,exists:=out.Ratings[p.historyKey];exists&&previous!=p.MMR{return out,false}
+  if len(out.Ratings)<101{out.Ratings[p.historyKey]=p.MMR}
+ }
  if out.Scope=="global_list"&&d.ListedGlobalPosition>0{out.Position=d.ListedGlobalPosition}
  return out,len(out.Ratings)>0
 }
@@ -67,10 +73,15 @@ func enrichRankingChanges(d *boardResult){
  if json.Unmarshal(raw,&result)!=nil||result.Baseline==nil||result.Baseline.Season!=d.Season||result.Baseline.Playlist!=d.Playlist{return}
  base:=result.Baseline
  if base.ObservedAt>d.FetchedAt.Unix()-7*86400||base.ObservedAt<d.FetchedAt.Unix()-8*86400{return}
+ matched:=false
  for i:=range d.Groups{
   g:=&d.Groups[i];scope:="";if g.Global{scope="global_list"}else if g.Platform=="Combined returned players"{scope="combined_returned"}
   if scope!=base.Scope||g.ConflictCount>0{continue}
-  for j:=range g.Players{p:=&g.Players[j];if before,ok:=base.Ratings[p.historyKey];ok&&p.historyKey!=""{delta:=p.MMR-before;p.Change7D=&delta}}
+  matched=true
+  for j:=range g.Players{p:=&g.Players[j];if before,ok:=base.Ratings[p.historyKey];ok&&p.historyKey!=""&&before>=0&&before<=10000{delta:=p.MMR-before;p.Change7D=&delta}}
+ }
+ if p:=d.Tracked;matched&&p!=nil&&p.Tracked&&p.historyKey!=""{
+  if before,ok:=base.Ratings[p.historyKey];ok&&before>=0&&before<=10000{delta:=p.MMR-before;p.Change7D=&delta}
  }
 }
 func rankingPlaylist(r *http.Request)(int,bool){
@@ -84,18 +95,29 @@ func rankingReadHandler(path string) http.HandlerFunc {
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(raw)
  }
 }
+// A legacy duplicate response is not evidence of a successful daily write.
+func rankingAcknowledgment(raw []byte) string {
+ var ack struct{Status string `json:"status"`;Confirmed bool `json:"confirmed"`}
+ if json.Unmarshal(raw,&ack)!=nil{return ""}
+ if ack.Status=="recorded"{return ack.Status}
+ // Normalize proven duplicates for older daily collectors that only recognize recorded.
+ if ack.Status=="already_recorded"&&ack.Confirmed{return "recorded"}
+ return ""
+}
 func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
  if secret==""||subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+secret))!=1{writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Unauthorized"});return}
  result:=map[string]string{}
  for _,playlist:=range []int{10,11,13}{
   if r.Context().Err()!=nil{break}
-  d,e:=a.fetchLeaderboard(playlist);key:=strconv.Itoa(playlist)
+  d,e:=a.fetchLeaderboardContext(r.Context(),playlist);key:=strconv.Itoa(playlist)
   if e!=nil{result[key]="unavailable";continue}
   snapshot,ok:=rankingSnapshotFor(d);if !ok{result[key]="no verified snapshot";continue}
   raw,e:=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
-  var ack struct{Status string `json:"status"`}
-  if e!=nil||json.Unmarshal(raw,&ack)!=nil||ack.Status!="recorded"{result[key]="storage unavailable";continue};result[key]="recorded"
+  if e!=nil{result[key]="storage unavailable";continue}
+  status:=rankingAcknowledgment(raw)
+  if status==""{result[key]="storage unavailable";continue}
+  result[key]=status
  }
  writeJSON(w,http.StatusOK,result)
 }
