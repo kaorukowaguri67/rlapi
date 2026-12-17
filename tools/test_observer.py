@@ -1,5 +1,6 @@
 import unittest
-from observer import valid_report, check
+from unittest.mock import patch
+from observer import valid_report, check, render
 
 
 class Observer(unittest.TestCase):
@@ -17,3 +18,32 @@ class Observer(unittest.TestCase):
         def down():
             raise TimeoutError("sensitive upstream message")
         self.assertFalse(check("simulated outage",down))
+
+class ObserverRender(unittest.TestCase):
+    @patch('observer.time.sleep')
+    @patch('observer.request')
+    def test_busy_recovers(self, request, sleep):
+        request.side_effect = [dict(online=True, authenticated=None, busy=True),
+                               dict(online=True, authenticated=True)]
+        self.assertTrue(render())
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch('observer.time.sleep')
+    @patch('observer.request')
+    def test_busy_is_bounded(self, request, sleep):
+        request.return_value = dict(online=True, authenticated=None, busy=True)
+        self.assertFalse(render())
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
+    @patch('observer.time.sleep')
+    @patch('observer.request')
+    def test_real_failure_not_hidden(self, request, sleep):
+        for data in [dict(online=True, authenticated=False), dict(online=False, authenticated=True),
+                     dict(online=True, authenticated=None), dict(online=True, authenticated=False, busy=True)]:
+            request.reset_mock()
+            request.return_value = data
+            self.assertFalse(render())
+            request.assert_called_once()
+        sleep.assert_not_called()
