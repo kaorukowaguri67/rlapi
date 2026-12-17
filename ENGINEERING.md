@@ -1,5 +1,16 @@
 # Rocket League dashboard engineering register
 
+## Engineering branch release gate (2026-12-17)
+
+Branch engineering/observer-busy-recovery is based on master 7ae074fe. The initial comparison found 27 commits over 16 files, zero commits behind master. Subsequent consolidation invalidates failed WebSocket transports while holding the connection mutex and adds discovery tests to CI.
+
+Verified in this consolidation: the cache SQL in an isolated SQLite database selected an older verified sample despite five newer invalid/unverified records, selected a newer verified sample when present, and retained an unverified fallback when no verified sample existed. The four committed official-discovery test functions passed using the fetched parser source and an isolated JavaScript harness. Earlier collector fixtures simulated D1 and network results; they are not production evidence. No full Go test suite, actual Node test-runner execution, real D1 access or physical-device tests were performed in this consolidation.
+
+Release blockers: local Go 1.23.2 versus go.mod 1.26.12, local DNS/network unavailable for repository clone or module downloads, no confirmed CI runner with available quota. Secondary account's visible repository is the replay collector, not an established dashboard test runner. Do not move master solely because isolated checks pass.
+
+Before release: run normal CI (Go vet/build/race tests, Worker tests under Node 24 including SQLite, Python tests and official discovery tests), then test the Worker against isolated D1 with production credentials absent and confirm old/new ranking acknowledgment compatibility. Verify the live Worker version first, then allow the Go/Render deploy. Check /health, fresh collector ticks, ranking receipts and owner-only integrity diagnostics. Never restore, delete or rewrite historical records for this release. Official-discovery workflow remains opt-in. Existing graph view limits and visual layout remain unchanged.
+
+
 ## Official rank distribution discovery (2026-12-17)
 
 The S24-labeled Rocket Rundown grouped values repeat the earlier Rundown figures according to https://tesoro.gg/blog/rocket-league-ranks-explained. The independently published S23 full-tier table is different: https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/. Treat the grouped S24 values as provisional, not a newly verified full-population distribution. The model keeps the verified S21–23 baseline and does not apply the quarantined S24 calibration.
