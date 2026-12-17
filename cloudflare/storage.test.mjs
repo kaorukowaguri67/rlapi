@@ -208,3 +208,21 @@ test("bounded history retains predecessor evidence and stable pagination without
  const empty=await (await call("/internal/history?player_id=range&from=1&to=2")).json();assert.deepEqual(empty.history,[]);
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM mmr_history WHERE player_id='range'").get().n,1007);
 });
+
+test("scheduler records sanitized configuration, timeout and protocol failures",async t=>{
+ const messages=[];
+ t.mock.method(console,"error",(...args)=>messages.push(args.join(" ")));
+ const run=async(minute,config=env)=>{
+  sql.exec("UPDATE mmr_schedule SET started=0");
+  await worker.scheduled({scheduledTime:Date.UTC(2026,1,2,1,minute)},config,{});
+  return sql.prepare("SELECT status FROM collector_health WHERE name='mmr'").get().status;
+ };
+ assert.equal(await run(1,{DB}),"missing_bridge_secret");
+ const fetch=t.mock.method(globalThis,"fetch",async()=>{throw new DOMException("private detail","TimeoutError");});
+ assert.equal(await run(3),"timeout");
+ fetch.mock.mockImplementation(async()=>new Response("private detail"));
+ assert.equal(await run(4),"invalid_response");
+ fetch.mock.mockImplementation(async()=>new Response("private detail",{status:401}));
+ assert.equal(await run(6),"http_401");
+ assert.deepEqual(messages.map(line=>line.split(": ").pop()),["missing_bridge_secret","timeout","invalid_response","http_401"]);
+});
