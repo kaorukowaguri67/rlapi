@@ -8,6 +8,8 @@ Verified in this consolidation: the cache SQL in an isolated SQLite database sel
 
 Release blockers: local Go 1.23.2 versus go.mod 1.26.12, local DNS/network unavailable for repository clone or module downloads, no confirmed CI runner with available quota. Secondary account's visible repository is the replay collector, not an established dashboard test runner. Do not move master solely because isolated checks pass.
 
+Verified duplicate ranking writes retain the legacy `recorded` success status, with `already_recorded: true` and `confirmed: true` metadata only after validating the existing row. New Go normalizes a verified duplicate to `recorded` for older scheduled collectors. An unverified legacy `already_recorded` acknowledgment remains a failure. This reduces mixed-version rollout risk but does not replace production Worker verification.
+
 Before release: run normal CI (Go vet/build/race tests, Worker tests under Node 24 including SQLite, Python tests and official discovery tests), then test the Worker against isolated D1 with production credentials absent and confirm old/new ranking acknowledgment compatibility. Verify the live Worker version first, then allow the Go/Render deploy. Check /health, fresh collector ticks, ranking receipts and owner-only integrity diagnostics. Never restore, delete or rewrite historical records for this release. Official-discovery workflow remains opt-in. Existing graph view limits and visual layout remain unchanged.
 
 

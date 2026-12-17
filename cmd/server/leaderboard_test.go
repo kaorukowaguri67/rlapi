@@ -117,7 +117,8 @@ func TestRankingSnapshotPreservesUnlistedTrackedRating(t *testing.T) {
 func TestRankingAcknowledgment(t *testing.T) {
  for _,v:=range []struct{raw,want string}{
   {`{"status":"recorded"}`,"recorded"},
-  {`{"status":"already_recorded","confirmed":true}`,"already_recorded"},
+  {`{"status":"already_recorded","confirmed":true}`,"recorded"},
+  {`{"status":"recorded","already_recorded":true,"confirmed":true}`,"recorded"},
   {`{"status":"already_recorded"}`,""},
   {`{"status":"already_recorded","confirmed":false}`,""},
   {`{"status":"error","confirmed":true}`,""},

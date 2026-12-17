@@ -43,7 +43,7 @@ test("daily ranking duplicate must have a valid stored snapshot",async()=>{
  const valid={observed_at:now,scope:"global_list",position:null,payload:JSON.stringify(rating.ratings)};
  for(const t of [
   {changes:1,expected:200,status:"recorded"},
-  {changes:0,existing:valid,expected:200,status:"already_recorded"},
+  {changes:0,existing:valid,expected:200,status:"recorded"},
   {changes:0,expected:503},
   {changes:0,existing:{...valid,payload:"{}"},expected:503},
   {changes:0,existing:{...valid,observed_at:now-86400},expected:503},
@@ -54,7 +54,7 @@ test("daily ranking duplicate must have a valid stored snapshot",async()=>{
   const response=await route({method:"POST",headers:{get:()=>"Bearer test"},json:async()=>rating},{DB:db,AUTH_BRIDGE_SECRET:"test"},null,(data,status=200)=>({data,status}));
   assert.equal(response.status,t.expected);
   if(t.status)assert.equal(response.data.status,t.status);
-  if(t.status==="already_recorded")assert.equal(response.data.confirmed,true);
+  if(t.changes===0&&t.expected===200){assert.equal(response.data.confirmed,true);assert.equal(response.data.already_recorded,true);}
  }
 });
 

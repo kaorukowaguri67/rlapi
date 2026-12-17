@@ -100,7 +100,8 @@ func rankingAcknowledgment(raw []byte) string {
  var ack struct{Status string `json:"status"`;Confirmed bool `json:"confirmed"`}
  if json.Unmarshal(raw,&ack)!=nil{return ""}
  if ack.Status=="recorded"{return ack.Status}
- if ack.Status=="already_recorded"&&ack.Confirmed{return ack.Status}
+ // Normalize proven duplicates for older daily collectors that only recognize recorded.
+ if ack.Status=="already_recorded"&&ack.Confirmed{return "recorded"}
  return ""
 }
 func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){

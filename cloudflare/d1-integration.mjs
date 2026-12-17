@@ -23,7 +23,7 @@ try{
   const payload={playlist,season:"Season 25",observed_at:now,scope:"global_list",position:12,ratings:{[key]:1600}};
   assert.equal((await post(payload,false)).status,401);
   assert.deepEqual(await post(payload),{status:200,data:{status:"recorded"}});
-  assert.deepEqual(await post({...payload,ratings:{[key]:1610}}),{status:200,data:{status:"already_recorded",confirmed:true}});
+  assert.deepEqual(await post({...payload,ratings:{[key]:1610}}),{status:200,data:{status:"recorded",already_recorded:true,confirmed:true}});
   const row=await db.prepare("SELECT payload,position FROM ranking_daily_snapshot WHERE playlist_id=?").bind(playlist).first();
   assert.equal(JSON.parse(row.payload)[key],1600);assert.equal(row.position,12);
   const history=await mf.dispatchFetch("http://local.test/internal/ranking-snapshot?playlist="+playlist,{headers:{Authorization:"Bearer local-fixture"}});

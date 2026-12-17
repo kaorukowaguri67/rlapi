@@ -504,7 +504,8 @@ async function rankingSnapshotRoute(request,env,url,json){
     if(!existing||!Number.isSafeInteger(existing.observed_at)||Math.floor(existing.observed_at/86400)!==day||existing.observed_at>Math.floor(Date.now()/1000)+600)throw Error("Unverified existing snapshot");
     validateRankingSnapshot({playlist,season,observed_at:existing.observed_at,scope:existing.scope,position:existing.position,ratings:JSON.parse(existing.payload)},existing.observed_at);
    }catch(e){return json({error:"Existing ranking snapshot unconfirmed"},503);}
-   return json({status:"already_recorded",confirmed:true});
+   // Keep the legacy success status only after verifying the existing row.
+   return json({status:"recorded",already_recorded:true,confirmed:true});
   }
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
   const playlist=Number(url.searchParams.get("playlist"));if(![10,11,13].includes(playlist))return json({error:"Invalid playlist"},400);
