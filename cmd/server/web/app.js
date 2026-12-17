@@ -3101,7 +3101,7 @@ function rememberResumeHistory(rows){
  if(JSON.stringify(clean).length>resumeDataLimit-10000){delete resumeData.history;return;}
  resumeData.history=clean;
 }
-function resumeAvatar(value){try{const url=new URL(value,location.origin);return url.protocol==="https:"&&(url.origin===location.origin||/(^|\.)(steamstatic\.com|akamaihd\.net|steamusercontent\.com)$/.test(url.hostname))?url.href:"";}catch{return "";}}
+function resumeAvatar(value){if(typeof value!=="string"||!value)return "";try{const url=new URL(value,location.origin);return url.protocol==="https:"&&(url.origin===location.origin||/(^|\.)(steamstatic\.com|akamaihd\.net|steamusercontent\.com)$/.test(url.hostname))?url.href:"";}catch{return "";}}
 function rememberResumeProfile(info){
  if(!resumeDataEnabled())return;
  resumeData.profile={name:typeof info.name==="string"?info.name.slice(0,100):"",avatar:resumeAvatar(info.avatar)};
@@ -3489,7 +3489,8 @@ function startDashboardExtras(){
   extrasStarted=true;
   let shellDone;
   extrasShellReady=new Promise(resolve=>{shellDone=resolve;});
-  extrasReady=new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  extrasReady=new Promise(resolve=>{
+    const initialize=()=>{
     const tasks=[];
     try{
       for(const init of [initPersonalDashboard,initRecordedHistory,initLiveLeaderboard,initRankingDashboard,initAutoStats]){
@@ -3499,7 +3500,10 @@ function startDashboardExtras(){
       setInterval(()=>{if(!document.hidden)void updateTwitchLive();},30000);
       document.addEventListener("visibilitychange",()=>{if(!document.hidden)void updateTwitchLive();});
     }finally{shellDone();Promise.allSettled(tasks).then(resolve);}
-  })));
+    };
+    if(document.documentElement.classList.contains("external-resume"))initialize();
+    else requestAnimationFrame(()=>requestAnimationFrame(initialize));
+  });
   return extrasReady;
 }
 if(document.documentElement.classList.contains("external-resume")){
