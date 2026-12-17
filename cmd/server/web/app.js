@@ -3171,29 +3171,27 @@ initSocials();
  (() => {
   if(!(window.rlStandaloneAtBoot||navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
   const handoff=window.rlExternalHandoff;if(!handoff)return;
-  let departed=false;
-  function returned(){if(document.hidden)return;handoff.returned();departed=false;}
+  let departed=document.hidden;
   document.addEventListener("click",e=>{
    const link=e.target.closest?.("a[href]");
    if(!link||!document.body.classList.contains("revealed")||e.defaultPrevented)return;
    let url;try{url=new URL(link.href,location.href);}catch(_){return;}
    if(!["https:","http:"].includes(url.protocol)||url.origin===location.origin)return;
-   departed=false;handoff.open();
+   departed=false;
+   handoff.open();
    document.dispatchEvent(new Event("rl:external-handoff"));
   },true);
-  document.addEventListener("visibilitychange",()=>{
-   if(document.hidden){if(handoff.read())departed=true;}
-   else if(departed)returned();
-  });
-  window.addEventListener("blur",()=>{if(handoff.read())departed=true;});
-  window.addEventListener("focus",()=>{if(departed)returned();});
-  window.addEventListener("pageshow",e=>{if(e.persisted)returned();});
-  if(document.documentElement.classList.contains("external-resume")){
-   document.addEventListener("rl:boot-ready",returned,{once:true});
-   document.addEventListener("rl:boot-recovered",returned,{once:true});
-  }
-  // An interaction in the returned dashboard proves the external sheet is gone.
-  document.addEventListener("pointerdown",()=>{if(!document.hidden&&document.body.classList.contains("revealed")){handoff.clear();departed=false;}},true);
+  function returned(){if(!document.hidden&&departed){departed=false;handoff.returned();}}
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)departed=true;else returned();});
+  window.addEventListener("blur",()=>{departed=true;});
+  window.addEventListener("focus",returned);
+  window.addEventListener("pagehide",()=>{departed=true;});
+  window.addEventListener("pageshow",e=>{if(e.persisted){departed=true;returned();}});
+  document.addEventListener("rl:boot-ready",()=>{if(document.documentElement.classList.contains("external-resume")&&!document.hidden)handoff.returned();},{once:true});
+  // A real interaction with the resumed dashboard ends the handoff immediately.
+  function interacted(e){if(e.isTrusted&&document.body.classList.contains("revealed")&&!document.hidden)handoff.clear();}
+  document.addEventListener("pointerdown",interacted,true);
+  document.addEventListener("keydown",interacted,true);
  })();
 (function initRankAnimationSample(){
   const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
