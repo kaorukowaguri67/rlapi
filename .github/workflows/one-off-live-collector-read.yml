@@ -1,4 +1,4 @@
-name: Reliability release live verification
+name: Deployment resilience live verification
 on:
   push:
     branches: [diagnostic/mmr-live-read]
