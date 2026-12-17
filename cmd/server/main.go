@@ -209,7 +209,6 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
- mmrCollectMu sync.Mutex
 	stats statsCache
 	mu           sync.Mutex
 	egs          *rlapi.EGS
@@ -1370,7 +1369,6 @@ func main() {
 		authState: "not_authenticated",
 	}
 	go app.maintainAuth()
-	go app.maintainMMRHistory()
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
@@ -1707,16 +1705,29 @@ func main() {
   if secret == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+secret)) != 1 {
    writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Unauthorized"}); return
   }
-  if !app.mmrCollectMu.TryLock(){writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Collector busy"});return}
-  defer app.mmrCollectMu.Unlock()
-  data,status:=app.collectMMRSnapshot(r.Context(),0)
-  if status!="ok"{
-   log.Printf("MMR collector source=worker status=%s",status)
-   code:=http.StatusServiceUnavailable
-   if status=="history_write_failed"||status=="history_unconfirmed"{code=http.StatusBadGateway}
-   writeJSON(w,code,map[string]string{"error":status});return
+  snapshot, stale, err := app.sharedStats(r.Context())
+  if err != nil || stale || snapshot.fetchedAt.After(time.Now()) || time.Since(snapshot.fetchedAt)>90*time.Second {
+   writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Fresh stats unavailable"}); return
   }
-  w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(data)
+  records := make([]map[string]interface{},0,3)
+  season := currentSeason(snapshot.fetchedAt)
+  for _, skill := range snapshot.skills {
+   if skill.Playlist != 10 && skill.Playlist != 11 && skill.Playlist != 13 { continue }
+   mmr := math.Round(skill.MMR*20+100)
+   if skill.Tier<0 || skill.Tier>22 || math.IsNaN(mmr) || math.IsInf(mmr,0) || mmr<0 || mmr>10000 { continue }
+   records=append(records,map[string]interface{}{
+    "playlist_id":skill.Playlist, "mmr":int(mmr), "raw_mmr":skill.MMR,
+    "tier":skill.Tier, "division":skill.Division, "matches_played":skill.MatchesPlayed,
+    "win_streak":skill.WinStreak, "placement_matches":skill.PlacementMatchesPlayed,
+    "season":season, "mu":skill.Mu, "sigma":skill.Sigma,
+    "reward_level":snapshot.rewards.SeasonLevel, "reward_wins":snapshot.rewards.SeasonLevelWins,
+   })
+  }
+  if len(records)!=3 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Incomplete competitive records"}); return }
+  data,err := historyBridge(http.MethodPost,map[string]interface{}{"player_id":rankPlayerID,"records":records,"observed_at":snapshot.fetchedAt.Unix()})
+  var ack struct {Success bool; Confirmed int; Changed *int}
+  if err != nil || json.Unmarshal(data,&ack)!=nil || !ack.Success || ack.Confirmed!=3 || ack.Changed==nil || *ack.Changed<0 || *ack.Changed>3 { log.Print("MMR history collection unconfirmed"); writeJSON(w,http.StatusBadGateway,map[string]string{"error":"History write failed"}); return }
+  w.Header().Set("Content-Type","application/json"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
  })
  mux.HandleFunc("GET /leaderboard",app.leaderboardHandler)
  mux.HandleFunc("GET /rank-distribution",distributionPublicHandler)
