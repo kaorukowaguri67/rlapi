@@ -13,7 +13,8 @@
 <style>
 html.debug-entry main,html.debug-entry #loadingScreen{display:none!important}
 html.external-resume #loadingScreen{display:none!important}
-html.external-resume .reveal-item{animation:none!important;transition:none!important}
+html.external-resume main{visibility:visible!important}
+html.external-resume .reveal-item{opacity:1!important;animation:none!important;transition:none!important}
 
 html.debug-entry #perfLogin:not([hidden]){display:block}
 html.boot-scroll-lock,html.boot-scroll-lock body{overflow:hidden!important;overscroll-behavior:none!important}
@@ -66,7 +67,11 @@ html.mobile-install-gate{overflow-x:hidden}
   try{localStorage.removeItem(legacyKey);}catch(_){}
   try{document.cookie=legacyKey+"=; Max-Age=0; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
   if(window.rlNeedsMobileInstall()&&!window.rlStandaloneAtBoot){root.classList.add("mobile-install-gate");return;}
-  if(window.rlStandaloneAtBoot&&readHandoff())root.classList.add("external-resume");
+  if(window.rlStandaloneAtBoot&&readHandoff()){
+    root.classList.add("external-resume");
+    // A recreated document is a resume, not a cinematic boot. Never paint the boot palette or lock the body.
+    return;
+  }
   root.classList.add("boot-scroll-lock");
   var previous=null;
   try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}
@@ -195,7 +200,7 @@ window.cakeFallback=function(img){
     if(themeMeta)themeMeta.setAttribute("content",color);
   };
   window.rlSyncChromeColor();
-  if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate"))root.classList.add("naruto-intro-covered");
+  if(t==="naruto"&&!root.matches(".debug-entry,.debug-safe,.mobile-install-gate,.external-resume"))root.classList.add("naruto-intro-covered");
 })();
 </script>
 <link rel="stylesheet" href="/static/style.css">
