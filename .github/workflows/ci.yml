@@ -38,6 +38,10 @@ jobs:
           node-version: "24"
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
+      - name: Isolated Workers runtime and D1 integration
+        run: |
+          npm install --prefix "$RUNNER_TEMP/rl-d1-test" --no-save --no-package-lock miniflare@4.20260730.0
+          MINIFLARE_TEST_ROOT="$RUNNER_TEMP/rl-d1-test" node cloudflare/d1-integration.mjs
       - name: Official distribution discovery regression tests
         run: node --test tools/official-distribution-discovery.test.mjs
       - name: Isolated recovery and monitor tests
