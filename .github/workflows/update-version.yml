@@ -1,69 +1,81 @@
-name: Update version
-
+name: Independent SDK compatibility update
 on:
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
   repository_dispatch:
-    types: [ update_version ]
-
+    types: [update_version]
+  push:
+    branches: [fix/independent-upstream-version]
+concurrency:
+  group: sdk-version-update
+  cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
-  update-version:
-    runs-on: ubuntu-slim
-    permissions:
-      contents: write
-      pull-requests: write
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      changed: ${{ steps.candidate.outputs.changed }}
+      commit: ${{ steps.candidate.outputs.commit }}
+      version: ${{ steps.candidate.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Validate inputs
+        with:
+          persist-credentials: false
+      - name: Check pinned stable upstream release
+        id: candidate
+        run: python3 -B tools/upstream_version.py --apply
+      - name: Unit tests for updater
+        run: python3 -B -m unittest discover -s tools -p test_upstream_version.py
+      - uses: actions/setup-go@v5
+        if: steps.candidate.outputs.changed == 'true'
+        with:
+          go-version-file: go.mod
+      - name: Validate candidate
+        if: steps.candidate.outputs.changed == 'true'
+        run: |
+          go vet ./...
+          go build ./...
+          go test -race ./...
+          python3 -B -m unittest discover -s tools -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        if: steps.candidate.outputs.changed == 'true'
+        with:
+          node-version: '24'
+      - name: Frontend and Worker regressions
+        if: steps.candidate.outputs.changed == 'true'
+        run: |
+          node --test tools/pwa-resume.test.mjs tools/frontend-regression.test.mjs tools/official-distribution-discovery.test.mjs cloudflare/*.test.mjs
+  publish:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'push' && needs.prepare.outputs.changed == 'true' && vars.AUTO_VERSION_UPDATE != 'false'
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Apply exactly tested release to unchanged master
         env:
-          GAME_VERSION: ${{ github.event.client_payload.game_version }}
-          FEATURE_SET: ${{ github.event.client_payload.feature_set }}
-          BUILD_SECRET: ${{ github.event.client_payload.build_secret }}
+          UPSTREAM_COMMIT: ${{ needs.prepare.outputs.commit }}
+          EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
+        shell: bash
         run: |
-          if [ -z "$GAME_VERSION" ] || [ -z "$FEATURE_SET" ] || [ -z "$BUILD_SECRET" ]; then
-            echo "Error: game_version, feature_set and build_secret must not be empty"
-            exit 1
-          fi
-
-      - name: Update constants in psynet.go
-        env:
-          GAME_VERSION: ${{ github.event.client_payload.game_version }}
-          FEATURE_SET: ${{ github.event.client_payload.feature_set }}
-          BUILD_SECRET: ${{ github.event.client_payload.build_secret }}
-        run: |
-          sed -i "s/gameVersion\s*=\s*\"[^\"]*\"/gameVersion  = \"$GAME_VERSION\"/" psynet.go
-          sed -i "s/featureSet\s*=\s*\"[^\"]*\"/featureSet   = \"$FEATURE_SET\"/" psynet.go
-          sed -i "s/buildSecret\s*=\s*\"[^\"]*\"/buildSecret  = \"$BUILD_SECRET\"/" psynet.go
-
-      - name: Check for diff
-        run: |
-          if git diff --quiet; then
-            echo "No diff detected, version already up to date"
-            exit 0
-          fi
-
-      - name: Create branch and PR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GAME_VERSION: ${{ github.event.client_payload.game_version }}
-          FEATURE_SET: ${{ github.event.client_payload.feature_set }}
-          BUILD_SECRET: ${{ github.event.client_payload.build_secret }}
-        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
+          python3 -B tools/upstream_version.py --commit "$UPSTREAM_COMMIT" --apply
+          test "$(git diff --name-only)" = "psynet.go"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          BRANCH="version/${GAME_VERSION}-${FEATURE_SET}"
-          git checkout -b "$BRANCH"
           git add psynet.go
-          git commit -m "Bump version to \`$GAME_VERSION\` (\`$FEATURE_SET\`)"
-          git push origin "$BRANCH"
-          BODY=$(cat <<EOF
-          | Constant | Value |
-          | --- | --- |
-          | \`gameVersion\` | \`$GAME_VERSION\` |
-          | \`featureSet\` | \`$FEATURE_SET\` |
-          | \`buildSecret\` | \`$BUILD_SECRET\` |
-          EOF
-          )
-          gh pr create \
-            --title "Bump version to \`$GAME_VERSION\` (\`$FEATURE_SET\`)" \
-            --body "$BODY" \
-            --base master || true
+          git commit -m "Update SDK compatibility from tested upstream release $EXPECTED_BUILD"
+          git push origin HEAD:master
+      - name: Verify exact deployed build and live stats
+        env:
+          EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
+        run: python3 -B tools/upstream_version.py --verify "$EXPECTED_BUILD"
