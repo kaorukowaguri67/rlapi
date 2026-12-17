@@ -1,4 +1,4 @@
-name: Deployment resilience live verification
+name: Post-cooldown recovery verification
 on:
   push:
     branches: [diagnostic/mmr-live-read]
