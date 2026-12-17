@@ -6,6 +6,7 @@ import (
  "errors"
  "net/http"
  "net/http/httptest"
+ "github.com/dank/rlapi"
  "fmt"
  "time"
 )
@@ -92,4 +93,23 @@ func TestLeaderboardCanceledBeforeAuthentication(t *testing.T) {
  if _,err:=app.fetchLeaderboardContext(ctx,11);!errors.Is(err,context.Canceled){
   t.Fatalf("expected cancellation, got %v",err)
  }
+}
+
+func TestVerifiedListedPosition(t *testing.T) {
+ players:=[]rlapi.LeaderboardPlayer{{MMR:90},{MMR:80},{MMR:70}}
+ if got:=verifiedListedPosition(players,1,3,0,0);got!=2{t.Fatalf("position=%d",got)}
+ for _,v:=range [][3]int{{4,0,0},{3,1,0},{3,0,1}}{
+  if got:=verifiedListedPosition(players,1,v[0],v[1],v[2]);got!=0{t.Fatalf("ambiguous position=%d",got)}
+ }
+ players[2].MMR=80
+ if got:=verifiedListedPosition(players,1,3,0,0);got!=0{t.Fatalf("tied position=%d",got)}
+}
+func TestRankingSnapshotPreservesUnlistedTrackedRating(t *testing.T) {
+ d:=boardResult{Playlist:11,Season:"Season 25",FetchedAt:time.Now(),Groups:[]boardGroup{
+  {Global:true,Players:[]boardPlayer{{Position:1,MMR:1800,historyKey:"other"}}},
+ },Tracked:&boardPlayer{Tracked:true,MMR:1600,historyKey:"tracked"}}
+ s,ok:=rankingSnapshotFor(d)
+ if !ok||s.Position!=0||s.Ratings["tracked"]!=1600||s.Ratings["other"]!=1800{t.Fatalf("bad snapshot: %+v",s)}
+ d.Groups[0].Players=append(d.Groups[0].Players,boardPlayer{Position:2,MMR:1601,historyKey:"tracked",Tracked:true})
+ if _,ok:=rankingSnapshotFor(d);ok{t.Fatal("conflicting tracked observations accepted")}
 }
