@@ -29,7 +29,9 @@ var modelSources=map[int]string{
 22: "https://www.reddit.com/r/RocketLeague/comments/1u46v1d/season_22_rank_distribution/",
 23: "https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/",
 }
-// Rocket Rundown S24 grouped percentages, checked 2026-12-17.
+// Rocket Rundown S24-labeled grouped percentages, checked 2026-12-17.
+// Quarantined: published figures repeat the previous Rundown display.
+// Do not use as a new season baseline until independent source confirmation.
 // Doubles is directly visible in the official source; Solo Duel and Standard
 // are transcribed in the linked esports.gg report. The two censored SSL
 // values (<0.01%) are represented by 0.005 only in the estimated model.
@@ -38,7 +40,8 @@ var modelGrouped24=map[int][8]float64{
  11:{6.96,17.71,27.86,22.42,16.18,7.67,1.16,.04},
  13:{3.43,19.34,38.08,23.63,12.07,3.21,.23,.005},
 }
-const rankModelVersion="historical-group-calibrated-v3"
+const rankModelVersion="historical-validated-v4"
+const grouped24Confirmed=false
 func calibrateGrouped24(playlist int, shape [22]float64)([22]float64,error){
  groups,ok:=modelGrouped24[playlist]
  if !ok{return shape,fmt.Errorf("Missing grouped baseline")}
@@ -102,7 +105,7 @@ func modelMAE(a,b [22]float64)float64{
  n:=0.0;for i:=range a{n+=math.Abs(a[i]-b[i])};return n/22
 }
 func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,error){
- d:=rankModelResult{Model:rankModelVersion,Playlist:playlist,Season:season,FetchedAt:now.Unix(),Ranks:make([]rankModelRow,22),LiveCalibrationReason:"No representative current-season sample or comparable calibrated cohort"}
+ d:=rankModelResult{Model:rankModelVersion,Playlist:playlist,Season:season,FetchedAt:now.Unix(),Ranks:make([]rankModelRow,22),LiveCalibrationReason:"No representative current-season sample; S24-labeled Rundown figures await confirmation"}
  if playlist!=10&&playlist!=11&&playlist!=13{return d,fmt.Errorf("Choose ranked playlist")}
  var a [22]float64
  if exact,ok:=modelHistorical[season][playlist];ok{
@@ -135,7 +138,7 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
    a,e=modelNormalize(modelHistorical[23][playlist]);if e!=nil{return d,e}
   }
  }
- if d.Estimated{
+ if d.Estimated&&grouped24Confirmed{
   // Group totals are newer evidence; the split within each rank still comes
   // from the historical shape. This is not current-season calibration.
   a,e=calibrateGrouped24(playlist,a);if e!=nil{return d,e}
