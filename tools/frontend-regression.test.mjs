@@ -221,7 +221,7 @@ test('startup image decode rejection is nonfatal',async()=>{
 });
 
 test('startup waits for dashboard shell and reveals phone nav with content',()=>{
- const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ const finish=js.slice(js.indexOf('rlPerf.begin("Initial loading / reveal"'),js.indexOf('let twitchCheckPending'));
  assert.ok(finish.indexOf('await extrasShellReady')>0);
  assert.ok(finish.indexOf('await extrasShellReady')<finish.indexOf('document.body.classList.add("revealed")'));
  const style=fs.readFileSync('cmd/server/web/style.css','utf8');
@@ -230,7 +230,7 @@ test('startup waits for dashboard shell and reveals phone nav with content',()=>
 
 test('startup hands off the safe-area palette and body geometry before content reveal',()=>{
  const style=fs.readFileSync('cmd/server/web/style.css','utf8');
- const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ const finish=js.slice(js.indexOf('rlPerf.begin("Initial loading / reveal"'),js.indexOf('let twitchCheckPending'));
  assert.ok(finish.indexOf('prepareBootHandoff();')>0);
  assert.ok(finish.indexOf('prepareBootHandoff();')<finish.indexOf('document.body.classList.add("revealed")'));
  assert.ok(html.includes('&&!root.classList.contains("boot-handoff")'));
