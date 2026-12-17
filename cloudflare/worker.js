@@ -379,10 +379,11 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
         // Debugging never overwrites a recent verified public dataset.
         if(outcome==="ok")await env.DB.prepare("INSERT OR IGNORE INTO rank_distribution_daily(playlist_id,fetched_at,payload) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM rank_distribution_daily WHERE playlist_id=? AND fetched_at>unixepoch()-86400 AND json_extract(payload,'$.playlist_verified')=1 AND json_extract(payload,'$.season_verified')=1)").bind(id,fetched_at,JSON.stringify(payload),id).run();
       }else{
-        await env.DB.batch([
+        const writes=await env.DB.batch([
           env.DB.prepare("INSERT INTO rank_distribution_daily(playlist_id,fetched_at,payload) VALUES (?,?,?)").bind(id,fetched_at,JSON.stringify(payload)),
           env.DB.prepare("UPDATE rank_distribution_attempt SET status=? WHERE playlist_id=? AND attempted_at=?").bind(outcome,id,claim.attempted_at)
         ]);
+        if(writes.length!==2||writes.some(r=>!r.success||r.meta?.changes!==1))throw Error("Distribution write unconfirmed");
       }
       if(!manual)await safeCollectorHealth(env.DB,"distribution_"+id,claim.attempted_at,outcome==="ok"?"ok":outcome==="Season number unverified"?"season_unverified":"playlist_unverified");
       console.log("Distribution collected",id,dataset.total_players);
@@ -397,11 +398,13 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
 }
 async function cachedTrackerDistribution(env,id){
   await ensureDistributionSchema(env.DB);
-  const row=await env.DB.prepare("SELECT payload,fetched_at FROM rank_distribution_daily WHERE playlist_id=? ORDER BY fetched_at DESC LIMIT 1").bind(id).first();
+  // A failed or ambiguous new attempt must not hide previously verified data.
+  const row=await env.DB.prepare("SELECT payload,fetched_at FROM rank_distribution_daily WHERE playlist_id=? AND json_valid(payload) ORDER BY CASE WHEN json_valid(payload) THEN CASE WHEN json_extract(payload,'$.playlist_verified')=1 AND json_extract(payload,'$.season_verified')=1 AND json_extract(payload,'$.playlist_id')=playlist_id THEN 1 ELSE 0 END ELSE 0 END DESC,fetched_at DESC LIMIT 1").bind(id).first();
   const attempt=await env.DB.prepare("SELECT attempted_at,status FROM rank_distribution_attempt WHERE playlist_id=?").bind(id).first();
   if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
   const data=JSON.parse(row.payload);
-  return {status:!data.playlist_verified||!data.season_verified?"unverified":Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
+  const verified=data.playlist_id===id&&data.playlist_verified===true&&data.season_verified===true&&Number.isSafeInteger(data.season)&&data.season>0;
+  return {status:!verified?"unverified":Date.now()/1000-row.fetched_at>90000||attempt?.status!=="ok"?"cached":"ready",last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??null,data};
 }
 
 
@@ -439,7 +442,8 @@ async function distributionImportRoute(request,env,url,json){
   let d;
   try{const body=await request.text();if(body.length>140000)return json({error:"Import too large"},413);d=parseDistributionImport(JSON.parse(body),id);}
   catch(e){return json({error:String(e.message||"Invalid import").slice(0,200)},400);}
-  await env.DB.prepare("INSERT OR REPLACE INTO rank_distribution_manual_import(playlist_id,season,fetched_at,payload) VALUES (?,?,?,?)").bind(id,d.season,d.fetched_at,JSON.stringify(d)).run();
+  const write=await env.DB.prepare("INSERT OR REPLACE INTO rank_distribution_manual_import(playlist_id,season,fetched_at,payload) VALUES (?,?,?,?)").bind(id,d.season,d.fetched_at,JSON.stringify(d)).run();
+  if(!write.success||write.meta?.changes!==1)return json({error:"Manual import write unconfirmed"},503);
   return json({status:"saved",data:d});
  }catch(e){console.error("Manual distribution import failed");return json({error:"Manual import storage unavailable"},503);}
 }
