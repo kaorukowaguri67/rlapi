@@ -983,7 +983,7 @@ function applyTheme(name) {
 /* ---------- Chakra particles (hidden dark theme only) ---------- */
 const embersCanvas=document.getElementById("embers");
 let embersCtx, chakra=[], embersRAF=0, embersLast=0, embersStop=0, ew=0, eh=0;
-let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe,.mobile-install-gate");
+let narutoIntroCovered=currentTheme()==="naruto" && !document.documentElement.matches(".debug-entry,.debug-safe,.mobile-install-gate,.external-resume");
 function uncoverNarutoBackground() {
   narutoIntroCovered=false;
   document.documentElement.classList.remove("naruto-intro-covered");
@@ -2944,10 +2944,10 @@ async function finishInitialLoading(success=true,stale=false) {
   initialLoadFinished=true;
   window.rlBoot?.mark?.("Loader finish requested");
   if(document.documentElement.classList.contains("external-resume")){
+    document.body.classList.add("revealed");
     startDashboardExtras();
     await extrasShellReady;
     prepareBootHandoff();
-    document.body.classList.add("revealed");
     retireLoader(document.getElementById("loadingScreen"),0);
     window.rlBoot?.ready();
     applyQueuedTheme();
@@ -3440,7 +3440,11 @@ function startDashboardExtras(){
   })));
   return extrasReady;
 }
-if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
+if(document.documentElement.classList.contains("external-resume")){
+  // Rebuild the dashboard shell immediately; a slow network must not block return from an external sheet.
+  void finishInitialLoading().catch(err=>window.rlBoot?.recover("Resume initialization failed"));
+  void loadStats(true);
+}else if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
 
 // Live dashboard: only observed server snapshots, never preview samples.
