@@ -2,6 +2,10 @@ package main
 
 import (
  "testing"
+ "context"
+ "errors"
+ "net/http"
+ "net/http/httptest"
  "fmt"
  "time"
 )
@@ -61,4 +65,31 @@ func TestSeasonDiscoveryConfirmsNewSeason(t *testing.T) {
   }
  }
  if n,err:=detectSeasonFromPages(now,page);err!=nil||n!=26{t.Fatalf("season=%d err=%v",n,err)}
+}
+
+func TestRankingBridgeRefusesRedirect(t *testing.T) {
+ target:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  t.Error("authenticated ranking request followed redirect")
+  w.Write([]byte("{}"))
+ }))
+ defer target.Close()
+ source:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.Header.Get("Authorization")!="Bearer test-secret"{t.Error("missing test authorization")}
+  http.Redirect(w,r,target.URL,http.StatusTemporaryRedirect)
+ }))
+ defer source.Close()
+ t.Setenv("AUTH_BRIDGE_URL",source.URL)
+ t.Setenv("AUTH_BRIDGE_SECRET","test-secret")
+ if _,err:=rankingBridge(context.Background(),http.MethodPost,"/internal/ranking-snapshot",map[string]int{"playlist":11});err==nil{
+  t.Fatal("redirect response accepted as successful")
+ }
+}
+
+func TestLeaderboardCanceledBeforeAuthentication(t *testing.T) {
+ ctx,cancel:=context.WithCancel(context.Background())
+ cancel()
+ var app App
+ if _,err:=app.fetchLeaderboardContext(ctx,11);!errors.Is(err,context.Canceled){
+  t.Fatalf("expected cancellation, got %v",err)
+ }
 }
