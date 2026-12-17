@@ -2,17 +2,24 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, engineering/observer-busy-recovery]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Format
         run: |
           gofmt -w .
