@@ -209,6 +209,7 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
+ deviceAuthResult string
 	stats statsCache
 	mu           sync.Mutex
 	egs          *rlapi.EGS
@@ -1635,6 +1636,7 @@ func main() {
 			return
 		}
 		app.authState = "starting"
+		app.deviceAuthResult = "starting"
 		app.device = nil
 		app.mu.Unlock()
 		device, err := app.egs.AuthenticateWithDevice()
@@ -1642,6 +1644,7 @@ func main() {
 		if err != nil {
 			app.authState = "failed"
 			app.authError = "Could not start device authorization"
+			app.deviceAuthResult = "start_failed"
 			app.mu.Unlock()
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "Could not start device authorization"})
 			return
@@ -1649,6 +1652,7 @@ func main() {
 		app.device = device
 		app.deviceDeadline = time.Now().Add(time.Duration(device.ExpiresIn)*time.Second)
 		app.authState = "awaiting_authorization"
+		app.deviceAuthResult = "awaiting_authorization"
 		app.authError = ""
 		app.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -1667,19 +1671,38 @@ func main() {
 			return
 		}
 		app.authState = "processing"
+		app.deviceAuthResult = "processing"
+		deadline := app.deviceDeadline
 		app.mu.Unlock()
 
 		go func() {
-			token, err := app.egs.WaitForDeviceAuthorization(device)
+			ctx,cancel := context.WithDeadline(context.Background(),deadline)
+			defer cancel()
+			token, err := app.egs.WaitForDeviceAuthorizationContext(ctx,device)
 			app.mu.Lock()
 			defer app.mu.Unlock()
 			app.device = nil
-			if err == nil { err = app.installTokenLocked(token) }
 			if err != nil {
-				app.authState = "failed"
-				app.authError = "Device authorization failed"
-				return
-			}
+    app.deviceAuthResult=rlapi.DeviceAuthorizationFailureCode(err)
+    log.Printf("Device authorization failed; cause=%s",app.deviceAuthResult)
+    app.authState="recovering"
+    app.authError="Device authorization failed: "+app.deviceAuthResult
+    return
+   }
+   if app.accountID!="" && token.AccountID!=app.accountID{
+    app.deviceAuthResult="account_mismatch"
+    app.authState="recovering"
+    app.authError="Authorize the existing Epic account"
+    return
+   }
+   if err=app.installTokenLocked(token);err!=nil{
+    app.deviceAuthResult="invalid_token_response"
+    app.authState="recovering"
+    app.authError="Device authorization returned incomplete credentials"
+    return
+   }
+   app.deviceAuthResult="authorized"
+   log.Print("Device authorization completed")
 			app.authState = "recovering"
 			app.authFailures = 0
 			app.authRetry = time.Time{}
@@ -1696,6 +1719,7 @@ func main() {
 			"epic": app.epicStatus, "psynet": app.psyStatus, "bridge": app.bridgeStatus,
 			"connected": app.rpc != nil && app.rpc.IsConnected(),
 			"token_save_pending": app.persistPending, "manual_required": app.manualRequired,
+			"device_authorization": app.deviceAuthResult,
 			"expires_at": app.expiresAt, "retry_at": app.authRetry,
 		})
 	}))

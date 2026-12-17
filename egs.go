@@ -1,6 +1,7 @@
 package rlapi
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -336,6 +337,10 @@ func (e *EGS) RefreshEOSToken(refreshToken string) (*EOSTokenResponse, error) {
 }
 
 func (e *EGS) requestEOSToken(params map[string]string) (*EOSTokenResponse, error) {
+	return e.requestEOSTokenContext(context.Background(), params)
+}
+
+func (e *EGS) requestEOSTokenContext(ctx context.Context, params map[string]string) (*EOSTokenResponse, error) {
 	form := url.Values{}
 
 	for k, v := range params {
@@ -345,7 +350,7 @@ func (e *EGS) requestEOSToken(params map[string]string) (*EOSTokenResponse, erro
 	form.Set("deployment_id", eosDeploymentID)
 	form.Set("scope", "basic_profile")
 
-	req, err := http.NewRequest(
+	req, err := http.NewRequestWithContext(ctx,
 		"POST",
 		"https://api.epicgames.dev/epic/oauth/v2/token",
 		strings.NewReader(form.Encode()),
@@ -375,6 +380,7 @@ func (e *EGS) requestEOSToken(params map[string]string) (*EOSTokenResponse, erro
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		if params["grant_type"] == "device_code" { return nil, classifyDeviceOAuthError(resp.StatusCode, body) }
 		return nil, fmt.Errorf(
 			"EOS authentication failed: %s: %s",
 			resp.Status,
@@ -435,30 +441,37 @@ func (e *EGS) AuthenticateWithDevice() (*DeviceAuthResponse, error) {
 	return &result, nil
 }
 
-func (e *EGS) WaitForDeviceAuthorization(
-	device *DeviceAuthResponse,
-) (*EOSTokenResponse, error) {
+func (e *EGS) WaitForDeviceAuthorization(device *DeviceAuthResponse) (*EOSTokenResponse, error) {
+ if device==nil||device.ExpiresIn<=0||device.ExpiresIn>86400{return nil,deviceOAuthError("invalid_device_response")}
+ ctx,cancel:=context.WithTimeout(context.Background(),time.Duration(device.ExpiresIn)*time.Second)
+ defer cancel()
+ return e.WaitForDeviceAuthorizationContext(ctx,device)
+}
 
-	if device == nil || device.Interval <= 0 {
-		return nil, fmt.Errorf("invalid device authorization response")
-	}
-
-	attempts := device.ExpiresIn / device.Interval
-
-	for i := 0; i < attempts; i++ {
-		token, err := e.requestEOSToken(map[string]string{
-			"grant_type":  "device_code",
-			"device_code": device.DeviceCode,
-		})
-
-		if err == nil {
-			return token, nil
-		}
-
-		time.Sleep(time.Duration(device.Interval) * time.Second)
-	}
-
-	return nil, fmt.Errorf("device authorization timed out")
+func (e *EGS) WaitForDeviceAuthorizationContext(ctx context.Context,device *DeviceAuthResponse) (*EOSTokenResponse,error){
+ if device==nil||device.DeviceCode==""||device.Interval<=0||device.Interval>86400{return nil,deviceOAuthError("invalid_device_response")}
+ interval:=time.Duration(device.Interval)*time.Second
+ for {
+  if ctx.Err()!=nil{return nil,deviceOAuthError("expired")}
+  token,err:=e.requestEOSTokenContext(ctx,map[string]string{"grant_type":"device_code","device_code":device.DeviceCode})
+  if ctx.Err()!=nil{return nil,deviceOAuthError("expired")}
+  if err==nil {
+   if token==nil||token.AccessToken==""||token.RefreshToken==""||token.AccountID==""{return nil,deviceOAuthError("invalid_token_response")}
+   return token,nil
+  }
+  code:=DeviceAuthorizationFailureCode(err)
+  switch code {
+  case "authorization_pending":
+  case "slow_down","temporary_unavailable":
+   if interval<60*time.Second{interval+=5*time.Second;if interval>60*time.Second{interval=60*time.Second}}
+  default:return nil,deviceOAuthError(code)
+  }
+  timer:=time.NewTimer(interval)
+  select{
+  case <-ctx.Done():timer.Stop();return nil,deviceOAuthError("expired")
+  case <-timer.C:
+  }
+ }
 }
 
 // ==========================================
