@@ -724,3 +724,64 @@ func TestPsyNetRPC_PingPongHandling(t *testing.T) {
 		t.Error("Expected pong channel to be initialized")
 	}
 }
+
+// A write-side failure must invalidate the socket even when the reader
+// has not noticed the disconnect yet.
+func TestPsyNetRPC_WriteFailureClosesConnection(t *testing.T) {
+	for _, kind := range []string{"ping", "request"} {
+		t.Run(kind, func(t *testing.T) {
+			mock := NewMockWSServer()
+			defer mock.Close()
+			rpc, err := NewPsyNet().establishSocket(mock.URL(), "test-token", "test-session", "test-player")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rpc.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			pending, err := rpc.sendRequestAsync(ctx, "Test/Pending", map[string]interface{}{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Deliberately do not start readMessages, so only the writer
+			// can discover the closed transport.
+			if err := rpc.wsConn.UnderlyingConn().Close(); err != nil {
+				t.Fatal(err)
+			}
+			if kind == "ping" {
+				rpc.sendPing()
+			} else if _, err := rpc.sendRequestAsync(ctx, "Test/WriteFailure", nil); err == nil {
+				t.Fatal("expected write failure")
+			}
+			if rpc.IsConnected() {
+				t.Fatal("failed writer left connection marked connected")
+			}
+			select {
+			case _, open := <-pending:
+				if open {
+					t.Fatal("unexpected response")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("pending request was not released")
+			}
+		})
+	}
+}
+
+func TestPsyNetRPC_CanceledRequestKeepsConnection(t *testing.T) {
+	mock := NewMockWSServer()
+	defer mock.Close()
+	rpc, err := NewPsyNet().establishSocket(mock.URL(), "test-token", "test-session", "test-player")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpc.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := rpc.sendRequestAsync(ctx, "Test/Canceled", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if !rpc.IsConnected() {
+		t.Fatal("canceled request invalidated healthy connection")
+	}
+}

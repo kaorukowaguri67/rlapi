@@ -75,32 +75,35 @@ func (p *PsyNetRPC) IsConnected() bool {
 
 func (p *PsyNetRPC) Close() error {
 	p.mu.Lock()
-	if p.wsConn != nil && p.connected {
-		_ = p.wsConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
-		err := p.wsConn.Close()
-
-		// clean up pending events
-		p.connected = false
-
-		if p.pingTimer != nil {
-			p.pingTimer.Stop()
-			p.pingTimer = nil
-		}
-
-		for reqID, pending := range p.pendingReqs {
-			pending.stop()
-			close(pending.channel)
-			delete(p.pendingReqs, reqID)
-		}
-
-		p.mu.Unlock()
-		p.sendEvent(EventTypeDisconnected, "")
-
-		return err
-	}
-
+	closed, err := p.closeLocked(true)
 	p.mu.Unlock()
-	return nil
+	if closed {
+		p.sendEvent(EventTypeDisconnected, "")
+	}
+	return err
+}
+
+// closeLocked invalidates the connection before releasing mu, so another
+// request cannot reuse a failed writer. Broken transports need no close frame.
+func (p *PsyNetRPC) closeLocked(graceful bool) (bool, error) {
+	if p.wsConn == nil || !p.connected {
+		return false, nil
+	}
+	p.connected = false
+	if graceful {
+		_ = p.wsConn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+	}
+	err := p.wsConn.Close()
+	if p.pingTimer != nil {
+		p.pingTimer.Stop()
+		p.pingTimer = nil
+	}
+	for reqID, pending := range p.pendingReqs {
+		pending.stop()
+		close(pending.channel)
+		delete(p.pendingReqs, reqID)
+	}
+	return true, err
 }
 
 func (p *PsyNetRPC) parseMessage(message string) (*PsyResponse, error) {
@@ -183,9 +186,13 @@ func (p *PsyNetRPC) sendPing() {
 		p.mu.Unlock()
 		return
 	}
-	if err := p.wsConn.WriteMessage(websocket.TextMessage, []byte(pingMessage)); err != nil {
+	if err := p.writeTextLocked([]byte(pingMessage), time.Now().Add(5*time.Second)); err != nil {
 		p.logger.Error("failed to send ping", slog.Any("err", err))
+		closed, _ := p.closeLocked(false)
 		p.mu.Unlock()
+		if closed {
+			p.sendEvent(EventTypeDisconnected, "")
+		}
 		return
 	}
 	p.mu.Unlock()
@@ -256,6 +263,14 @@ func (p *PsyNetRPC) readMessages() {
 	}
 }
 
+// writeTextLocked requires mu; a failed write makes a Gorilla connection unusable.
+func (p *PsyNetRPC) writeTextLocked(message []byte, deadline time.Time) error {
+	if err := p.wsConn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	return p.wsConn.WriteMessage(websocket.TextMessage, message)
+}
+
 func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data interface{}) (<-chan *PsyResponse, error) {
 	if !p.IsConnected() {
 		return nil, fmt.Errorf("websocket connection not established")
@@ -281,8 +296,20 @@ func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data i
 		return nil, fmt.Errorf("connection lost while preparing to send")
 	}
 
-	if err := p.wsConn.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+	if err := ctx.Err(); err != nil {
 		p.mu.Unlock()
+		return nil, err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := p.writeTextLocked([]byte(message), deadline); err != nil {
+		closed, _ := p.closeLocked(false)
+		p.mu.Unlock()
+		if closed {
+			p.sendEvent(EventTypeDisconnected, "")
+		}
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
 
