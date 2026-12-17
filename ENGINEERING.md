@@ -1,5 +1,14 @@
 # Rocket League dashboard engineering register
 
+## Official rank distribution discovery (2026-12-17)
+
+The S24-labeled Rocket Rundown grouped values repeat the earlier Rundown figures according to https://tesoro.gg/blog/rocket-league-ranks-explained. The independently published S23 full-tier table is different: https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/. Treat the grouped S24 values as provisional, not a newly verified full-population distribution. The model keeps the verified S21–23 baseline and does not apply the quarantined S24 calibration.
+
+Run `node --test tools/official-distribution-discovery.test.mjs` and `node tools/official-distribution-discovery.mjs` using Node 24. The fixed official URL is read only, without credentials, retries or redirect following. This strict parser handles one explicitly labeled visible playlist at a time; a JS-only or changed page fails closed. The output preserves censored upper bounds and is a review candidate, never a model update. Compare against previous official data and source methodology before approving any new season or rank groups.
+
+The new Official distribution discovery workflow is opt-in via repository variable OFFICIAL_DISTRIBUTION_DISCOVERY_ENABLED=true, on master only for scheduled runs (Tuesday 06:41 UTC). Manual dispatch is also available once the workflow is registered on the default branch. It uploads a review JSON for 14 days, with read-only repository permissions. It does not use secrets, edit the repo or change D1. Leave disabled until Actions capacity is confirmed; do not interpret a workflow or parser success as confirmation of population accuracy. No live raw HTML execution or real scheduled run has been verified.
+
+
 ## Release candidate from master 2b87bd5
 
 This section supersedes the earlier register below. I reviewed the integrity detail, probable reset, calendar, coverage and read-only changes through 2b87bd5. No production database was opened, exported, restored or modified in this pass. The reported 117 rows, 76 absent labels, zero invalid rows, zero duplicate timestamps and three decreases remain owner observations. The tests use separate synthetic data. Do not treat these numbers as a current count or infer how many labels can be recovered without reading the timestamps.
