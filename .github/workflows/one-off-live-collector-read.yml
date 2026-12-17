@@ -11,9 +11,12 @@ jobs:
     steps:
       - name: Read public health and history confirmation timestamps
         shell: bash
+        env:
+          WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
+          MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
         run: |
           python3 - <<'PY'
-          import json, urllib.request, urllib.error, datetime
+          import json, urllib.request, urllib.error, urllib.parse, datetime, os, re
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
                   return None
@@ -45,6 +48,36 @@ jobs:
                   entries=[r for r in rows if isinstance(r,dict) and r.get('playlist_id')==playlist]
                   times=[r.get('last_confirmed_at') for r in entries if type(r.get('last_confirmed_at')) is int and 0<r['last_confirmed_at']<=now+60]
                   newest=max(times,default=None)
-                  result[str(playlist)]={'last_confirmed_at':newest,'age_seconds':now-newest if newest else None}
+                  observed=max((r['observed_at'] for r in entries if type(r.get('observed_at')) is int and 0<r['observed_at']<=now+60),default=None)
+                  result[str(playlist)]={'last_observed_at':observed,'last_confirmed_at':newest,'age_seconds':now-newest if newest else None}
               print(json.dumps({'origin':base,'history_status':'ok','rows':len(rows),'playlists':result,'sampled_at':now}),flush=True)
+
+          # Reuse only the dedicated read-only monitoring credential, if configured.
+          origin=os.environ.get('WORKER_ORIGIN','').rstrip('/')
+          secret=os.environ.get('MONITOR_SECRET','')
+          if not origin or not secret:
+              print(json.dumps({'monitor':'not_configured'}))
+          else:
+              try:
+                  u=urllib.parse.urlsplit(origin)
+                  if u.scheme!='https' or not u.hostname or u.username or u.password or u.path or u.query or u.fragment: raise ValueError()
+                  req=urllib.request.Request(origin+'/internal/monitor',headers={'Accept':'application/json','Authorization':'Bearer '+secret,'Cache-Control':'no-cache'})
+                  with opener.open(req,timeout=12) as r:
+                      raw=r.read(16385)
+                  if len(raw)>16384: raise ValueError()
+                  report=json.loads(raw)
+                  if report.get('success') is not True: raise ValueError()
+                  for job in report.get('collectors',[]):
+                      if job.get('name')!='mmr': continue
+                      status=job.get('status')
+                      allowed={'ok','unknown','network_error','timeout','invalid_response','unconfirmed','collection_failed'}
+                      if not isinstance(status,str) or (status not in allowed and not re.fullmatch(r'http_[1-5][0-9]{2}',status)): status='unrecognized'
+                      print(json.dumps({'monitor':'ok','status':status,'last_attempt':job.get('last_attempt') if type(job.get('last_attempt')) is int else None,'last_success':job.get('last_success') if type(job.get('last_success')) is int else None}))
+              except urllib.error.HTTPError as e:
+                  print(json.dumps({'monitor':'http_'+str(e.code)}))
+              except Exception:
+                  print(json.dumps({'monitor':'unavailable'}))
+          skills=read('https://rocket-league-api.onrender.com','/get-skills')
+          if isinstance(skills,dict):
+              print(json.dumps({'skills_probe':skills.get('probe_status','response_received'),'stale':skills.get('Stale') if type(skills.get('Stale')) is bool else None,'has_skills':isinstance(skills.get('Skills'),list)}))
           PY
