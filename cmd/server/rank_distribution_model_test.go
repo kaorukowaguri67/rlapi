@@ -19,3 +19,23 @@ func TestRankModelHistoricalAndScope(t *testing.T){
 func TestRankModelBacktest(t *testing.T){
  d,e:=buildRankModel(11,25,25,time.Now());if e!=nil||d.BacktestSeason!=23||d.BacktestMAE<=0||d.BacktestLatestMAE<=0{t.Fatal("missing holdout test")}
 }
+
+func TestRankModelGroupedCalibration(t *testing.T){
+ for _,id:=range []int{10,11,13}{
+  for _,season:=range []int{24,25}{
+   d,e:=buildRankModel(id,season,25,time.Now())
+   if e!=nil||!d.Estimated||d.LiveCalibration||d.SeasonVerified||d.GroupedBaselineSeason!=24{t.Fatalf("invalid grouped estimate: %d/%d %v",id,season,e)}
+   grouped:=modelGrouped24[id];total:=0.0
+   for _,v:=range grouped{total+=v}
+   for g,want:=range grouped{
+    start,end:=g*3,g*3+3
+    if g==7{start,end=21,22}
+    actual:=0.0
+    for i:=start;i<end;i++{actual+=d.Ranks[i].Percent}
+    if math.Abs(actual-100*want/total)>1e-8{t.Fatalf("group %d: got %f want %f",g,actual,100*want/total)}
+   }
+  }
+  exact,e:=buildRankModel(id,23,25,time.Now())
+  if e!=nil||exact.Estimated||exact.GroupedBaselineSeason!=0{t.Fatal("official full-tier table was modified")}
+ }
+}
