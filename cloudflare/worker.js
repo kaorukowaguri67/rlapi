@@ -399,7 +399,7 @@ async function collectTrackerDistribution(env,playlists=distributionPlaylists,ma
 async function cachedTrackerDistribution(env,id){
   await ensureDistributionSchema(env.DB);
   // A failed or ambiguous new attempt must not hide previously verified data.
-  const row=await env.DB.prepare("SELECT payload,fetched_at FROM rank_distribution_daily WHERE playlist_id=? AND json_valid(payload) ORDER BY CASE WHEN json_valid(payload) THEN CASE WHEN json_extract(payload,'$.playlist_verified')=1 AND json_extract(payload,'$.season_verified')=1 AND json_extract(payload,'$.playlist_id')=playlist_id THEN 1 ELSE 0 END ELSE 0 END DESC,fetched_at DESC LIMIT 1").bind(id).first();
+  const row=await env.DB.prepare("SELECT payload,fetched_at FROM rank_distribution_daily WHERE playlist_id=? AND json_valid(payload) ORDER BY CASE WHEN json_valid(payload) THEN CASE WHEN json_type(payload,'$.playlist_verified')='true' AND json_type(payload,'$.season_verified')='true' AND json_extract(payload,'$.playlist_id')=playlist_id AND json_type(payload,'$.season')='integer' AND json_extract(payload,'$.season') BETWEEN 1 AND 999 THEN 1 ELSE 0 END ELSE 0 END DESC,fetched_at DESC LIMIT 1").bind(id).first();
   const attempt=await env.DB.prepare("SELECT attempted_at,status FROM rank_distribution_attempt WHERE playlist_id=?").bind(id).first();
   if(!row)return {status:"unavailable",playlist_id:id,last_attempt:attempt?.attempted_at??null,last_attempt_status:attempt?.status??"not collected",data:null};
   const data=JSON.parse(row.payload);
