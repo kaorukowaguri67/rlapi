@@ -106,6 +106,14 @@ func rankBoardPlayers(input []rlapi.LeaderboardPlayer)([]rlapi.LeaderboardPlayer
  sort.Slice(out,func(i,j int)bool{if out[i].MMR==out[j].MMR{return boardAccountKey(out[i].PlayerID)<boardAccountKey(out[j].PlayerID)};return out[i].MMR>out[j].MMR})
  return out,duplicates,conflicts
 }
+// A listed ordinal is only trustworthy when the returned global list is complete
+// with respect to its own rows and the tracked score is not tied.
+func verifiedListedPosition(players []rlapi.LeaderboardPlayer, index, returned, duplicates, conflicts int) int {
+ if index<0||index>=len(players)||len(players)!=returned||duplicates!=0||conflicts!=0{return 0}
+ if index>0&&players[index-1].MMR==players[index].MMR{return 0}
+ if index+1<len(players)&&players[index+1].MMR==players[index].MMR{return 0}
+ return index+1
+}
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
  return a.fetchLeaderboardContext(context.Background(),playlist)
 }
@@ -138,7 +146,7 @@ func (a *App) fetchLeaderboardContext(parent context.Context,playlist int) (boar
   for _,p:=range players {
    position++
    row:=boardPlayer{Position:position,Name:p.PlayerName,Platform:boardPlayerPlatform(p.PlayerID),MMR:boardMMR(p.MMR),Tracked:trackedKey!=""&&boardAccountKey(p.PlayerID)==trackedKey,SteamProfileURL:boardSteamProfileURL(p.PlayerID),historyKey:rankingHistoryKey(boardAccountKey(p.PlayerID))}
-   if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy;if g.Global&&conflicts==0{out.ListedGlobalPosition=row.Position}}
+   if row.Tracked&&(out.Tracked==nil||g.Global){copy:=row;if !g.Global{copy.Position=0};out.Tracked=&copy;if g.Global{out.ListedGlobalPosition=verifiedListedPosition(players,position-1,len(group.Players),duplicates,conflicts)}}
    if position<=boardDisplayLimit||row.Tracked{g.Players=append(g.Players,row)}
   }
   g.ValidCount=position
@@ -157,7 +165,7 @@ func (a *App) fetchLeaderboardContext(parent context.Context,playlist int) (boar
  }
  if rankPlayerID!=""&&out.Tracked==nil{
   if value,e:=a.rpc.GetSkillLeaderboardValueForUser(ctx,rlapi.PlaylistID(playlist),id);e==nil&&value.HasSkill&&value.LeaderboardID==b.LeaderboardID&&validBoardMMR(value.MMR){
-   out.Tracked=&boardPlayer{Name:"Tracked player",Platform:boardPlayerPlatform(id),MMR:boardMMR(value.MMR),Tracked:true,SteamProfileURL:boardSteamProfileURL(id)}
+   out.Tracked=&boardPlayer{Name:"Tracked player",Platform:boardPlayerPlatform(id),MMR:boardMMR(value.MMR),Tracked:true,SteamProfileURL:boardSteamProfileURL(id),historyKey:rankingHistoryKey(trackedKey)}
   }
  }
 
