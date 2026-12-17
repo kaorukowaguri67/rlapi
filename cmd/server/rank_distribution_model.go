@@ -12,7 +12,7 @@ import (
 
 // Percentages published directly by Psyonix via the r/RocketLeague moderators.
 // All values are percentages (not counts); the source tables are rounded.
-// Season 24 has no verified full-tier table; use an explicitly labeled historical estimate.
+// Season 24 Rocket Rundown publishes eight rank groups, not 22 individual tiers.
 var modelHistorical = map[int]map[int][22]float64{
 21: {10: {0.916,1.045,2.026,4.637,7.384,10.938,12.912,14.531,15.485,13.428,8.276,4.242,2.181,1.083,0.486,0.239,0.105,0.048,0.023,0.008,0.004,0.003},
 11: {1.746,1.595,2.618,4.127,5.896,7.685,9.444,9.993,9.671,9.306,7.618,6.196,7.002,5.117,3.708,4.02,2.045,1.116,0.728,0.26,0.074,0.033},
@@ -29,7 +29,29 @@ var modelSources=map[int]string{
 22: "https://www.reddit.com/r/RocketLeague/comments/1u46v1d/season_22_rank_distribution/",
 23: "https://www.reddit.com/r/RocketLeague/comments/1wuki2f/season_23_rank_distribution/",
 }
-const rankModelVersion="historical-validated-v2"
+// Rocket Rundown S24 grouped percentages, checked 2026-12-17.
+// Doubles is directly visible in the official source; Solo Duel and Standard
+// are transcribed in the linked esports.gg report. The two censored SSL
+// values (<0.01%) are represented by 0.005 only in the estimated model.
+var modelGrouped24=map[int][8]float64{
+ 10:{5.87,20.56,43.52,25.78,3.82,.41,.04,.005},
+ 11:{6.96,17.71,27.86,22.42,16.18,7.67,1.16,.04},
+ 13:{3.43,19.34,38.08,23.63,12.07,3.21,.23,.005},
+}
+const rankModelVersion="historical-group-calibrated-v3"
+func calibrateGrouped24(playlist int, shape [22]float64)([22]float64,error){
+ groups,ok:=modelGrouped24[playlist]
+ if !ok{return shape,fmt.Errorf("Missing grouped baseline")}
+ for g,mass:=range groups{
+  start,end:=g*3,g*3+3
+  if g==7{start,end=21,22}
+  total:=0.0
+  for i:=start;i<end;i++{total+=shape[i]}
+  if total<=0{return shape,fmt.Errorf("Missing historical within-group shape")}
+  for i:=start;i<end;i++{shape[i]=mass*shape[i]/total}
+ }
+ return modelNormalize(shape)
+}
 type rankModelRow struct {
  Tier int `json:"tier"`
  Percent float64 `json:"percent"`
@@ -52,6 +74,7 @@ type rankModelResult struct {
  Weights []float64 `json:"weights"`
  Strategy string `json:"strategy"`
  Confidence string `json:"confidence"`
+ GroupedBaselineSeason int `json:"grouped_baseline_season,omitempty"`
  LiveCalibration bool `json:"live_calibration"`
  LiveCalibrationReason string `json:"live_calibration_reason"`
  FetchedAt int64 `json:"fetched_at"`
@@ -112,6 +135,14 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
    a,e=modelNormalize(modelHistorical[23][playlist]);if e!=nil{return d,e}
   }
  }
+ if d.Estimated{
+  // Group totals are newer evidence; the split within each rank still comes
+  // from the historical shape. This is not current-season calibration.
+  a,e=calibrateGrouped24(playlist,a);if e!=nil{return d,e}
+  d.GroupedBaselineSeason=24
+  d.Strategy+="; S24 grouped calibration"
+  d.SourceURLs=append(d.SourceURLs,"https://www.rocketleague.com/rundown","https://esports.gg/news/rocket-league/rocket-league-ranking-system/")
+ }
  norm,e:=modelNormalize(a);if e!=nil{return d,e}
  historicalTails:=make([][22]float64,0,3)
  for _,s:=range d.BaselineSeasons{
@@ -122,6 +153,7 @@ func buildRankModel(playlist,season,active int,now time.Time)(rankModelResult,er
  for i:=21;i>=0;i--{
   cumulative+=norm[i];lo,hi:=100.0,0.0
   for _,v:=range historicalTails{lo=math.Min(lo,v[i]);hi=math.Max(hi,v[i])}
+  if d.Estimated{lo=math.Min(lo,cumulative);hi=math.Max(hi,cumulative)}
   d.Ranks[i]=rankModelRow{Tier:i+1,Percent:a[i],TopPercent:math.Min(100,cumulative),HistoricalTopLow:lo,HistoricalTopHigh:hi}
  }
  return d,nil
