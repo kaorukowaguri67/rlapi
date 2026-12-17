@@ -7,7 +7,12 @@ const previousDisplay={10:[5.87,20.56,43.52,25.78,3.82,.41,.04,.01],11:[6.96,17.
 
 export function parseRundown(html){
  if(typeof html!=="string"||html.length>MAX_BYTES)throw Error("Invalid page size");
- const plain=html.replace(/<!--[\s\S]*?-->/g," ").replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ").replace(/<[^>]*>/g," ").replace(/&(?:lt|#60);/gi,"<").replace(/&(?:nbsp|#160);/gi," ").replace(/\s+/g," ").trim();
+ const plain=html.replace(/<!--[\s\S]*?-->/g," ").replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi," ").replace(/<img\b[^>]*>/gi,tag=>{
+  const alt=tag.match(/\s(?:alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+  const label=(alt?.[1]??alt?.[2]??"").trim();
+  const rank=ranks.find(r=>r.toLowerCase()===label.toLowerCase());
+  return rank?" "+rank+" ":" ";
+ }).replace(/<[^>]*>/g," ").replace(/&(?:lt|#60);/gi,"<").replace(/&(?:nbsp|#160);/gi," ").replace(/\s+/g," ").trim();
  const seasons=[...new Set([...plain.matchAll(/global tier breakdown for S(?:eason\s*)?(\d{1,3}) by playlist/gi)].map(x=>Number(x[1])))];
  if(seasons.length!==1||seasons[0]<1)throw Error("Missing or conflicting explicit season");
  const headers=[...plain.matchAll(/RANK BREAKDOWN\s*[-–:]\s*(Doubles|Standard|Solo Duel)\b/gi)];

@@ -30,3 +30,11 @@ test("preserve a censored SSL upper bound rather than fabricate an exact rate",(
  assert.deepEqual(d.rows[7],{rank:"Supersonic Legend",value:.01,upper_bound:true});
  assert.equal(d.repeats_previous,true);
 });
+
+test("rank badge alt labels support the official image-led display",()=>{
+ const imageRows=rows.replace(/Grand Champion|Supersonic Legend|Bronze|Silver|Gold|Platinum|Diamond|Champion/g,rank=>'<img src="/badge.png" alt="'+rank+'">');
+ const d=parseRundown(heading+imageRows);
+ assert.equal(d.rows.length,8);assert.equal(d.rows[7].value,.04);assert.equal(d.repeats_previous,true);assert.equal(d.auto_promote,false);
+ assert.throws(()=>parseRundown(heading+imageRows.replace('alt="Gold"','data-alt="Gold"')));
+ assert.throws(()=>parseRundown(heading+imageRows.replace('alt="Gold"','alt="Unidentified"')));
+});
