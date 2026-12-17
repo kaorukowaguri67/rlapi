@@ -495,8 +495,11 @@ async function rankingSnapshotRoute(request,env,url,json){
    const write=await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
    if(!write.success||![0,1].includes(write.meta?.changes))return json({error:"Ranking write unconfirmed"},503);
    if(write.meta.changes===1)return json({status:"recorded"});
-   const existing=await env.DB.prepare("SELECT observed_at FROM ranking_daily_snapshot WHERE playlist_id=? AND day=? AND season=?").bind(playlist,day,season).first();
-   if(!existing||!Number.isSafeInteger(existing.observed_at)||Math.floor(existing.observed_at/86400)!==day)return json({error:"Existing ranking snapshot unconfirmed"},503);
+   const existing=await env.DB.prepare("SELECT observed_at,scope,position,payload FROM ranking_daily_snapshot WHERE playlist_id=? AND day=? AND season=?").bind(playlist,day,season).first();
+   try{
+    if(!existing||!Number.isSafeInteger(existing.observed_at)||Math.floor(existing.observed_at/86400)!==day||existing.observed_at>Math.floor(Date.now()/1000)+600)throw Error("Unverified existing snapshot");
+    validateRankingSnapshot({playlist,season,observed_at:existing.observed_at,scope:existing.scope,position:existing.position,ratings:JSON.parse(existing.payload)},existing.observed_at);
+   }catch(e){return json({error:"Existing ranking snapshot unconfirmed"},503);}
    return json({status:"already_recorded",confirmed:true});
   }
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
