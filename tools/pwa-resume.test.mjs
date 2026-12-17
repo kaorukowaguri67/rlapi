@@ -57,5 +57,15 @@ test("resumed document never restarts CSS entrance and restored tab opts out of 
  assert.ok(app.includes('entranceArmed=!document.documentElement.classList.contains("external-resume")'));
  assert.ok(app.includes('document.addEventListener("rl:external-handoff",saveView)'));
  assert.ok(app.includes('localStorage.setItem(resumeKey,state)'));
- assert.match(html,/html\.external-resume \.reveal-item\{animation:none!important/);
+ assert.match(html,/html\.external-resume \.reveal-item\{opacity:1!important;animation:none!important/);
+});
+
+
+test("external return never applies the cinematic lock, but cold launch still does",()=>{
+ const resumed=fixture({local:pending}),cold=fixture();
+ assert.ok(resumed.classes.has("external-resume"));
+ assert.ok(!resumed.classes.has("boot-scroll-lock"));
+ assert.ok(cold.classes.has("boot-scroll-lock"));
+ assert.match(html,/html\.external-resume main\{visibility:visible!important\}/);
+ assert.match(app,/void finishInitialLoading\(\)\.catch[^\n]*\n  void loadStats\(true\);/);
 });
