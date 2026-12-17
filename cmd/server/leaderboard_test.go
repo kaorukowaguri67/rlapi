@@ -113,3 +113,16 @@ func TestRankingSnapshotPreservesUnlistedTrackedRating(t *testing.T) {
  d.Groups[0].Players=append(d.Groups[0].Players,boardPlayer{Position:2,MMR:1601,historyKey:"tracked",Tracked:true})
  if _,ok:=rankingSnapshotFor(d);ok{t.Fatal("conflicting tracked observations accepted")}
 }
+
+func TestRankingAcknowledgment(t *testing.T) {
+ for _,v:=range []struct{raw,want string}{
+  {`{"status":"recorded"}`,"recorded"},
+  {`{"status":"already_recorded","confirmed":true}`,"already_recorded"},
+  {`{"status":"already_recorded"}`,""},
+  {`{"status":"already_recorded","confirmed":false}`,""},
+  {`{"status":"error","confirmed":true}`,""},
+  {`{"status":`,""},
+ }{
+  if got:=rankingAcknowledgment([]byte(v.raw));got!=v.want{t.Errorf("ack %s: got %q want %q",v.raw,got,v.want)}
+ }
+}
