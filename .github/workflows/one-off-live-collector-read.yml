@@ -1,4 +1,4 @@
-name: One-off live collector read
+name: Post-deployment collector verification
 on:
   push:
     branches: [diagnostic/mmr-live-read]
