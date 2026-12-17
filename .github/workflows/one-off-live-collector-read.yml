@@ -1,4 +1,4 @@
-name: Post-deployment collector verification
+name: Season 25 live recovery verification
 on:
   push:
     branches: [diagnostic/mmr-live-read]
