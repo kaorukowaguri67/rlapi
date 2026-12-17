@@ -95,6 +95,14 @@ func rankingReadHandler(path string) http.HandlerFunc {
   w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");_,_=w.Write(raw)
  }
 }
+// A legacy duplicate response is not evidence of a successful daily write.
+func rankingAcknowledgment(raw []byte) string {
+ var ack struct{Status string `json:"status"`;Confirmed bool `json:"confirmed"`}
+ if json.Unmarshal(raw,&ack)!=nil{return ""}
+ if ack.Status=="recorded"{return ack.Status}
+ if ack.Status=="already_recorded"&&ack.Confirmed{return ack.Status}
+ return ""
+}
 func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
  if secret==""||subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+secret))!=1{writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Unauthorized"});return}
@@ -105,8 +113,10 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
   if e!=nil{result[key]="unavailable";continue}
   snapshot,ok:=rankingSnapshotFor(d);if !ok{result[key]="no verified snapshot";continue}
   raw,e:=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
-  var ack struct{Status string `json:"status"`}
-  if e!=nil||json.Unmarshal(raw,&ack)!=nil||ack.Status!="recorded"{result[key]="storage unavailable";continue};result[key]="recorded"
+  if e!=nil{result[key]="storage unavailable";continue}
+  status:=rankingAcknowledgment(raw)
+  if status==""{result[key]="storage unavailable";continue}
+  result[key]=status
  }
  writeJSON(w,http.StatusOK,result)
 }
