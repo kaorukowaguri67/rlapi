@@ -76,3 +76,46 @@ test("daily ranking health keeps specific HTTP errors and requires all playlists
   assert.deepEqual(health,[{name:"rankings",at:123,status:t.expected}]);
  }
 });
+
+test("distribution health requires both database writes to be acknowledged",async()=>{
+ const code=source.slice(source.indexOf("const distributionDebugCooldown="),source.indexOf("// Owner-provided visible table only"));
+ const now=Math.floor(Date.now()/1000);
+ for(const batch of [
+  [{success:true,meta:{changes:1}},{success:true,meta:{changes:1}}],
+  [{success:false,meta:{changes:0}},{success:true,meta:{changes:1}}],
+  [{success:true,meta:{changes:1}},{success:true,meta:{changes:0}}],
+  []
+ ]){
+  const health=[];
+  const collect=new Function("ensureDistributionSchema","trackerDistributionHTML","parseTrackerDistribution","verifyTrackerIdentity","safeCollectorHealth","console","distributionPlaylists",code+";return collectTrackerDistribution;")(
+   async()=>{},async()=>"",()=>({season:25,season_verified:true,total_players:100,ranks:[]}),
+   ()=>({playlist_verified:true,season_verified:true,season:25}),
+   async(db,name,at,status)=>health.push(status),{log(){},warn(){}},[11]
+  );
+  const db={prepare(sql){return {bind(){return this},async first(){return sql.startsWith("SELECT")?null:{attempted_at:now}},async run(){return {success:true,meta:{changes:1}}}}},async batch(){return batch}};
+  await collect({DB:db});
+  assert.deepEqual(health,[batch.length===2&&batch.every(x=>x.success&&x.meta.changes===1)?"ok":"collection_failed"]);
+ }
+});
+
+test("new unverified distribution cannot hide an older verified sample",async()=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const sqlite=new DatabaseSync(":memory:");
+ try{
+  sqlite.exec("CREATE TABLE rank_distribution_daily(playlist_id INTEGER,fetched_at INTEGER,payload TEXT); CREATE TABLE rank_distribution_attempt(playlist_id INTEGER,attempted_at INTEGER,status TEXT)");
+  const put=sqlite.prepare("INSERT INTO rank_distribution_daily VALUES(11,?,?)");
+  const valid={playlist_id:11,playlist_verified:true,season_verified:true,season:25};
+  for(const [at,data] of [[1,valid],[2,{...valid,season_verified:false}],[3,{...valid,playlist_id:10}],[4,{...valid,season:0}],[5,{...valid,playlist_verified:1}]])put.run(at,JSON.stringify({...data,fetched_at:at}));
+  put.run(6,"invalid");
+  const db={prepare(sql){return {bind(...args){return {async first(){return sqlite.prepare(sql).get(...args)}}}}}};
+  const code=source.slice(source.indexOf("const distributionDebugCooldown="),source.indexOf("// Owner-provided visible table only"));
+  const cache=new Function("ensureDistributionSchema",code+";return cachedTrackerDistribution;")(async()=>{});
+  const before=await cache({DB:db},11);
+  assert.equal(before.data.fetched_at,1);
+  assert.equal(before.status,"cached");
+  put.run(7,JSON.stringify({...valid,fetched_at:7}));
+  assert.equal((await cache({DB:db},11)).data.fetched_at,7);
+  sqlite.exec("DELETE FROM rank_distribution_daily WHERE fetched_at IN (1,7)");
+  assert.equal((await cache({DB:db},11)).status,"unverified");
+ }finally{sqlite.close()}
+});
