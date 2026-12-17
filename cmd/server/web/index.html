@@ -37,14 +37,36 @@ html.mobile-install-gate{overflow-x:hidden}
     return publicPage&&!installed&&phone;
   };
   window.rlStandaloneAtBoot=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches;
-  // The same handoff may recreate more than one document on iOS. Do not
-  // consume the marker at first paint or on the first visibility event.
-  var handoffKey="rlExternalHandoffV1",handoff=0;
-  try{handoff=Math.max(handoff,Number(sessionStorage.getItem(handoffKey))||0);}catch(_){}
-  try{handoff=Math.max(handoff,Number(localStorage.getItem(handoffKey))||0);}catch(_){}
-  try{var entry=document.cookie.split(";").map(function(v){return v.trim();}).find(function(v){return v.indexOf(handoffKey+"=")===0;});if(entry)handoff=Math.max(handoff,Number(entry.slice(handoffKey.length+1))||0);}catch(_){}
+  // Keep a pending external handoff while the sheet is open, but shrink it
+  // to a short recreation grace period once the app is back in foreground.
+  var handoffKey="rlExternalHandoffV2",legacyKey="rlExternalHandoffV1";
+  var readHandoff=function(){
+    var candidates=[];
+    function add(raw){try{var v=JSON.parse(raw);if(v&&Number.isSafeInteger(v.openedAt)&&Number.isSafeInteger(v.expiresAt)&&v.openedAt<=Date.now()&&v.expiresAt>v.openedAt&&v.expiresAt<=v.openedAt+1800000)candidates.push(v);}catch(_){}}
+    try{add(sessionStorage.getItem(handoffKey));}catch(_){}
+    try{add(localStorage.getItem(handoffKey));}catch(_){}
+    try{var entry=document.cookie.split(";").map(function(v){return v.trim();}).find(function(v){return v.indexOf(handoffKey+"=")===0;});if(entry)add(decodeURIComponent(entry.slice(handoffKey.length+1)));}catch(_){}
+    candidates.sort(function(a,b){return b.openedAt-a.openedAt||a.expiresAt-b.expiresAt;});
+    var v=candidates[0];return v&&v.expiresAt>Date.now()?v:null;
+  };
+  function writeHandoff(v){
+    var value=JSON.stringify(v);
+    try{sessionStorage.setItem(handoffKey,value);}catch(_){}
+    try{localStorage.setItem(handoffKey,value);}catch(_){}
+    try{document.cookie=handoffKey+"="+encodeURIComponent(value)+"; Max-Age="+Math.max(1,Math.ceil((v.expiresAt-Date.now())/1000))+"; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
+  }
+  window.rlExternalHandoff={
+    read:readHandoff,
+    open:function(){var now=Date.now();writeHandoff({openedAt:now,expiresAt:now+1800000});},
+    returned:function(){var v=readHandoff();if(v){v.expiresAt=Math.min(v.expiresAt,Date.now()+3000);writeHandoff(v);}},
+    clear:function(){try{sessionStorage.removeItem(handoffKey);}catch(_){}try{localStorage.removeItem(handoffKey);}catch(_){}try{document.cookie=handoffKey+"=; Max-Age=0; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}}
+  };
+  // Retire the old unconsumed 30-minute marker on upgrade.
+  try{sessionStorage.removeItem(legacyKey);}catch(_){}
+  try{localStorage.removeItem(legacyKey);}catch(_){}
+  try{document.cookie=legacyKey+"=; Max-Age=0; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
   if(window.rlNeedsMobileInstall()&&!window.rlStandaloneAtBoot){root.classList.add("mobile-install-gate");return;}
-  if(window.rlStandaloneAtBoot&&handoff>0&&Date.now()>=handoff&&Date.now()-handoff<1800000)root.classList.add("external-resume");
+  if(window.rlStandaloneAtBoot&&readHandoff())root.classList.add("external-resume");
   root.classList.add("boot-scroll-lock");
   var previous=null;
   try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}
