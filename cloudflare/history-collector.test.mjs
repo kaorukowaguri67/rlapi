@@ -35,3 +35,44 @@ test("ambiguous timestamps, reset hour and implausible jumps never imply gamepla
   assert.equal(r.event,"unknown_interval");assert.equal(r.outcome,null);assert.equal(r.matches_delta,null);
  }
 });
+
+test("daily ranking duplicate must have a valid stored snapshot",async()=>{
+ const code=source.slice(source.indexOf("let rankingSchemaReady;"),source.indexOf("function verifyTrackerIdentity"));
+ const now=Math.floor(Date.now()/1000),key="a".repeat(64);
+ const rating={playlist:11,season:"Season 25",observed_at:now,scope:"global_list",ratings:{[key]:1600}};
+ const valid={observed_at:now,scope:"global_list",position:null,payload:JSON.stringify(rating.ratings)};
+ for(const t of [
+  {changes:1,expected:200,status:"recorded"},
+  {changes:0,existing:valid,expected:200,status:"already_recorded"},
+  {changes:0,expected:503},
+  {changes:0,existing:{...valid,payload:"{}"},expected:503},
+  {changes:0,existing:{...valid,observed_at:now-86400},expected:503},
+  {changes:2,expected:503}
+ ]){
+  const route=new Function(code+";return rankingSnapshotRoute;")();
+  const db={prepare(sql){return {bind(){return this},async run(){return {success:true,meta:{changes:sql.startsWith("INSERT")?t.changes:0}}},async first(){return t.existing??null}}}};
+  const response=await route({method:"POST",headers:{get:()=>"Bearer test"},json:async()=>rating},{DB:db,AUTH_BRIDGE_SECRET:"test"},null,(data,status=200)=>({data,status}));
+  assert.equal(response.status,t.expected);
+  if(t.status)assert.equal(response.data.status,t.status);
+  if(t.status==="already_recorded")assert.equal(response.data.confirmed,true);
+ }
+});
+
+test("daily ranking health keeps specific HTTP errors and requires all playlists",async()=>{
+ const code=source.slice(source.indexOf("let rankingSchemaReady;"),source.indexOf("function verifyTrackerIdentity"));
+ for(const t of [
+  {http:503,expected:"http_503"},
+  {http:200,result:{"10":"recorded","11":"already_recorded","13":"recorded"},expected:"ok"},
+  {http:200,result:{"10":"recorded","11":"storage unavailable","13":"recorded"},expected:"partial"},
+  {http:200,result:{"10":"recorded","11":"recorded"},expected:"partial"}
+ ]){
+  const health=[];
+  const collect=new Function("fetch","safeCollectorHealth",code+";return collectDailyRankings;")(
+   async()=>({ok:t.http===200,status:t.http,json:async()=>t.result}),
+   async(db,name,at,status)=>health.push({name,at,status})
+  );
+  const db={prepare(){return {async run(){return {success:true}},async first(){return {attempted_at:123}}}}};
+  await collect({DB:db,AUTH_BRIDGE_SECRET:"test"});
+  assert.deepEqual(health,[{name:"rankings",at:123,status:t.expected}]);
+ }
+});
