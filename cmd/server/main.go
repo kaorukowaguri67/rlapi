@@ -599,6 +599,9 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 	if token == nil || token.RefreshToken == "" || token.AccessToken == "" || token.AccountID == "" {
 		return fmt.Errorf("Epic returned incomplete credentials")
 	}
+	if a.accountID != "" && token.AccountID != a.accountID {
+		return fmt.Errorf("Epic account mismatch")
+	}
 	if a.rpc != nil {
 		a.rpc.Close()
 		a.rpc = nil
