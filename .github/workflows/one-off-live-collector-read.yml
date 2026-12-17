@@ -1,0 +1,50 @@
+name: One-off live collector read
+on:
+  push:
+    branches: [diagnostic/mmr-live-read]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read public health and history confirmation timestamps
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, datetime
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def read(base, path):
+              try:
+                  with opener.open(urllib.request.Request(base+path, headers={'Accept':'application/json','User-Agent':'RL-collector-read-check/1.0'}),timeout=12) as r:
+                      raw=r.read(4194305)
+                      if len(raw)>4194304:
+                          return {'probe_status':'size_limit'}
+                      return json.loads(raw)
+              except urllib.error.HTTPError as e:
+                  return {'probe_status':'http_'+str(e.code)}
+              except Exception as e:
+                  return {'probe_status':type(e).__name__}
+          now=int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+          for base in ['https://rocket-league-api.onrender.com','https://il3mrr.oops.wtf']:
+              h=read(base,'/health')
+              if not isinstance(h,dict): h={}
+              print(json.dumps({'origin':base,'health':{k:h[k] for k in ['online','authenticated','busy','probe_status'] if k in h}}),flush=True)
+              data=read(base,'/mmr-history')
+              if not isinstance(data,dict): data={}
+              rows=data.get('history')
+              if not isinstance(rows,list) or data.get('success') is not True:
+                  print(json.dumps({'origin':base,'history_status':data.get('probe_status','unavailable')}),flush=True)
+                  continue
+              result={}
+              for playlist in [10,11,13]:
+                  entries=[r for r in rows if isinstance(r,dict) and r.get('playlist_id')==playlist]
+                  times=[r.get('last_confirmed_at') for r in entries if type(r.get('last_confirmed_at')) is int and 0<r['last_confirmed_at']<=now+60]
+                  newest=max(times,default=None)
+                  result[str(playlist)]={'last_confirmed_at':newest,'age_seconds':now-newest if newest else None}
+              print(json.dumps({'origin':base,'history_status':'ok','rows':len(rows),'playlists':result,'sampled_at':now}),flush=True)
+          PY
