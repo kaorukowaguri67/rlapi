@@ -9,10 +9,13 @@ import (
 
 func TestDuplicateLoginCooldown(t *testing.T){
  a:=&App{}
- before:=time.Now()
- _=a.authFailureLocked("PsyNet",rlapi.ErrDuplicateLogin)
- if a.authRetry.Before(before.Add(45*time.Second)){t.Fatal("reconnect too soon")}
- if a.authState!="recovering"{t.Fatal("expected recovering")}
+ for _,delay:=range []time.Duration{10*time.Second,15*time.Second,30*time.Second,60*time.Second,60*time.Second}{
+  before:=time.Now()
+  _=a.authFailureLocked("PsyNet",rlapi.ErrDuplicateLogin)
+  after:=time.Now()
+  if a.authRetry.Before(before.Add(delay))||a.authRetry.After(after.Add(delay)){t.Fatalf("expected cooldown %s; got %s",delay,a.authRetry.Sub(before))}
+  if a.authState!="recovering"{t.Fatal("expected recovering")}
+ }
 }
 
 func TestShutdownDoesNotReconnect(t *testing.T){

@@ -171,7 +171,7 @@ async function refreshEOS(env) {
     let response,responseText;
     try {
       response = await fetch("https://api.epicgames.dev/epic/oauth/v2/token",{
-        redirect:"error",method:"POST",headers:{"Authorization":"Basic "+credentials,"Content-Type":"application/x-www-form-urlencoded","User-Agent":"UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit"},body:form.toString(),signal:controller.signal
+        redirect:"manual",method:"POST",headers:{"Authorization":"Basic "+credentials,"Content-Type":"application/x-www-form-urlencoded","User-Agent":"UELauncher/11.0.1-14907503+++Portal+Release-Live Windows/10.0.19041.1.256.64bit"},body:form.toString(),signal:controller.signal
       });
       responseText = await response.text();
     } finally {clearTimeout(timeout);}
@@ -514,7 +514,7 @@ async function collectDailyRankings(env){
  const claim=await env.DB.prepare("INSERT INTO ranking_daily_job(id,attempted_at) VALUES(1,unixepoch()) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE ranking_daily_job.attempted_at<=unixepoch()-86400 RETURNING attempted_at").first();
  if(!claim)return;
  try {
- const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{redirect:"error",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
+ const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{redirect:"manual",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
  if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);throw Error("Ranking collector HTTP "+response.status);}
  const result=await response.json();
  const complete=[10,11,13].every(id=>result[String(id)]==="recorded");
@@ -833,21 +833,28 @@ export default {
       ctx.waitUntil(collectTrackerDistribution(env).catch(e=>console.error("Distribution job failed")));
     }
     const at=Math.floor(event.scheduledTime/1000);
-    if(!env.AUTH_BRIDGE_SECRET)return;
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS mmr_schedule(id INTEGER PRIMARY KEY,tick INTEGER,started INTEGER)").run();
-    const claim=await env.DB.prepare("INSERT INTO mmr_schedule VALUES(1,?,unixepoch()) ON CONFLICT(id) DO UPDATE SET tick=excluded.tick,started=excluded.started WHERE tick<excluded.tick AND started<=unixepoch()-55 RETURNING tick").bind(at).first();
-    if(!claim)return;
-    let status="network_error";
+    let status="claim_storage_error";
     try {
-      const response = await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr", {
-        redirect:"error",method:"POST", headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET}, signal:AbortSignal.timeout(55000)
+      if(!env.AUTH_BRIDGE_SECRET){status="missing_bridge_secret";return;}
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS mmr_schedule(id INTEGER PRIMARY KEY,tick INTEGER,started INTEGER)").run();
+      const claim=await env.DB.prepare("INSERT INTO mmr_schedule VALUES(1,?,unixepoch()) ON CONFLICT(id) DO UPDATE SET tick=excluded.tick,started=excluded.started WHERE tick<excluded.tick AND started<=unixepoch()-55 RETURNING tick").bind(at).first();
+      if(!claim){status="skipped";return;}
+      status="network_error";
+      const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr",{
+        redirect:"manual",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(55000)
       });
-      if(!response.ok){status="http_"+response.status;throw Error("Collector HTTP "+response.status);}
+      if(!response.ok){status="http_"+response.status;return;}
+      status="invalid_response";
       const result=await response.json();
-      if(result.success!==true||result.confirmed!==3){status="unconfirmed";throw Error("Collector did not confirm history write");}
-      status="ok";
-      console.log("MMR collection completed");
-    } catch(error) {console.error("MMR collection failed:");}
-    finally {await safeCollectorHealth(env.DB,"mmr",at,status);}
+      status=result?.success===true&&result.confirmed===3?"ok":"unconfirmed";
+    } catch(error) {
+      if(error?.name==="TimeoutError")status="timeout";
+    } finally {
+      if(status!=="skipped"){
+        if(status==="ok")console.log("MMR collection completed");
+        else console.error("MMR collection failed:",status);
+        await safeCollectorHealth(env.DB,"mmr",at,status);
+      }
+    }
   }
 };
