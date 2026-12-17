@@ -640,8 +640,8 @@ func (a *App) authFailureLocked(stage string, err error) error {
 	delay := []time.Duration{5*time.Second, 15*time.Second, 30*time.Second, 60*time.Second}
 	idx := a.authFailures-1
 	if idx >= len(delay) { idx = len(delay)-1 }
-	if stage == "PsyNet" && rlapi.PsyNetFailureCode(err) == "duplicate_login" && delay[idx] < 45*time.Second {
-		delay[idx] = 45*time.Second
+	if stage == "PsyNet" && rlapi.PsyNetFailureCode(err) == "duplicate_login" && delay[idx] < 10*time.Second {
+		delay[idx] = 10*time.Second
 	}
 	a.authRetry = time.Now().Add(delay[idx])
 	a.authState = "recovering"
