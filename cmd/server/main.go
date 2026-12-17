@@ -638,7 +638,13 @@ func (a *App) authFailureLocked(stage string, err error) error {
 	a.authRetry = time.Now().Add(delay[idx])
 	a.authState = "recovering"
 	a.authError = stage + " temporarily unavailable"
-	log.Printf("Authentication recovery: %s failed; retry in %s", stage, delay[idx])
+	if stage == "PsyNet" {
+        cause := rlapi.PsyNetFailureCode(err)
+        a.authError = "PsyNet temporarily unavailable: " + cause
+        log.Printf("Authentication recovery: PsyNet failed; cause=%s; retry in %s", cause, delay[idx])
+    } else {
+        log.Printf("Authentication recovery: %s failed; retry in %s", stage, delay[idx])
+    }
 	return fmt.Errorf("%s: %w", stage, err)
 }
 
