@@ -1,4 +1,4 @@
-name: Post-cooldown recovery verification
+name: Verify statistics after retry window
 on:
   push:
     branches: [diagnostic/mmr-live-read]
