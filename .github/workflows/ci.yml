@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, fix/pwa-social-return]
+    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume]
   pull_request:
 
 permissions:
