@@ -31,5 +31,7 @@ jobs:
           node-version: "24"
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
+      - name: Official distribution discovery regression tests
+        run: node --test tools/official-distribution-discovery.test.mjs
       - name: Isolated recovery and monitor tests
         run: python3 -B -m unittest discover -s tools -p 'test_*.py'
