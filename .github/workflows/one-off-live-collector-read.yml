@@ -1,4 +1,4 @@
-name: Season 25 live recovery verification
+name: Reliability release live verification
 on:
   push:
     branches: [diagnostic/mmr-live-read]
@@ -33,7 +33,7 @@ jobs:
           for base in ['https://rocket-league-api.onrender.com','https://il3mrr.oops.wtf']:
               h=read(base,'/health')
               if not isinstance(h,dict): h={}
-              print(json.dumps({'origin':base,'health':{k:h[k] for k in ['online','authenticated','busy','probe_status'] if k in h}}),flush=True)
+              print(json.dumps({'origin':base,'health':{k:h[k] for k in ['online','authenticated','busy','game_build','probe_status'] if k in h}}),flush=True)
               data=read(base,'/mmr-history')
               if not isinstance(data,dict): data={}
               rows=data.get('history')
