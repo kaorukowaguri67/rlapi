@@ -24,6 +24,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
+	"syscall"
+	"sync/atomic"
 	"strconv"
 	"strings"
 	"sync"
@@ -209,6 +212,7 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
+	stopping atomic.Bool
  deviceAuthResult string
 	stats statsCache
 	mu           sync.Mutex
@@ -560,6 +564,7 @@ func loadHistoricalPeaks(playerID string) ([]HistoricalPeak, error) {
 }
 
 func (a *App) connectLocked() error {
+	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	if a.rpc != nil {
 		a.rpc.Close()
 		a.rpc = nil
@@ -635,6 +640,9 @@ func (a *App) authFailureLocked(stage string, err error) error {
 	delay := []time.Duration{5*time.Second, 15*time.Second, 30*time.Second, 60*time.Second}
 	idx := a.authFailures-1
 	if idx >= len(delay) { idx = len(delay)-1 }
+	if stage == "PsyNet" && rlapi.PsyNetFailureCode(err) == "duplicate_login" && delay[idx] < 45*time.Second {
+		delay[idx] = 45*time.Second
+	}
 	a.authRetry = time.Now().Add(delay[idx])
 	a.authState = "recovering"
 	a.authError = stage + " temporarily unavailable"
@@ -658,6 +666,7 @@ func invalidRefresh(err error) bool {
 }
 
 func (a *App) ensureAuthLocked() error {
+	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	// Manual device authorization owns the token lifecycle until it finishes.
 	if a.authState == "awaiting_authorization" && time.Now().After(a.deviceDeadline) {
 		a.device = nil
@@ -670,6 +679,12 @@ func (a *App) ensureAuthLocked() error {
 	a.persistLocked()
 	if a.manualRequired {
 		return fmt.Errorf("manual Epic authorization required")
+	}
+	if a.rpc != nil && a.rpc.WasDuplicateLogin() && !a.rpc.IsConnected() {
+		_ = a.rpc.Close()
+		a.rpc = nil
+		a.psyStatus = "disconnected"
+		return a.authFailureLocked("PsyNet", rlapi.ErrDuplicateLogin)
 	}
 	usable := a.rpc != nil && a.rpc.IsConnected() && time.Now().Before(a.expiresAt)
 	if time.Now().Before(a.authRetry) {
@@ -733,15 +748,19 @@ func (a *App) ensureAuthLocked() error {
 
 // The HTTP listener can start immediately; this worker restores and maintains
 // authentication even without a visitor. It stops with the Render process.
-func (a *App) maintainAuth() {
-	ticker := time.NewTicker(5*time.Second)
-	defer ticker.Stop()
-	for {
-		a.mu.Lock()
-		_ = a.ensureAuthLocked()
-		a.mu.Unlock()
-		<-ticker.C
-	}
+func (a *App) maintainAuth(ctx context.Context) {
+ ticker := time.NewTicker(5*time.Second)
+ defer ticker.Stop()
+ for {
+  if ctx.Err()!=nil {return}
+  a.mu.Lock()
+  if ctx.Err()==nil { _ = a.ensureAuthLocked() }
+  a.mu.Unlock()
+  select {
+  case <-ctx.Done():return
+  case <-ticker.C:
+  }
+ }
 }
 
 func adminOnly(next http.HandlerFunc) http.HandlerFunc {
@@ -1371,11 +1390,13 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 }
 
 func main() {
+	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	app := &App{
 		egs:       rlapi.NewEGS(),
 		authState: "not_authenticated",
 	}
-	go app.maintainAuth()
+	go app.maintainAuth(lifecycle)
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
@@ -1861,5 +1882,27 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("Rocket League API listening on port %s", port)
-	log.Fatal(http.ListenAndServe(":"+port, perfMiddleware(mux)))
+	server := &http.Server{
+  Addr: ":"+port, Handler: perfMiddleware(mux),
+  ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
+ }
+ shutdownDone := make(chan struct{})
+ go func(){
+  defer close(shutdownDone)
+  <-lifecycle.Done()
+  app.stopping.Store(true)
+  // Prevent new reconnects while Render drains the old process.
+  ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
+  defer cancel()
+  if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
+  // Do not block termination on a slow remote dependency.
+  if app.mu.TryLock(){
+   if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
+   app.mu.Unlock()
+  }
+ }()
+ if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
+  log.Fatal(err)
+ }
+ <-shutdownDone
 }

@@ -18,6 +18,7 @@ func (e psyHTTPStatusError) Error() string { return fmt.Sprintf("unexpected HTTP
 // copied into diagnostic logs.
 func PsyNetFailureCode(err error) string {
  if err == nil { return "ok" }
+ if errors.Is(err,ErrDuplicateLogin){return "duplicate_login"}
  var upstream *psyNetError
  var value psyNetError
  var upstreamType string

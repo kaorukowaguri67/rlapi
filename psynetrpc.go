@@ -18,6 +18,9 @@ import (
 // for its response when the WebSocket connection was closed.
 var ErrConnectionClosed = errors.New("websocket connection closed")
 
+// ErrDuplicateLogin signals that another session replaced this connection.
+var ErrDuplicateLogin = errors.New("duplicate login")
+
 type emptyRequest struct{}
 
 type EventType int
@@ -52,6 +55,7 @@ type PsyNetRPC struct {
 	requestID     *requestIDCounter
 	localPlayerID PlayerID
 	connected     bool
+	duplicateLogin bool
 }
 
 func newPsyNetRPC(wsConn *websocket.Conn, localPlayerID PlayerID, requestID *requestIDCounter, logger *slog.Logger) *PsyNetRPC {
@@ -71,6 +75,13 @@ func (p *PsyNetRPC) IsConnected() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.connected && p.wsConn != nil
+}
+
+// WasDuplicateLogin reports an allowlisted upstream disconnect category.
+func (p *PsyNetRPC) WasDuplicateLogin() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.duplicateLogin
 }
 
 func (p *PsyNetRPC) Close() error {
@@ -218,6 +229,16 @@ func (p *PsyNetRPC) readMessages() {
 	for {
 		_, message, err := p.wsConn.ReadMessage()
 		if err != nil {
+   var remoteClose *websocket.CloseError
+   if errors.As(err,&remoteClose) && strings.EqualFold(strings.TrimSpace(remoteClose.Text),"DuplicateLogin"){
+    p.mu.Lock()
+    p.duplicateLogin=true
+    closed,_:=p.closeLocked(false)
+    p.mu.Unlock()
+    if closed {p.sendEvent(EventTypeDisconnected,"")}
+    p.logger.Warn("websocket replaced by another session")
+    return
+   }
 			if errors.Is(err, net.ErrClosed) {
 				p.logger.Debug("websocket closed", slog.Any("err", err))
 			} else {
