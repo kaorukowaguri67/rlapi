@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, engineering/observer-busy-recovery, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle]
+    branches: [master, engineering/observer-busy-recovery, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data]
   pull_request:
 
 permissions:
@@ -38,6 +38,8 @@ jobs:
           node-version: "24"
       - name: External return regression tests
         run: node --test tools/pwa-resume.test.mjs
+      - name: Frontend regression tests
+        run: node --test tools/frontend-regression.test.mjs
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
       - name: Isolated Workers runtime and D1 integration

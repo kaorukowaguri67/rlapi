@@ -57,5 +57,31 @@ test("resumed document never restarts CSS entrance and restored tab opts out of 
  assert.ok(app.includes('entranceArmed=!document.documentElement.classList.contains("external-resume")'));
  assert.ok(app.includes('document.addEventListener("rl:external-handoff",saveView)'));
  assert.ok(app.includes('localStorage.setItem(resumeKey,state)'));
- assert.match(html,/html\.external-resume \.reveal-item\{animation:none!important/);
+ assert.match(html,/html\.external-resume \.reveal-item\{opacity:1!important;animation:none!important/);
+});
+
+
+test("external return never applies the cinematic lock, but cold launch still does",()=>{
+ const resumed=fixture({local:pending}),cold=fixture();
+ assert.ok(resumed.classes.has("external-resume"));
+ assert.ok(!resumed.classes.has("boot-scroll-lock"));
+ assert.ok(cold.classes.has("boot-scroll-lock"));
+ assert.match(html,/html\.external-resume main\{visibility:visible!important\}/);
+ assert.match(app,/void finishInitialLoading\(\)\.catch[^\n]*\n  void loadStats\(true,true\);/);
+});
+
+test("handoff snapshots allowlist only public data, expire and reject oversized history",()=>{
+ const source=app.slice(app.indexOf('const resumeDataKey='),app.indexOf('async function loadStats(initial='));
+ const storage=new Map(),state={standalone:true,external:true,time:now};
+ const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+ const context={window:{rlStandaloneAtBoot:true,localStorage,sessionStorage:localStorage},localStorage,sessionStorage:localStorage,document:{documentElement:{matches:()=>false,classList:{contains:()=>state.external}},addEventListener(){}},verifiedPeaks:new Map([[11,{playlist_id:11,tier:19,peak_mmr:1500,secret:"no"}]]),Date:{now:()=>state.time},URL,location:{origin:"https://rl.test"}};
+ const api=vm.runInNewContext(source+';({rememberResumeStats,rememberResumeHistory,rememberResumeProfile,persistResumeData,readResumeData})',context);
+ api.rememberResumeStats({Skills:[10,11,13].map(Playlist=>({Playlist,Tier:19,MMR:70,token:"never-store"})),secret:"no",StatsFetchedAt:"2026-12-17T14:00:00Z"});
+ api.rememberResumeHistory([{playlist_id:11,mmr:1500,observed_at:123,secret:"no"}]);
+ api.rememberResumeProfile({name:"Test player",avatar:"https://avatars.steamstatic.com/avatar.jpg",token:"no"});
+ api.persistResumeData();
+ const value=api.readResumeData();assert.equal(value.stats.Skills.length,3);assert.equal(value.stats.HistoricalPeaks[0].peak_mmr,1500);assert.equal(value.history[0].mmr,1500);assert.equal(value.profile.name,"Test player");assert.ok(!JSON.stringify(value).includes("secret"));assert.ok(!JSON.stringify(value).includes("token"));
+ state.external=false;assert.equal(api.readResumeData(),null);state.external=true;
+ state.time+=1800001;assert.equal(api.readResumeData(),null);
+ api.rememberResumeHistory(Array(4001).fill({playlist_id:11,mmr:1500,observed_at:123}));api.persistResumeData();assert.equal(api.readResumeData().history,undefined);
 });

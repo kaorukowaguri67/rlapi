@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const files=Object.fromEntries(await Promise.all(['index.html','app.js','style.css','pwa.js'].map(async f=>[f,await readFile(new URL('../cmd/server/web/'+f,import.meta.url),'utf8')])));
 const now=Math.floor(Date.now()/1000);
-const skills={Skills:[10,11,13].map(Playlist=>({Playlist,Tier:19,Division:2,MMR:70,MatchesPlayed:120,WinStreak:3})),StatsFetchedAt:new Date().toISOString(),HistoricalPeaksStatus:'complete',HistoricalPeaks:[]};
+const skills={Skills:[10,11,13].map(Playlist=>({Playlist,Tier:19,Division:2,MMR:70,MatchesPlayed:120,WinStreak:3})),StatsFetchedAt:new Date().toISOString(),HistoricalPeaksStatus:'ready',HistoricalPeaks:[{playlist_id:11,tier:19,division:2,peak_mmr:1550,season:'Season 25',first_recorded_at:new Date((now-1800)*1000).toISOString()}]};
 const history=[{playlist_id:11,mmr:1490,observed_at:now-1200,season:'Season 25',event:'baseline'},{playlist_id:11,mmr:1500,observed_at:now-600,season:'Season 25',event:'single_match',matches_delta:1}];
 for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{width:1440,height:900}}],['mobile Chromium',chromium,devices['Pixel 7']],['iPhone WebKit',webkit,devices['iPhone 13']]]){
  if(process.env.TEST_BROWSER&&!name.includes(process.env.TEST_BROWSER))continue;
@@ -11,11 +11,13 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  const context=await browser.newContext({...options,serviceWorkers:'block'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(options.isMobile)await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
  let revoked=false,historyCalls=0,failHistory=false,append=false;
+ let holdSkills=null,holdResume=null;
  await context.route('**/*',async route=>{
   const u=new URL(route.request().url());if(u.hostname!=='rl-stats.test')return route.abort();
   if(u.pathname==='/'||u.pathname==='/stats')return route.fulfill({contentType:'text/html',body:files['index.html'].replaceAll('{{TRACKER_URL}}','#')});
   const f=u.pathname.split('/').pop();if(u.pathname.startsWith('/static/')&&files[f])return route.fulfill({contentType:f.endsWith('.js')?'application/javascript':'text/css',body:files[f]});
   if(u.pathname==='/theme-resets')return route.fulfill({json:{epochs:{kaoruko:0,naruto:0,purple:revoked?1:0}}});
+  if(holdResume&&['/mmr-history','/player-profile','/season'].includes(u.pathname))await holdResume;
   if(u.pathname==='/mmr-history'){
    historyCalls++;
    if(failHistory)return route.fulfill({status:503});
@@ -24,6 +26,7 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
     history:[{...history[1],observed_at:now-30,mmr:1510}]
    }});
   }
+  if(u.pathname==='/get-skills'&&holdSkills)await holdSkills;
   const data={'/get-skills':skills,'/mmr-history':{success:true,schema_version:3,calendar_revision:42,revision:3,next:null,history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
   if(data)return route.fulfill({json:data});
   return route.fulfill({status:404,body:''});
@@ -107,6 +110,22 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  page.once('dialog',dialog=>dialog.accept());
  await Promise.all([page.waitForEvent('domcontentloaded'),page.evaluate(()=>document.getElementById('settingsReset').click())]);
  assert.equal(await page.evaluate(()=>localStorage.getItem('rlBackground')),'1');
+ if(options.isMobile){
+  await page.waitForFunction(()=>document.body.classList.contains('revealed')&&!document.documentElement.classList.contains('boot-scroll-lock'),{},{timeout:45000});
+  await page.waitForFunction(()=>document.getElementById("peakMMR").textContent.replace(/,/g,"")==="1550"&&document.getElementById("historyCurrent").textContent==="1,500"&&document.getElementById("playerName").textContent==="Test player");
+  await page.evaluate(()=>{const a=document.createElement("a");a.href="https://tracker.gg/rocket-league";a.addEventListener("click",e=>e.preventDefault());document.body.append(a);a.click();a.remove();});
+  const snapshot=await page.evaluate(()=>JSON.parse(localStorage.getItem("rlPublicDashboardHandoffV1")));
+  assert.equal(snapshot.stats.HistoricalPeaks[0].peak_mmr,1550);assert.equal(snapshot.history.length,2);
+  let release;holdSkills=holdResume=new Promise(resolve=>{release=resolve});
+  try{
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>document.documentElement.classList.contains('external-resume')&&document.body.classList.contains('revealed')&&window.rlBoot?.state.ready,{},{timeout:10000});
+   const state=await page.evaluate(()=>({lock:document.documentElement.classList.contains('boot-scroll-lock'),main:getComputedStyle(document.querySelector('main')).visibility,loader:getComputedStyle(document.getElementById('loadingScreen')).display,disabled:document.getElementById('refresh').disabled,peak:document.getElementById('peakMMR').textContent.replace(/,/g,''),history:document.getElementById('historyCurrent').textContent,name:document.getElementById('playerName').textContent,cards:document.getElementById('mainModes').children.length}));
+   assert.deepEqual(state,{lock:false,main:'visible',loader:'none',disabled:true,peak:'1550',history:'1,500',name:'Test player',cards:3});
+   console.log(name+': cached dashboard restored before network response');
+  }finally{release();holdSkills=holdResume=null;}
+  await page.waitForFunction(()=>!document.getElementById('refresh').disabled);
+ }
  assert.equal(errors.length,0,errors.join('\n'));console.log(name+': PASS');
  }finally{await browser.close();}
 }

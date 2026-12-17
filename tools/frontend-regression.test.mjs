@@ -121,8 +121,8 @@ test('mobile browser gets install guide, installed app and desktop get dashboard
  function evaluate({phone=false,narrow=false,installed=false,path='/',debug=false,ua=phone?'iPhone':'Desktop',platform='',touch=0}={}){
   const classes=new Set(debug?['debug-entry']:[]);
   const document={documentElement:{matches:s=>s.split(',').some(x=>classes.has(x.slice(1))),classList:{add:c=>classes.add(c),contains:c=>classes.has(c)}},addEventListener(){}};
-  const window={matchMedia:s=>({matches:s.includes('standalone')?installed:narrow}),addEventListener(){},removeEventListener(){}};
-  vm.runInNewContext(boot,{document,window,navigator:{standalone:installed,userAgent:ua,platform,maxTouchPoints:touch},location:{pathname:path},history:{}});
+  const window={matchMedia:s=>({matches:s.includes('standalone')?installed:s.includes('fullscreen')?false:narrow}),addEventListener(){},removeEventListener(){}};
+  vm.runInNewContext(boot,{document,window,matchMedia:window.matchMedia,navigator:{standalone:installed,userAgent:ua,platform,maxTouchPoints:touch},location:{pathname:path},history:{}});
   return classes;
  }
  assert.ok(evaluate({phone:true,narrow:true}).has('mobile-install-gate'));
@@ -221,7 +221,7 @@ test('startup image decode rejection is nonfatal',async()=>{
 });
 
 test('startup waits for dashboard shell and reveals phone nav with content',()=>{
- const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ const finish=js.slice(js.indexOf('rlPerf.begin("Initial loading / reveal"'),js.indexOf('let twitchCheckPending'));
  assert.ok(finish.indexOf('await extrasShellReady')>0);
  assert.ok(finish.indexOf('await extrasShellReady')<finish.indexOf('document.body.classList.add("revealed")'));
  const style=fs.readFileSync('cmd/server/web/style.css','utf8');
@@ -230,7 +230,7 @@ test('startup waits for dashboard shell and reveals phone nav with content',()=>
 
 test('startup hands off the safe-area palette and body geometry before content reveal',()=>{
  const style=fs.readFileSync('cmd/server/web/style.css','utf8');
- const finish=js.slice(js.indexOf('async function finishInitialLoading'),js.indexOf('let twitchCheckPending'));
+ const finish=js.slice(js.indexOf('rlPerf.begin("Initial loading / reveal"'),js.indexOf('let twitchCheckPending'));
  assert.ok(finish.indexOf('prepareBootHandoff();')>0);
  assert.ok(finish.indexOf('prepareBootHandoff();')<finish.indexOf('document.body.classList.add("revealed")'));
  assert.ok(html.includes('&&!root.classList.contains("boot-handoff")'));

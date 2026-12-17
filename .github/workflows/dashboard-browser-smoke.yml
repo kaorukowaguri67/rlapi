@@ -1,6 +1,7 @@
 name: Dashboard browser smoke tests
 on:
   push:
+    branches: [master, engineering/observer-busy-recovery, 'fix/**']
     paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
   pull_request:
     paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
