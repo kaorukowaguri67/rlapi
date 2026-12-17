@@ -226,3 +226,16 @@ test("scheduler records sanitized configuration, timeout and protocol failures",
  assert.equal(await run(6),"http_401");
  assert.deepEqual(messages.map(line=>line.split(": ").pop()),["missing_bridge_secret","timeout","invalid_response","http_401"]);
 });
+
+test("scheduled collection rejects redirects without forwarding credentials",async t=>{
+ let requests=0;
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  requests++;
+  assert.equal(options.redirect,"manual");
+  return Response.redirect("https://example.invalid/",307);
+ });
+ sql.exec("UPDATE mmr_schedule SET started=0");
+ await worker.scheduled({scheduledTime:Date.UTC(2026,1,3,1,1)},env,{});
+ assert.equal(requests,1);
+ assert.equal(sql.prepare("SELECT status FROM collector_health WHERE name='mmr'").get().status,"http_307");
+});
