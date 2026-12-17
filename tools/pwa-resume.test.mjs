@@ -6,39 +6,48 @@ const html=fs.readFileSync(new URL("../cmd/server/web/index.html",import.meta.ur
 const app=fs.readFileSync(new URL("../cmd/server/web/app.js",import.meta.url),"utf8");
 const boot=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes("rlNeedsMobileInstall=function"));
 const handoff=app.slice(app.indexOf(" // Record external navigation"),app.indexOf("(function initRankAnimationSample"));
-const key="rlExternalHandoffV1",now=1800000000000;
-function fixture({installed=true,session=null,local=null,cookie="",brokenSession=false,brokenLocal=false}={}){
- const classes=new Set(),events={},jar={value:cookie},map={session,local};
- const storage=(name,broken)=>({getItem(){if(broken)throw Error("blocked");return map[name]},setItem(k,v){assert.equal(k,key);if(broken)throw Error("blocked");map[name]=v},removeItem(){map[name]=null}});
+const key="rlExternalHandoffV2",now=1800000000000;
+const pending=JSON.stringify({openedAt:now-1000,expiresAt:now+1799000});
+function fixture({installed=true,session=null,local=null,cookie="",brokenSession=false,brokenLocal=false,time=now}={}){
+ const classes=new Set(),events={},jar=new Map(),map={session,local},clock={now:time};
+ if(cookie){const i=cookie.indexOf("=");jar.set(cookie.slice(0,i),cookie.slice(i+1))}
+ const storage=(name,broken)=>({getItem(k){if(broken)throw Error("blocked");return k===key?map[name]:null},setItem(k,v){assert.equal(k,key);if(broken)throw Error("blocked");map[name]=v},removeItem(k){if(k===key)map[name]=null}});
  const root={matches:()=>false,classList:{add:(...x)=>x.forEach(v=>classes.add(v)),contains:x=>classes.has(x)}};
- const document={documentElement:root,body:{classList:{contains:()=>true}},addEventListener:(n,f)=>events[n]=f,dispatchEvent:e=>events[e.type]?.(e),get cookie(){return jar.value},set cookie(v){jar.value=v}};
+ const document={hidden:false,documentElement:root,body:{classList:{contains:()=>true}},addEventListener:(n,f)=>events[n]=f,dispatchEvent:e=>events[e.type]?.(e),get cookie(){return [...jar].map(([k,v])=>k+"="+v).join("; ")},set cookie(v){const first=v.split(";")[0],i=first.indexOf("="),k=first.slice(0,i);if(v.includes("Max-Age=0;"))jar.delete(k);else jar.set(k,first.slice(i+1))}};
  const matchMedia=()=>({matches:false});
- const context={document,location:{pathname:"/",href:"https://rl.test/",origin:"https://rl.test",protocol:"https:"},navigator:{standalone:installed,userAgent:"iPhone"},history:{scrollRestoration:"auto"},sessionStorage:storage("session",brokenSession),localStorage:storage("local",brokenLocal),matchMedia,Date:{now:()=>now},URL,Event:class{constructor(type){this.type=type}}};
- context.window=context;context.addEventListener=()=>{};context.removeEventListener=()=>{};vm.createContext(context);
+ const context={document,location:{pathname:"/",href:"https://rl.test/",origin:"https://rl.test",protocol:"https:"},navigator:{standalone:installed,userAgent:"iPhone"},history:{scrollRestoration:"auto"},sessionStorage:storage("session",brokenSession),localStorage:storage("local",brokenLocal),matchMedia,Date:{now:()=>clock.now},URL,Event:class{constructor(type){this.type=type}}};
+ context.window=context;context.addEventListener=(n,f)=>events[n]=f;context.removeEventListener=()=>{};vm.createContext(context);
  vm.runInContext(boot,context);
- return {classes,events,map,jar,context};
+ return {classes,events,map,jar,context,clock};
 }
-test("repeated standalone document recreation retains the handoff",()=>{
- const f=fixture({local:String(now-1000)});
- assert.ok(f.classes.has("external-resume"));assert.equal(f.map.local,String(now-1000));
- assert.ok(fixture({local:f.map.local}).classes.has("external-resume"));
+test("pending handoff survives document recreation until foreground return",()=>{
+ const f=fixture({local:pending});assert.ok(f.classes.has("external-resume"));
+ vm.runInContext(handoff,f.context);f.events["rl:boot-ready"]();
+ assert.equal(JSON.parse(f.map.local).expiresAt,now+3000);
+ assert.ok(fixture({local:f.map.local,time:now+1000}).classes.has("external-resume"));
+ assert.ok(!fixture({local:f.map.local,time:now+3001}).classes.has("external-resume"));
 });
 test("storage failures cannot hide a valid cookie or other storage marker",()=>{
- assert.ok(fixture({brokenSession:true,local:String(now-1000)}).classes.has("external-resume"));
- assert.ok(fixture({brokenSession:true,brokenLocal:true,cookie:key+"="+(now-1000)}).classes.has("external-resume"));
+ assert.ok(fixture({brokenSession:true,local:pending}).classes.has("external-resume"));
+ assert.ok(fixture({brokenSession:true,brokenLocal:true,cookie:key+"="+encodeURIComponent(pending)}).classes.has("external-resume"));
 });
 test("cold browser, expired marker and future marker are not resumed",()=>{
- assert.ok(fixture({installed:false,local:String(now-1000)}).classes.has("mobile-install-gate"));
- for(const value of [null,String(now-1800001),String(now+1000)])assert.ok(!fixture({local:value}).classes.has("external-resume"));
+ assert.ok(fixture({installed:false,local:pending}).classes.has("mobile-install-gate"));
+ for(const value of [null,JSON.stringify({openedAt:now-5000,expiresAt:now-1}),JSON.stringify({openedAt:now+1000,expiresAt:now+2000})])assert.ok(!fixture({local:value}).classes.has("external-resume"));
 });
-test("all external HTTP links mark handoff, internal links do not",()=>{
+test("all external HTTP links mark handoff, internal links do not; return shortens expiry",()=>{
  const f=fixture();vm.runInContext(handoff,f.context);
  const click=href=>f.events.click({target:{closest:()=>({href})}});
  click("https://rl.test/stats");assert.equal(f.map.local,null);
- click("https://steamcommunity.com/profiles/test");assert.equal(f.map.local,String(now));assert.equal(f.map.session,String(now));assert.ok(f.jar.value.includes("Max-Age=1800"));
- assert.equal(f.events.visibilitychange,undefined);
+ click("https://steamcommunity.com/profiles/test");assert.equal(JSON.parse(f.map.local).expiresAt,now+1800000);
+ f.context.document.hidden=true;f.events.visibilitychange();f.clock.now+=10000;f.context.document.hidden=false;f.events.visibilitychange();
+ assert.equal(JSON.parse(f.map.local).expiresAt,f.clock.now+3000);
+ f.events.pointerdown({isTrusted:true});assert.equal(f.map.local,null);assert.equal(f.map.session,null);assert.ok(!f.jar.has(key));
 });
-
+test("a stale longer-lived copy cannot override the shortened marker",()=>{
+ const returned=JSON.stringify({openedAt:now-1000,expiresAt:now-1});
+ assert.ok(!fixture({session:returned,local:pending}).classes.has("external-resume"));
+});
 
 test("resumed document never restarts CSS entrance and restored tab opts out of motion",()=>{
  assert.ok(!app.includes('classList.remove("external-resume")'));

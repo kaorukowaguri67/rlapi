@@ -3170,20 +3170,28 @@ initSocials();
  // Record external navigation before WebKit presents its browser sheet.
  (() => {
   if(!(window.rlStandaloneAtBoot||navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
-  const key="rlExternalHandoffV1";
+  const handoff=window.rlExternalHandoff;if(!handoff)return;
+  let departed=document.hidden;
   document.addEventListener("click",e=>{
    const link=e.target.closest?.("a[href]");
    if(!link||!document.body.classList.contains("revealed")||e.defaultPrevented)return;
    let url;try{url=new URL(link.href,location.href);}catch(_){return;}
    if(!["https:","http:"].includes(url.protocol)||url.origin===location.origin)return;
-   const at=String(Date.now());
-   try{sessionStorage.setItem(key,at);}catch(_){}
-   try{localStorage.setItem(key,at);}catch(_){}
-   try{document.cookie=key+"="+at+"; Max-Age=1800; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
+   departed=false;
+   handoff.open();
    document.dispatchEvent(new Event("rl:external-handoff"));
   },true);
-  // Do not clear on visibilitychange or pageshow: either can precede a
-  // second WebKit navigation. The timestamp expires on its own.
+  function returned(){if(!document.hidden&&departed){departed=false;handoff.returned();}}
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)departed=true;else returned();});
+  window.addEventListener("blur",()=>{departed=true;});
+  window.addEventListener("focus",returned);
+  window.addEventListener("pagehide",()=>{departed=true;});
+  window.addEventListener("pageshow",e=>{if(e.persisted){departed=true;returned();}});
+  document.addEventListener("rl:boot-ready",()=>{if(document.documentElement.classList.contains("external-resume")&&!document.hidden)handoff.returned();},{once:true});
+  // A real interaction with the resumed dashboard ends the handoff immediately.
+  function interacted(e){if(e.isTrusted&&document.body.classList.contains("revealed")&&!document.hidden)handoff.clear();}
+  document.addEventListener("pointerdown",interacted,true);
+  document.addEventListener("keydown",interacted,true);
  })();
 (function initRankAnimationSample(){
   const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
