@@ -11,9 +11,9 @@ function fixture({installed=true,session=null,local=null,cookie="",brokenSession
  const classes=new Set(),events={},jar={value:cookie},map={session,local};
  const storage=(name,broken)=>({getItem(){if(broken)throw Error("blocked");return map[name]},setItem(k,v){assert.equal(k,key);if(broken)throw Error("blocked");map[name]=v},removeItem(){map[name]=null}});
  const root={matches:()=>false,classList:{add:(...x)=>x.forEach(v=>classes.add(v)),contains:x=>classes.has(x)}};
- const document={documentElement:root,body:{classList:{contains:()=>true}},addEventListener:(n,f)=>events[n]=f,get cookie(){return jar.value},set cookie(v){jar.value=v}};
+ const document={documentElement:root,body:{classList:{contains:()=>true}},addEventListener:(n,f)=>events[n]=f,dispatchEvent:e=>events[e.type]?.(e),get cookie(){return jar.value},set cookie(v){jar.value=v}};
  const matchMedia=()=>({matches:false});
- const context={document,location:{pathname:"/",href:"https://rl.test/",origin:"https://rl.test",protocol:"https:"},navigator:{standalone:installed,userAgent:"iPhone"},history:{scrollRestoration:"auto"},sessionStorage:storage("session",brokenSession),localStorage:storage("local",brokenLocal),matchMedia,Date:{now:()=>now},URL};
+ const context={document,location:{pathname:"/",href:"https://rl.test/",origin:"https://rl.test",protocol:"https:"},navigator:{standalone:installed,userAgent:"iPhone"},history:{scrollRestoration:"auto"},sessionStorage:storage("session",brokenSession),localStorage:storage("local",brokenLocal),matchMedia,Date:{now:()=>now},URL,Event:class{constructor(type){this.type=type}}};
  context.window=context;context.addEventListener=()=>{};context.removeEventListener=()=>{};vm.createContext(context);
  vm.runInContext(boot,context);
  return {classes,events,map,jar,context};
@@ -37,4 +37,16 @@ test("all external HTTP links mark handoff, internal links do not",()=>{
  click("https://rl.test/stats");assert.equal(f.map.local,null);
  click("https://steamcommunity.com/profiles/test");assert.equal(f.map.local,String(now));assert.equal(f.map.session,String(now));assert.ok(f.jar.value.includes("Max-Age=1800"));
  assert.equal(f.events.visibilitychange,undefined);
+});
+
+
+test("resumed document never restarts CSS entrance and restored tab opts out of motion",()=>{
+ assert.ok(!app.includes('classList.remove("external-resume")'));
+ assert.ok(app.includes('change(saved.view,undefined,silent)'));
+ assert.ok(app.includes('if(!silent)uiMotion.indicator('));
+ assert.ok(app.includes('else startNativeFlow();'));
+ assert.ok(app.includes('entranceArmed=!document.documentElement.classList.contains("external-resume")'));
+ assert.ok(app.includes('document.addEventListener("rl:external-handoff",saveView)'));
+ assert.ok(app.includes('localStorage.setItem(resumeKey,state)'));
+ assert.match(html,/html\.external-resume \.reveal-item\{animation:none!important/);
 });
