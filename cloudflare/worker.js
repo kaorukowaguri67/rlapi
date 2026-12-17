@@ -494,7 +494,10 @@ async function rankingSnapshotRoute(request,env,url,json){
    const {playlist,day,season,observed_at,scope,position,ratings}=snapshot;
    const write=await env.DB.prepare("INSERT OR IGNORE INTO ranking_daily_snapshot(playlist_id,day,season,observed_at,scope,position,payload) VALUES(?,?,?,?,?,?,?)").bind(playlist,day,season,observed_at,scope,position,JSON.stringify(ratings)).run();
    if(!write.success||![0,1].includes(write.meta?.changes))return json({error:"Ranking write unconfirmed"},503);
-   return json({status:write.meta?.changes===1?"recorded":"already_recorded"});
+   if(write.meta.changes===1)return json({status:"recorded"});
+   const existing=await env.DB.prepare("SELECT observed_at FROM ranking_daily_snapshot WHERE playlist_id=? AND day=? AND season=?").bind(playlist,day,season).first();
+   if(!existing||!Number.isSafeInteger(existing.observed_at)||Math.floor(existing.observed_at/86400)!==day)return json({error:"Existing ranking snapshot unconfirmed"},503);
+   return json({status:"already_recorded",confirmed:true});
   }
   if(request.method!=="GET")return json({error:"Method not allowed"},405);
   const playlist=Number(url.searchParams.get("playlist"));if(![10,11,13].includes(playlist))return json({error:"Invalid playlist"},400);
@@ -515,9 +518,9 @@ async function collectDailyRankings(env){
  if(!claim)return;
  try {
  const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{redirect:"error",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
- if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);throw Error("Ranking collector HTTP "+response.status);}
+ if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);return;}
  const result=await response.json();
- const complete=[10,11,13].every(id=>result[String(id)]==="recorded");
+ const complete=[10,11,13].every(id=>["recorded","already_recorded"].includes(result[String(id)]));
  await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,complete?"ok":"partial");
  console.log("Daily ranking collection",complete?"complete":"partial");
  }catch(e){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"network_or_response_error");throw e;}
