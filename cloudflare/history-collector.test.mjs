@@ -119,3 +119,39 @@ test("new unverified distribution cannot hide an older verified sample",async()=
   assert.equal((await cache({DB:db},11)).status,"unverified");
  }finally{sqlite.close()}
 });
+
+test("MMR collector logs safe actionable failure codes and persists the same health status",async()=>{
+ const code=source.slice(source.indexOf("async function collectMMRTick("),source.indexOf("export default {"));
+ for(const t of [
+  {http:200,result:{success:true,confirmed:3},expected:"ok"},
+  {http:401,expected:"http_401"},
+  {http:502,expected:"http_502"},
+  {http:503,expected:"http_503"},
+  {http:200,result:{success:true,confirmed:2},expected:"unconfirmed"},
+  {http:200,result:null,expected:"unconfirmed"},
+  {http:200,jsonError:true,expected:"invalid_response"},
+  {error:"TimeoutError",expected:"timeout"},
+  {error:"AbortError",expected:"timeout"},
+  {error:"TypeError",expected:"network_error"}
+ ]){
+  const health=[],logs=[];
+  const collect=new Function("fetch","safeCollectorHealth","console",code+";return collectMMRTick;")(
+   async(url,options)=>{
+    assert.equal(options.redirect,"error");
+    assert.equal(options.headers.Authorization,"Bearer synthetic-secret");
+    if(t.error)throw Object.assign(new Error("synthetic-secret"),{name:t.error});
+    return {ok:t.http===200,status:t.http,json:async()=>{if(t.jsonError)throw Error("synthetic-secret");return t.result;}};
+   },
+   async(db,name,at,status)=>health.push({name,at,status}),
+   {log:(...args)=>logs.push(["log",...args]),error:(...args)=>logs.push(["error",...args])}
+  );
+  await collect({DB:{},AUTH_BRIDGE_SECRET:"synthetic-secret"},123);
+  assert.deepEqual(health,[{name:"mmr",at:123,status:t.expected}]);
+  assert.equal(logs.length,1);
+  assert.equal(logs[0][0],t.expected==="ok"?"log":"error");
+  assert.equal(logs[0][2].status,t.expected);
+  assert.equal(logs[0][2].scheduled_at,123);
+  assert.equal(logs[0][2].http_status,t.http??null);
+  assert.ok(!JSON.stringify(logs).includes("synthetic-secret"));
+ }
+});

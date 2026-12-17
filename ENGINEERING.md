@@ -10,6 +10,8 @@ Release blockers: local Go 1.23.2 versus go.mod 1.26.12, local DNS/network unava
 
 Verified duplicate ranking writes retain the legacy `recorded` success status, with `already_recorded: true` and `confirmed: true` metadata only after validating the existing row. New Go normalizes a verified duplicate to `recorded` for older scheduled collectors. An unverified legacy `already_recorded` acknowledgment remains a failure. This reduces mixed-version rollout risk but does not replace production Worker verification.
 
+MMR collector diagnostics: scheduled failures now emit a sanitized status, HTTP status when available, scheduled timestamp and elapsed time. Timeouts and malformed JSON are distinguished from transport failures and unconfirmed writes. The same classification is stored in collector health. No raw exception or response body is logged. Collection intervals, overlap claims and history writes are unchanged.
+
 Before release: run normal CI (Go vet/build/race tests, Worker tests under Node 24 including SQLite, Python tests and official discovery tests), then test the Worker against isolated D1 with production credentials absent and confirm old/new ranking acknowledgment compatibility. Verify the live Worker version first, then allow the Go/Render deploy. Check /health, fresh collector ticks, ranking receipts and owner-only integrity diagnostics. Never restore, delete or rewrite historical records for this release. Official-discovery workflow remains opt-in. Existing graph view limits and visual layout remain unchanged.
 
 
