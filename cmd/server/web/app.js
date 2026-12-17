@@ -3170,20 +3170,30 @@ initSocials();
  // Record external navigation before WebKit presents its browser sheet.
  (() => {
   if(!(window.rlStandaloneAtBoot||navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
-  const key="rlExternalHandoffV1";
+  const handoff=window.rlExternalHandoff;if(!handoff)return;
+  let departed=false;
+  function returned(){if(document.hidden)return;handoff.returned();departed=false;}
   document.addEventListener("click",e=>{
    const link=e.target.closest?.("a[href]");
    if(!link||!document.body.classList.contains("revealed")||e.defaultPrevented)return;
    let url;try{url=new URL(link.href,location.href);}catch(_){return;}
    if(!["https:","http:"].includes(url.protocol)||url.origin===location.origin)return;
-   const at=String(Date.now());
-   try{sessionStorage.setItem(key,at);}catch(_){}
-   try{localStorage.setItem(key,at);}catch(_){}
-   try{document.cookie=key+"="+at+"; Max-Age=1800; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
+   departed=false;handoff.open();
    document.dispatchEvent(new Event("rl:external-handoff"));
   },true);
-  // Do not clear on visibilitychange or pageshow: either can precede a
-  // second WebKit navigation. The timestamp expires on its own.
+  document.addEventListener("visibilitychange",()=>{
+   if(document.hidden){if(handoff.read())departed=true;}
+   else if(departed)returned();
+  });
+  window.addEventListener("blur",()=>{if(handoff.read())departed=true;});
+  window.addEventListener("focus",()=>{if(departed)returned();});
+  window.addEventListener("pageshow",e=>{if(e.persisted)returned();});
+  if(document.documentElement.classList.contains("external-resume")){
+   document.addEventListener("rl:boot-ready",returned,{once:true});
+   document.addEventListener("rl:boot-recovered",returned,{once:true});
+  }
+  // An interaction in the returned dashboard proves the external sheet is gone.
+  document.addEventListener("pointerdown",()=>{if(!document.hidden&&document.body.classList.contains("revealed")){handoff.clear();departed=false;}},true);
  })();
 (function initRankAnimationSample(){
   const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
