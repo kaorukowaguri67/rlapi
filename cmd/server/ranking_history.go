@@ -25,7 +25,7 @@ func rankingHistoryKey(id string) string {
  return hex.EncodeToString(mac.Sum(nil))
 }
 var rankingSeasonPattern=regexp.MustCompile("^Season [1-9][0-9]{0,2}$")
-var rankingBridgeClient=&http.Client{Timeout:5*time.Second}
+var rankingBridgeClient=&http.Client{Timeout:5*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
 func rankingBridge(ctx context.Context,method,path string,payload interface{})([]byte,error){
  base:=strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"),"/"),"/internal/auth")
  secret:=os.Getenv("AUTH_BRIDGE_SECRET")
@@ -90,7 +90,7 @@ func (a *App) collectRankingSnapshots(w http.ResponseWriter,r *http.Request){
  result:=map[string]string{}
  for _,playlist:=range []int{10,11,13}{
   if r.Context().Err()!=nil{break}
-  d,e:=a.fetchLeaderboard(playlist);key:=strconv.Itoa(playlist)
+  d,e:=a.fetchLeaderboardContext(r.Context(),playlist);key:=strconv.Itoa(playlist)
   if e!=nil{result[key]="unavailable";continue}
   snapshot,ok:=rankingSnapshotFor(d);if !ok{result[key]="no verified snapshot";continue}
   raw,e:=rankingBridge(r.Context(),http.MethodPost,"/internal/ranking-snapshot",snapshot)
