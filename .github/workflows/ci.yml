@@ -2,14 +2,19 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, fix/pwa-social-return]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -29,6 +34,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: External return regression tests
+        run: node --test tools/pwa-resume.test.mjs
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
       - name: Isolated recovery and monitor tests
