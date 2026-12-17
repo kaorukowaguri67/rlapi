@@ -3079,6 +3079,65 @@ async function startupSkillsRequest(signal,fetcher,notify){
   }
   throw lastError||new Error("Server unavailable after startup retries.");
 }
+// A short-lived, allowlisted snapshot of public dashboard fields; never cache credentials,
+// HTML, debug responses or incomplete historical series. Only used on external return.
+const resumeDataKey="rlPublicDashboardHandoffV1",resumeDataLimit=900000;
+const resumeDataEnabled=()=>window.rlStandaloneAtBoot===true&&!document.documentElement.matches(".debug-entry,.debug-test,.login-required,.mobile-install-gate");
+const resumeData={};
+function publicFields(value,fields){
+ const clean={};for(const key of fields){const v=value?.[key];if(v===null||typeof v==="boolean"||typeof v==="number"&&Number.isFinite(v)||typeof v==="string"&&v.length<=500)clean[key]=v;}return clean;
+}
+function rememberResumeStats(data){
+ if(!resumeDataEnabled()||!Array.isArray(data.Skills))return;
+ const skills=data.Skills.filter(s=>[10,11,13].includes(Number(s.Playlist))).map(s=>publicFields(s,["Playlist","Tier","Division","MMR","MatchesPlayed","WinStreak"]));
+ if(skills.length!==3||new Set(skills.map(s=>Number(s.Playlist))).size!==3)return;
+ resumeData.stats={Skills:skills,HistoricalPeaks:[...verifiedPeaks.values()].map(p=>publicFields(p,["playlist_id","tier","division","peak_mmr","season","first_recorded_at"])),HistoricalPeaksStatus:data.HistoricalPeaksStatus,StatsFetchedAt:data.StatsFetchedAt,RewardLevels:publicFields(data.RewardLevels,["SeasonLevel","SeasonLevelWins"])};
+}
+function rememberResumeHistory(rows){
+ if(!resumeDataEnabled())return;
+ // Never truncate a full history into a misleading partial history.
+ if(rows.length>4000){delete resumeData.history;return;}
+ const clean=rows.map(p=>publicFields(p,["playlist_id","mmr","observed_at","season","event","matches_delta","win_streak","tier","division","matches_played","mmr_delta","last_confirmed_at","season_source","season_from_verified_date","interval_start_at","prior_at","prior_mmr","prior_season","reason"]));
+ if(JSON.stringify(clean).length>resumeDataLimit-10000){delete resumeData.history;return;}
+ resumeData.history=clean;
+}
+function resumeAvatar(value){try{const url=new URL(value,location.origin);return url.protocol==="https:"&&(url.origin===location.origin||/(^|\.)(steamstatic\.com|akamaihd\.net|steamusercontent\.com)$/.test(url.hostname))?url.href:"";}catch{return "";}}
+function rememberResumeProfile(info){
+ if(!resumeDataEnabled())return;
+ resumeData.profile={name:typeof info.name==="string"?info.name.slice(0,100):"",avatar:resumeAvatar(info.avatar)};
+}
+function persistResumeData(){
+ if(!resumeDataEnabled())return;
+ try{
+  let raw=JSON.stringify({at:Date.now(),...resumeData});
+  if(raw.length>resumeDataLimit){const {history,...rest}=resumeData;raw=JSON.stringify({at:Date.now(),...rest});}
+  if(raw.length<=resumeDataLimit){try{sessionStorage.setItem(resumeDataKey,raw);}catch{}try{localStorage.setItem(resumeDataKey,raw);}catch{}}
+ }catch{}
+}
+function readResumeData(){
+ if(!resumeDataEnabled()||!document.documentElement.classList.contains("external-resume"))return null;
+ for(const storage of ["sessionStorage","localStorage"])try{
+  const raw=window[storage].getItem(resumeDataKey);
+  if(!raw||raw.length>resumeDataLimit)continue;
+  const value=JSON.parse(raw);
+  if(value&&Number.isFinite(value.at)&&Date.now()-value.at>=0&&Date.now()-value.at<1800000)return value;
+ }catch{}
+ return null;
+}
+const restoredResumeData=readResumeData();
+let restoredResumeStats=false;
+function restoreResumeStats(){
+ const data=restoredResumeData?.stats;
+ if(!Array.isArray(data?.Skills)||data.Skills.length!==3||new Set(data.Skills.map(s=>Number(s.Playlist))).size!==3||data.Skills.some(s=>![10,11,13].includes(Number(s.Playlist))||!Number.isInteger(Number(s.Tier))||Number(s.Tier)<0||Number(s.Tier)>22||s.MMR!=null&&(!Number.isFinite(Number(s.MMR))||Number(s.MMR)<-5||Number(s.MMR)>495)))return;
+ try{
+  renderSkills(data.Skills,{...data,StatsStale:true});
+  const stamp=new Date(data.StatsFetchedAt);
+  document.getElementById("status").textContent="Cached statistics · "+(Number.isFinite(stamp.getTime())?stamp.toLocaleTimeString():"Refreshing");
+  restoredResumeStats=true;rememberResumeStats(data);
+ }catch{}
+}
+document.addEventListener("rl:external-handoff",persistResumeData);
+
 async function loadStats(initial=false,automatic=false) {
   if(document.documentElement.classList.contains("mobile-install-gate"))return;
   const button=document.getElementById("refresh");
@@ -3124,7 +3183,7 @@ async function loadStats(initial=false,automatic=false) {
     if(!Array.isArray(data.Skills)) throw new Error("The API response did not contain a Skills list.");
     window.rlBoot?.mark?.("Skills decoded");
     cinematic?.advance("genjutsu-cracks");
-    renderSkills(data.Skills,data);if(!simulation)schedulePeakSync(data.HistoricalPeaksStatus||"syncing");window.rlBoot?.mark?.("Stats rendered");
+    renderSkills(data.Skills,data);if(!simulation){rememberResumeStats(data);}if(!simulation)schedulePeakSync(data.HistoricalPeaksStatus||"syncing");window.rlBoot?.mark?.("Stats rendered");
     success=true;rlPerf.networkResult(diagnosticPath,diagnosticStatus,"OK",apiMS);
     stale=Boolean(data.StatsStale);
     const fetched=data.StatsFetchedAt?new Date(data.StatsFetchedAt):new Date(NaN);
@@ -3135,7 +3194,7 @@ async function loadStats(initial=false,automatic=false) {
     rlPerf.networkResult(diagnosticPath,diagnosticStatus,err.name==="AbortError"?"Timeout":diagnosticStatus>=400?"HTTP failure":"Response or render failure",performance.now()-apiStarted);
     if(!simulation)rlPerf.fault("Skills API failure",err);
     error.appendChild(createElement("div","error","Could not load statistics: "+(err.name==="AbortError"?"Request timed out.":err.message)));
-    status.textContent="Statistics unavailable. Try refreshing.";
+    status.textContent=restoredResumeStats?"Cached statistics · refresh failed":"Statistics unavailable. Try refreshing.";
   } finally {
     clearTimeout(timeout);
     rlPerf.taskEnd(diagnosticTask);window.rlBoot?.api(apiMS??performance.now()-apiStarted);
@@ -3145,17 +3204,20 @@ async function loadStats(initial=false,automatic=false) {
       if(success&&!stale&&!simulation)uiMotion.play(button,[{filter:"brightness(1.22)"},{filter:"brightness(1)"}],"success");
       else if(!success)uiMotion.fade(error,"panel");
     }
-    if(initial&&!sessionExpired) {if(!success&&!simulation){window.rlBoot?.recover("Statistics unavailable after startup retries");}else try{await finishInitialLoading(success,stale);}catch(_){window.rlBoot?.recover("Loading animation failed");}}
+    if(initial&&!sessionExpired) {if(!success&&!simulation&&!restoredResumeStats){window.rlBoot?.recover("Statistics unavailable after startup retries");}else try{await finishInitialLoading(success,stale);}catch(_){window.rlBoot?.recover("Loading animation failed");}}
   }
   return {success,stale,status:diagnosticStatus,simulation};
 }
 
 async function loadProfile() {
   const img=document.getElementById("avatarImg");
+  const cached=restoredResumeData?.profile;
+  if(cached){if(typeof cached.name==="string"&&cached.name)document.getElementById("playerName").textContent=cached.name;const avatar=resumeAvatar(cached.avatar);if(img&&avatar)img.src=avatar;}
+  if(img&&!img.hasAttribute("src"))img.src=img.dataset.src;
   try {
     const response=await fetch("/player-profile",{cache:"default"});
     if(!response.ok) return;
-    const info=await response.json();
+    const info=await response.json();rememberResumeProfile(info);
     if(info.name) document.getElementById("playerName").textContent=info.name;
     if(info.avatar&&img&&img.getAttribute("src")!==info.avatar){
       const next=new Image();next.src=info.avatar;
@@ -3441,9 +3503,10 @@ function startDashboardExtras(){
   return extrasReady;
 }
 if(document.documentElement.classList.contains("external-resume")){
+  restoreResumeStats();
   // Rebuild the dashboard shell immediately; a slow network must not block return from an external sheet.
   void finishInitialLoading().catch(err=>window.rlBoot?.recover("Resume initialization failed"));
-  void loadStats(true);
+  void loadStats(true,true);
 }else if(!document.documentElement.matches(".debug-entry,.mobile-install-gate"))void loadStats(true);
 else if(!document.documentElement.classList.contains("login-required"))window.rlBoot?.ready();
 
@@ -3579,6 +3642,7 @@ function initLiveLeaderboard(){
   seasonPending=(async()=>{try{
    const r=await fetch("/season",{cache:"no-store",signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();
    const d=await r.json(),label=d.season||"Season unverified";
+   if(resumeDataEnabled()&&/^Season \d+$/.test(label))resumeData.season=label;
    if(season.textContent!==label){season.textContent=label;document.dispatchEvent(new Event("rl:season-label"));}
    document.querySelectorAll("[data-season-caption]").forEach(e=>{if(e.textContent!==(d.season||""))e.textContent=d.season||"";});
   }catch{if(!/^Season \d+$/.test(season.textContent||"")&&season.textContent!=="Season unavailable"){season.textContent="Season unavailable";document.dispatchEvent(new Event("rl:season-label"));}}})().finally(()=>{seasonPending=null;});
@@ -3603,6 +3667,7 @@ function initLiveLeaderboard(){
  document.getElementById("overviewBoardMode")?.addEventListener("change",e=>root.querySelector(`[data-board-mode="${e.target.value}"]`)?.click());
  document.getElementById("boardRefresh").addEventListener("click",load);
  root.querySelectorAll("[data-board-mode]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.boardMode)===mode)));
+ const savedSeason=restoredResumeData?.season;if(typeof savedSeason==="string"&&/^Season \d+$/.test(savedSeason)){season.textContent=savedSeason;resumeData.season=savedSeason;document.dispatchEvent(new Event("rl:season-label"));}
  const initialLeaderboardRequest=Promise.allSettled([getSeason(),load()]);setInterval(()=>{if(!document.hidden&&navigator.onLine!==false){void load();void getSeason();}},120000);
  return initialLeaderboardRequest;
 }
@@ -4668,7 +4733,7 @@ function initRecordedHistory(){
    if(playTimer!==null||replayActive)return;
    const incoming=d.history;
    historyRevision=revision;calendarRevision=calendar;if(!append)lastFullRead=Date.now();
-   data=append?data.concat(incoming):incoming;axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
+   data=append?data.concat(incoming):incoming;rememberResumeHistory(data);axisCache=null;failed=false;loaded=true;syncSeasonPicker();updateRecordedRankEvents(data,seasonVerified?confirmedSeason:"");status.textContent=data.length?"Updated · "+fmtDate(data.at(-1).t):"No recorded history";render();}
   catch{failed=true;status.textContent=data.length?"Cached history · refresh failed":"History unavailable";if(playTimer===null&&!replayActive)render();}finally{loading=false;}
  }
  root.querySelectorAll("[data-history-mode]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.historyMode)===mode)));
@@ -4880,6 +4945,8 @@ function initRecordedHistory(){
  document.addEventListener("rl:dashboard-view",e=>{const before=seasonPicker?.value;syncSeasonPicker();if(seasonPicker&&seasonPicker.value!==before)seasonPicker.dispatchEvent(new Event("change"));if(e.detail.view!=="rankings"){observedPlotWidth=plot.clientWidth;observedPlotHeight=plot.clientHeight;rlPerf.wrap("Tab history graph render",render)();}});
  document.addEventListener("rl:rank-stats-updated",()=>{if(!document.hidden)void refresh();});
  window.addEventListener("online",()=>{if(!document.hidden)void refresh();});
+ const savedHistory=restoredResumeData?.history;
+ if(Array.isArray(savedHistory)&&savedHistory.length<=4000&&savedHistory.every((p,i)=>[10,11,13].includes(p.playlist_id)&&Number.isInteger(p.mmr)&&p.mmr>=0&&p.mmr<=10000&&Number.isSafeInteger(p.observed_at)&&p.observed_at>0&&(!i||p.observed_at>=savedHistory[i-1].observed_at))){data=savedHistory.map(p=>normalizeHistorySeason({...p,t:p.observed_at*1000}));loaded=true;rememberResumeHistory(data);syncSeasonPicker();status.textContent=data.length?"Cached history · "+fmtDate(data.at(-1).t):"No recorded history";}
  render();const initialHistoryRequest=refresh();setInterval(()=>{if(!document.hidden)void refresh();},60000);
  return initialHistoryRequest;
 }
