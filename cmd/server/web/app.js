@@ -3167,23 +3167,22 @@ async function loadProfile() {
 
 initAppearance();
 initSocials();
- // Record explicit social handoffs before the browser leaves the standalone app.
+ // Record external navigation before WebKit presents its browser sheet.
  (() => {
-  if(!(navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
+  if(!(window.rlStandaloneAtBoot||navigator.standalone===true||matchMedia("(display-mode: standalone)").matches))return;
   const key="rlExternalHandoffV1";
-  let handedOff=false,wasHidden=false;
-  function clear(){try{sessionStorage.removeItem(key);}catch(_){}try{localStorage.removeItem(key);}catch(_){} handedOff=false;wasHidden=false;}
   document.addEventListener("click",e=>{
-   const link=e.target.closest?.(".dashboard-social-icon[href],#socialModal a[href],#twitchLive[href]");
-   if(!link||!document.body.classList.contains("revealed"))return;
-   const at=String(Date.now());handedOff=true;wasHidden=false;try{sessionStorage.setItem(key,at);}catch(_){}try{localStorage.setItem(key,at);}catch(_){}
+   const link=e.target.closest?.("a[href]");
+   if(!link||!document.body.classList.contains("revealed")||e.defaultPrevented)return;
+   let url;try{url=new URL(link.href,location.href);}catch(_){return;}
+   if(!["https:","http:"].includes(url.protocol)||url.origin===location.origin)return;
+   const at=String(Date.now());
+   try{sessionStorage.setItem(key,at);}catch(_){}
+   try{localStorage.setItem(key,at);}catch(_){}
+   try{document.cookie=key+"="+at+"; Max-Age=1800; Path=/; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");}catch(_){}
   },true);
-  document.addEventListener("visibilitychange",()=>{
-   if(!handedOff)return;
-   if(document.hidden)wasHidden=true;
-   else if(wasHidden&&document.body.classList.contains("revealed"))clear();
-  });
-  window.addEventListener("pageshow",e=>{if(e.persisted)clear();});
+  // Do not clear on visibilitychange or pageshow: either can precede a
+  // second WebKit navigation. The timestamp expires on its own.
  })();
 (function initRankAnimationSample(){
   const host=document.getElementById("rankAnimationSample"),buttons=document.getElementById("rankAnimationExamples");if(!host||!buttons)return;
