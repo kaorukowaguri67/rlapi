@@ -73,7 +73,7 @@
  }
  install?.addEventListener("click",requestInstall);gateAction?.addEventListener("click",requestInstall);
  // The page was selected before first paint. Reload only if display mode or width changes the gate decision.
- const installedAtBoot=standalone();
+ const installedAtBoot=window.rlStandaloneAtBoot===true||standalone();
  let gateTimer=0;
  const checkGate=()=>{
   clearTimeout(gateTimer);

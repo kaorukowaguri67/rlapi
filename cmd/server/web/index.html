@@ -36,17 +36,15 @@ html.mobile-install-gate{overflow-x:hidden}
     var phone=!tablet&&(/iPhone|iPod|Windows Phone/i.test(ua)||(/Android/i.test(ua)&&/Mobile/i.test(ua)));
     return publicPage&&!installed&&phone;
   };
-  if(window.rlNeedsMobileInstall()){root.classList.add("mobile-install-gate");return;}
-  // A social-browser round trip can recreate an iOS standalone document.
-  // Consume only a recent, explicit external-link handoff, not a normal launch.
-  try{
-    var handoff=Math.max(Number(sessionStorage.getItem("rlExternalHandoffV1")),Number(localStorage.getItem("rlExternalHandoffV1")));
-    sessionStorage.removeItem("rlExternalHandoffV1");
-    localStorage.removeItem("rlExternalHandoffV1");
-    if((navigator.standalone===true||matchMedia("(display-mode: standalone)").matches)&&handoff>0&&Date.now()>=handoff&&Date.now()-handoff<1800000){
-      root.classList.add("external-resume");
-    }
-  }catch(_){}
+  window.rlStandaloneAtBoot=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches;
+  // The same handoff may recreate more than one document on iOS. Do not
+  // consume the marker at first paint or on the first visibility event.
+  var handoffKey="rlExternalHandoffV1",handoff=0;
+  try{handoff=Math.max(handoff,Number(sessionStorage.getItem(handoffKey))||0);}catch(_){}
+  try{handoff=Math.max(handoff,Number(localStorage.getItem(handoffKey))||0);}catch(_){}
+  try{var entry=document.cookie.split(";").map(function(v){return v.trim();}).find(function(v){return v.indexOf(handoffKey+"=")===0;});if(entry)handoff=Math.max(handoff,Number(entry.slice(handoffKey.length+1))||0);}catch(_){}
+  if(window.rlNeedsMobileInstall()&&!window.rlStandaloneAtBoot){root.classList.add("mobile-install-gate");return;}
+  if(window.rlStandaloneAtBoot&&handoff>0&&Date.now()>=handoff&&Date.now()-handoff<1800000)root.classList.add("external-resume");
   root.classList.add("boot-scroll-lock");
   var previous=null;
   try{previous=history.scrollRestoration;history.scrollRestoration="manual";}catch(_){}

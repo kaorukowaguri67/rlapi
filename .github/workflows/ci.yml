@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, engineering/observer-busy-recovery]
+    branches: [master, engineering/observer-busy-recovery, fix/pwa-social-return, fix/pwa-silent-tab-resume]
   pull_request:
 
 permissions:
@@ -36,6 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: External return regression tests
+        run: node --test tools/pwa-resume.test.mjs
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs
       - name: Isolated Workers runtime and D1 integration
