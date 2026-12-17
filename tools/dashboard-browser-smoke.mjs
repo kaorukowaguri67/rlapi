@@ -11,6 +11,7 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  const context=await browser.newContext({...options,serviceWorkers:'block'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(options.isMobile)await context.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
  let revoked=false,historyCalls=0,failHistory=false,append=false;
+ let holdSkills=null;
  await context.route('**/*',async route=>{
   const u=new URL(route.request().url());if(u.hostname!=='rl-stats.test')return route.abort();
   if(u.pathname==='/'||u.pathname==='/stats')return route.fulfill({contentType:'text/html',body:files['index.html'].replaceAll('{{TRACKER_URL}}','#')});
@@ -24,6 +25,7 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
     history:[{...history[1],observed_at:now-30,mmr:1510}]
    }});
   }
+  if(u.pathname==='/get-skills'&&holdSkills)await holdSkills;
   const data={'/get-skills':skills,'/mmr-history':{success:true,schema_version:3,calendar_revision:42,revision:3,next:null,history},'/season':{season:'Season 25'},'/leaderboard':{groups:[],fetched_at:new Date().toISOString()},'/ranking-history':{history:[]},'/twitch-live':{live:false},'/player-profile':{name:'Test player'}}[u.pathname];
   if(data)return route.fulfill({json:data});
   return route.fulfill({status:404,body:''});
@@ -107,6 +109,18 @@ for(const [name,engine,options] of [['desktop Chromium',chromium,{viewport:{widt
  page.once('dialog',dialog=>dialog.accept());
  await Promise.all([page.waitForEvent('domcontentloaded'),page.evaluate(()=>document.getElementById('settingsReset').click())]);
  assert.equal(await page.evaluate(()=>localStorage.getItem('rlBackground')),'1');
+ if(options.isMobile){
+  await page.waitForFunction(()=>document.body.classList.contains('revealed')&&!document.documentElement.classList.contains('boot-scroll-lock'),{},{timeout:45000});
+  await page.evaluate(()=>{const now=Date.now();localStorage.setItem("rlExternalHandoffV2",JSON.stringify({openedAt:now,expiresAt:now+1800000}));});
+  let release;holdSkills=new Promise(resolve=>{release=resolve});
+  try{
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>document.documentElement.classList.contains('external-resume')&&document.body.classList.contains('revealed')&&window.rlBoot?.state.ready,{},{timeout:10000});
+   const state=await page.evaluate(()=>({lock:document.documentElement.classList.contains('boot-scroll-lock'),main:getComputedStyle(document.querySelector('main')).visibility,loader:getComputedStyle(document.getElementById('loadingScreen')).display,disabled:document.getElementById('refresh').disabled}));
+   assert.deepEqual(state,{lock:false,main:'visible',loader:'none',disabled:true});
+  }finally{release();holdSkills=null;}
+  await page.waitForFunction(()=>!document.getElementById('refresh').disabled);
+ }
  assert.equal(errors.length,0,errors.join('\n'));console.log(name+': PASS');
  }finally{await browser.close();}
 }
