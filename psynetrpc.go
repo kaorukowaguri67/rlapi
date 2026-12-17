@@ -76,7 +76,7 @@ func (p *PsyNetRPC) IsConnected() bool {
 func (p *PsyNetRPC) Close() error {
 	p.mu.Lock()
 	if p.wsConn != nil && p.connected {
-		_ = p.wsConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+		_ = p.wsConn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
 		err := p.wsConn.Close()
 
 		// clean up pending events
@@ -183,9 +183,10 @@ func (p *PsyNetRPC) sendPing() {
 		p.mu.Unlock()
 		return
 	}
-	if err := p.wsConn.WriteMessage(websocket.TextMessage, []byte(pingMessage)); err != nil {
+	if err := p.writeTextLocked([]byte(pingMessage), time.Now().Add(5*time.Second)); err != nil {
 		p.logger.Error("failed to send ping", slog.Any("err", err))
 		p.mu.Unlock()
+		_ = p.Close()
 		return
 	}
 	p.mu.Unlock()
@@ -256,6 +257,14 @@ func (p *PsyNetRPC) readMessages() {
 	}
 }
 
+// writeTextLocked requires mu; a failed write makes a Gorilla connection unusable.
+func (p *PsyNetRPC) writeTextLocked(message []byte, deadline time.Time) error {
+	if err := p.wsConn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	return p.wsConn.WriteMessage(websocket.TextMessage, message)
+}
+
 func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data interface{}) (<-chan *PsyResponse, error) {
 	if !p.IsConnected() {
 		return nil, fmt.Errorf("websocket connection not established")
@@ -281,8 +290,17 @@ func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data i
 		return nil, fmt.Errorf("connection lost while preparing to send")
 	}
 
-	if err := p.wsConn.WriteMessage(websocket.TextMessage, []byte(message)); err != nil {
+	if err := ctx.Err(); err != nil {
 		p.mu.Unlock()
+		return nil, err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := p.writeTextLocked([]byte(message), deadline); err != nil {
+		p.mu.Unlock()
+		_ = p.Close()
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
 
