@@ -107,11 +107,17 @@ func rankBoardPlayers(input []rlapi.LeaderboardPlayer)([]rlapi.LeaderboardPlayer
  return out,duplicates,conflicts
 }
 func (a *App) fetchLeaderboard(playlist int) (boardResult,error) {
+ return a.fetchLeaderboardContext(context.Background(),playlist)
+}
+func (a *App) fetchLeaderboardContext(parent context.Context,playlist int) (boardResult,error) {
+ if err:=parent.Err();err!=nil{return boardResult{},err}
  a.mu.Lock()
  defer a.mu.Unlock()
+ if err:=parent.Err();err!=nil{return boardResult{},err}
  if err:=a.ensureAuthLocked();err!=nil{return boardResult{},err}
- ctx,cancel:=context.WithTimeout(context.Background(),20*time.Second)
+ ctx,cancel:=context.WithTimeout(parent,20*time.Second)
  defer cancel()
+ if err:=ctx.Err();err!=nil{return boardResult{},err}
  id:=rlapi.PlayerID(rankPlayerID)
  b,err:=a.rpc.GetSkillLeaderboard(ctx,rlapi.PlaylistID(playlist),false)
  if err!=nil{return boardResult{},err}
