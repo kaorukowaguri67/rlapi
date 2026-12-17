@@ -167,7 +167,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected status: %s", resp.Status)
+		return psyHTTPStatusError{Code: resp.StatusCode}
 	}
 
 	respBytes, err := io.ReadAll(resp.Body)
