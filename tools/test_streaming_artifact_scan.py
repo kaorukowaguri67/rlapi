@@ -2,6 +2,8 @@ import hashlib
 import pathlib
 import tempfile
 import unittest
+from unittest.mock import patch
+import streaming_artifact_scan
 from streaming_artifact_scan import scan_file, report_file, CHUNK_SIZE
 
 V = "261215.33795.537503"
@@ -38,3 +40,22 @@ class StreamingScanTests(unittest.TestCase):
         path = self.write(TRIPLE + b'\nfeatureSet="PrimeUpdate62"')
         with self.assertRaises(ValueError):
             scan_file(path)
+
+    def test_changed_artifact_is_rejected(self):
+        path = self.write(TRIPLE)
+        actual_fstat = streaming_artifact_scan.os.fstat
+        calls = 0
+        def changing_fstat(fd):
+            nonlocal calls
+            calls += 1
+            stat = actual_fstat(fd)
+            if calls == 2:
+                class Changed:
+                    st_size = stat.st_size
+                    st_mtime_ns = stat.st_mtime_ns + 1
+                    st_ctime_ns = stat.st_ctime_ns
+                return Changed()
+            return stat
+        with patch.object(streaming_artifact_scan.os, "fstat", side_effect=changing_fstat):
+            with self.assertRaisesRegex(ValueError, "artifact changed during scan"):
+                report_file(path)
