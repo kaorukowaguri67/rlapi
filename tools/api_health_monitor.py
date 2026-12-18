@@ -1,9 +1,10 @@
 """Public read-only API check; no credentials or remote response bodies in logs."""
-import math
+import json
+import re
 import sys
 import time
-from datetime import datetime
-from upstream_version import fresh, json_get, ORIGIN
+from datetime import datetime, timezone
+from upstream_version import fresh, get, json_get, ORIGIN
 
 def valid_live(health, data, now):
     if not fresh(health, data, now=now):
@@ -20,7 +21,6 @@ def valid_live(health, data, now):
         return False
 
 def verify(fetch=json_get, clock=datetime.now, sleep=time.sleep, attempts=4):
-    from datetime import timezone
     for index in range(attempts):
         try:
             health = fetch(ORIGIN + "/health")
@@ -33,8 +33,57 @@ def verify(fetch=json_get, clock=datetime.now, sleep=time.sleep, attempts=4):
             sleep(20)
     return False
 
+def valid_rank(text):
+    # This is the plain-text Nightbot endpoint, not an additional provider call.
+    return (isinstance(text, str) and text.startswith("1s: ") and
+            " | 2s: " in text and len(re.findall(r"-?\d+ MMR", text)) == 2 and
+            "cached" not in text.lower() and "unavailable" not in text.lower())
+
+def valid_board(data, playlist, now):
+    try:
+        observed = datetime.fromisoformat(data["fetched_at"].replace("Z", "+00:00"))
+        age = (now - observed).total_seconds()
+        return (data["playlist"] == playlist and data["stale"] is False and
+                -30 <= age <= 180 and
+                isinstance(data["groups"], list) and len(data["groups"]) > 0 and
+                all(isinstance(group.get("players"), list) and len(group["players"]) > 0
+                    and all(type(player.get("position")) is int and player["position"] > 0
+                            and type(player.get("mmr")) is int and 0 <= player["mmr"] <= 10000
+                            for player in group["players"])
+                    for group in data["groups"]))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+def verify_auxiliary(fetch=get, clock=datetime.now, sleep=time.sleep):
+    # One bounded retry per endpoint. Do not log response bodies or player data.
+    endpoints = [("rank command", "/get-rank", 4096, lambda raw: valid_rank(raw.decode("utf-8")))]
+    for playlist in (10, 11, 13):
+        endpoints.append((f"leaderboard {playlist}", f"/leaderboard?playlist={playlist}",
+                          2_097_152,
+                          lambda raw, p=playlist: valid_board(json.loads(raw), p, clock(timezone.utc))))
+    def probe(endpoint):
+        _, path, limit, validate = endpoint
+        try:
+            return bool(validate(fetch(ORIGIN + path, limit=limit)))
+        except Exception:
+            return False
+
+    results = {endpoint[0]: probe(endpoint) for endpoint in endpoints}
+    failed = [endpoint for endpoint in endpoints if not results[endpoint[0]]]
+    if failed:
+        # Share a single delay, long enough for the leaderboard's 30s backoff.
+        sleep(35)
+        for endpoint in failed:
+            results[endpoint[0]] = probe(endpoint)
+    return results
+
 if __name__ == "__main__":
     ok = verify()
     print("Live API, authenticated session and fresh competitive stats:",
           "verified" if ok else "failed or unverified", flush=True)
+    if ok:
+        results = verify_auxiliary()
+        for label, verified in results.items():
+            print(f"{label}: {'verified' if verified else 'failed or unverified'}", flush=True)
+        ok = all(results.values())
     sys.exit(0 if ok else 1)

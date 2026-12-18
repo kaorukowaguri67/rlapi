@@ -3,17 +3,29 @@ on:
   schedule:
     - cron: '37 */6 * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: [Independent public API health]
+    types: [completed]
+    branches: [master]
   repository_dispatch:
     types: [update_version]
   push:
     branches: [fix/independent-upstream-version]
 concurrency:
-  group: sdk-version-update
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'failure' && format('sdk-health-noop-{0}', github.run_id) || 'sdk-version-update' }}
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   prepare:
+    # Scheduled checks remain the baseline. A failed independent production
+    # probe also checks for a stable compatibility release without waiting
+    # for the next six-hour window. Never consume artifacts from that run.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
