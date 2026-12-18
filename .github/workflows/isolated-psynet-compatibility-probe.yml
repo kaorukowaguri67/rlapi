@@ -1,0 +1,22 @@
+name: Isolated PsyNet compatibility probe checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/isolated-psynet-auth-probe]
+permissions:
+  contents: read
+jobs:
+  compile-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build isolated probe
+        run: go build ./cmd/compatprobe
+      - name: Test validation and fail-closed behavior
+        run: go test ./cmd/compatprobe
+      - name: No live credentials or production writes
+        run: echo "Live authentication requires separately provisioned authorized probe credentials."
