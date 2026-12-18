@@ -1,3 +1,4 @@
+import hashlib
 import pathlib
 import tempfile
 import unittest
@@ -17,7 +18,10 @@ class StreamingScanTests(unittest.TestCase):
     def test_cross_chunk(self):
         path = self.write(b"\x00" * (CHUNK_SIZE - 20) + TRIPLE + b"\x00" * 100)
         self.assertEqual(scan_file(path)[0], V)
-        self.assertNotIn(S, str(report_file(path)))
+        report = report_file(path)
+        self.assertNotIn(S, str(report))
+        self.assertEqual(report['artifact_sha256'], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(report['artifact_size_bytes'], path.stat().st_size)
     def test_utf16le(self):
         self.assertEqual(scan_file(self.write(TRIPLE.decode().encode("utf-16le")))[0], V)
     def test_no_candidate(self):
