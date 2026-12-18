@@ -2,7 +2,7 @@
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 
 URL = "https://raw.githubusercontent.com/smallest-cock/RLSDK/main/RLSDK/SdkHeaders.hpp"
@@ -15,14 +15,14 @@ def parse(text, today=None):
         raise ValueError("SDK header has missing or conflicting Psyonix build IDs")
     build = found.pop()
     date = datetime.strptime(build[:6], "%y%m%d").date()
-    today = today or datetime.utcnow().date()
+    today = today or datetime.now(timezone.utc).date()
     age = (today - date).days
     if age < 0:
         raise ValueError("SDK header build date is future-dated")
     return {"psynet_build_id": build, "build_date": date.isoformat(),
-            "age_days": age, "fresh": age <= MAX_AGE_DAYS, "source": URL, "source_kind": "third_party_generated_sdk",
+            "age_days": age, "recent_build_date": age <= MAX_AGE_DAYS, "current_build_verified": False, "source": URL, "source_kind": "third_party_generated_sdk",
             "feature_set": None, "compatibility_secret": None, "promotion": "report_only",
-            "note": "Header evidence is independent of dank/rlapi but not guaranteed current."}
+            "note": "Recent build date does not prove latest build or compatibility."}
 
 def main():
     req = Request(URL, headers={"User-Agent": "rlapi-sdk-build-observer/1.0"})
