@@ -30,7 +30,7 @@ def parse(raw):
     tokens = page.tokens
     # Only accept the public branch's Build ID, not a historical change ID.
     candidates = []
-    for i in range(len(tokens) - 2):
+    for i in range(len(tokens) - 1):
         if tokens[i].lower() == "public" and BUILD.fullmatch(tokens[i + 1]):
             candidates.append(tokens[i + 1])
     candidates = list(dict.fromkeys(candidates))
