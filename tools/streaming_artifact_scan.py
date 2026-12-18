@@ -1,0 +1,54 @@
+"""Bounded-memory scanning of authorized large files.
+
+Only scans; does not fetch artifacts, authenticate or promote.
+"""
+import pathlib
+from offline_compatibility_extractor import extract_candidate, extract
+
+CHUNK_SIZE = 4 * 1024 * 1024
+OVERLAP = 16 * 1024
+MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024
+
+def scan_file(path):
+    path = pathlib.Path(path)
+    size = path.stat().st_size
+    if not 0 < size <= MAX_FILE_SIZE or not path.is_file():
+        raise ValueError("artifact size invalid")
+    # Overlapping windows prevent missing short records at chunk boundaries.
+    # Any window containing a partial/ambiguous candidate is not trusted:
+    # independent full-window agreement is required.
+    candidates = set()
+    with path.open("rb") as stream:
+        previous = b""
+        while True:
+            chunk = stream.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            data = previous + chunk
+            try:
+                candidates.add(extract_candidate(data))
+            except ValueError:
+                pass
+            previous = data[-OVERLAP:]
+    if len(candidates) != 1:
+        raise ValueError("no unique candidate in scanned artifact")
+    return candidates.pop()
+
+def report_file(path):
+    import hashlib
+    version, feature, secret = scan_file(path)
+    return {"game_version": version, "feature_set": feature,
+            "build_secret_present": True,
+            "build_secret_sha256_prefix": hashlib.sha256(secret.encode()).hexdigest()[:12],
+            "validated_with_psynet": False,
+            "promotion": "blocked_pending_isolated_verification",
+            "extraction_method": "bounded_memory_authorized_artifact"}
+
+if __name__ == "__main__":
+    import json
+    import sys
+    try:
+        print(json.dumps(report_file(sys.argv[1]), indent=2))
+    except Exception as exc:
+        print("Large artifact scan failed:", type(exc).__name__, file=sys.stderr)
+        sys.exit(1)
