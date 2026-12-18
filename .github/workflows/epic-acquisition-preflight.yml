@@ -1,0 +1,17 @@
+name: Epic authorized acquisition preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gate-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate entitlement identity and fail-closed behavior
+        run: python3 -B -m unittest discover -s tools -p test_epic_acquisition_gate.py
+      - name: Acquisition remains blocked until an authorized account is provisioned
+        run: echo "No Epic login, game download, PsyNet authentication, or production changes performed."
