@@ -12,13 +12,16 @@ class Tables(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.rows, self.row, self.cell = [], None, None
+        self.table = 0
         self.hidden = 0
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "template"):
             self.hidden += 1
         if self.hidden:
             return
-        if tag == "tr":
+        if tag == "table":
+            self.table += 1
+        elif tag == "tr":
             self.row = []
         elif tag in ("td", "th") and self.row is not None:
             self.cell = []
@@ -32,8 +35,10 @@ class Tables(HTMLParser):
             self.row.append(" ".join("".join(self.cell).split()))
             self.cell = None
         elif tag == "tr" and self.row is not None:
-            self.rows.append(self.row)
+            self.rows.append((self.table, self.row))
             self.row = None
+        elif tag == "table":
+            self.table += 1
     def handle_data(self, data):
         if self.cell is not None and not self.hidden:
             self.cell.append(data)
@@ -46,10 +51,14 @@ def parse(raw):
     # for the current publication.
     candidates = []
     in_branches = False
-    for row in tables.rows:
+    branch_table = None
+    for table_id, row in tables.rows:
+        if branch_table is not None and table_id != branch_table:
+            in_branches = False
         cells = [cell.lower() for cell in row]
         if "branch" in cells and "build id" in cells:
             in_branches = True
+            branch_table = table_id
             branch_idx, build_idx = cells.index("branch"), cells.index("build id")
             continue
         if in_branches and "branch" in cells and "build id" not in cells:
