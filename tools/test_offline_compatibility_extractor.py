@@ -29,19 +29,16 @@ class OfflineExtractorTests(unittest.TestCase):
             extract(b"a" * (32*1024*1024+1))
 
     def test_never_combine_separate_records(self):
-        separated = (
-            f'gameVersion="{VERSION}"\\nfeatureSet="PrimeUpdate61"'
-            + "\\n\\n" + f'buildSecret="{SECRET}"'
-        )
+        separated = f'gameVersion="{VERSION}"\nfeatureSet="PrimeUpdate61"' + "\n\n" + f'buildSecret="{SECRET}"'
         with self.assertRaises(ValueError):
             extract(separated.encode())
 
     def test_reject_duplicate_field_in_one_record(self):
-        duplicated = TRIPLE + '\\nfeatureSet="PrimeUpdate62"'
+        duplicated = TRIPLE + '\nfeatureSet="PrimeUpdate62"'
         with self.assertRaises(ValueError):
             extract(duplicated.encode())
 
     def test_reject_long_unstructured_blob(self):
-        separated = f'gameVersion="{VERSION}"' + ("x" * 3000) + f'featureSet="PrimeUpdate61"\\nbuildSecret="{SECRET}"'
+        separated = f'gameVersion="{VERSION}"' + ("x" * 3000) + f'featureSet="PrimeUpdate61"\nbuildSecret="{SECRET}"'
         with self.assertRaises(ValueError):
             extract(separated.encode())
