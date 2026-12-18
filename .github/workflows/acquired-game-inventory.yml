@@ -1,0 +1,21 @@
+name: Acquired game inventory tests
+on:
+  pull_request:
+    paths:
+      - 'tools/inventory_acquired_game.py'
+      - 'tools/test_inventory_acquired_game.py'
+      - 'tools/streaming_artifact_scan.py'
+      - '.github/workflows/acquired-game-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test inventory against synthetic game files
+        run: python3 -B -m unittest discover -s tools -p test_inventory_acquired_game.py
