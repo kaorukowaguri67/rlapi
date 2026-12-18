@@ -24,8 +24,8 @@ FIELDS = {
 MAX_RECORD_BYTES = 2048
 
 def strings_from_binary(blob):
-    ascii_runs = re.findall(rb'[\\x20-\\x7e\\r\\n\\t]{16,}', blob)
-    wide_runs = re.findall(rb'(?:[\\x09\\x0a\\x0d\\x20-\\x7e]\\x00){16,}', blob)
+    ascii_runs = re.findall(rb'[\x20-\x7e\r\n\t]{16,}', blob)
+    wide_runs = re.findall(rb'(?:[\x09\x0a\x0d\x20-\x7e]\x00){16,}', blob)
     return [x for x in ascii_runs] + [x[::2] for x in wide_runs]
 
 def extract(blob):
@@ -34,7 +34,7 @@ def extract(blob):
     records = set()
     ambiguous = False
     for segment in strings_from_binary(blob):
-        for record in re.split(rb'(?:\\r?\\n)[ \\t]*(?:\\r?\\n)+', segment):
+        for record in re.split(rb'(?:\r?\n)[ \t]*(?:\r?\n)+', segment):
             if len(record) > MAX_RECORD_BYTES:
                 continue
             found = {name: [m.group(1).decode("ascii") for m in pattern.finditer(record)]
