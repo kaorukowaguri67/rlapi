@@ -231,6 +231,8 @@ type App struct {
 	authFailures int
 	manualRequired bool
 	refreshRejections int
+	rotationLease string
+	pendingPrevious string
 	deviceDeadline time.Time
 	bridgeStatus string
 	epicStatus string
@@ -472,6 +474,76 @@ func readSavedRefreshToken() (string, error) {
 	return strings.TrimSpace(saved.RefreshToken), nil
 }
 
+// The bridge lease is shared with the Worker refresh route. All operations
+// use bounded requests, no redirects, and never log credential payloads.
+type credentialLease struct {
+	Success bool `json:"success"`
+	Lease string `json:"lease"`
+	RefreshToken string `json:"refresh_token"`
+	AccountID string `json:"account_id"`
+}
+
+func credentialLeaseRequest(payload map[string]string) (credentialLease, error) {
+	return credentialLeaseRequestContext(context.Background(),payload)
+}
+func credentialLeaseRequestContext(ctx context.Context,payload map[string]string) (credentialLease, error) {
+	var result credentialLease
+	base := strings.TrimSuffix(strings.TrimRight(os.Getenv("AUTH_BRIDGE_URL"), "/"), "/internal/auth")
+	secret := os.Getenv("AUTH_BRIDGE_SECRET")
+	if base == "" || secret == "" {
+		return result, fmt.Errorf("credential lease bridge not configured")
+	}
+	body, err := json.Marshal(payload)
+	if err != nil { return result, err }
+	req, err := http.NewRequestWithContext(ctx,http.MethodPost, base+"/internal/auth-lease", strings.NewReader(string(body)))
+	if err != nil { return result, err }
+	req.Header.Set("Authorization", "Bearer "+secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := bridgeClient.Do(req)
+	if err != nil { return result, err }
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return result, fmt.Errorf("credential lease HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 131073))
+	if err != nil || len(data)>131072 || json.Unmarshal(data,&result)!=nil || !result.Success {
+		return credentialLease{}, fmt.Errorf("credential lease unconfirmed")
+	}
+	return result,nil
+}
+func acquireCredentialLease() (credentialLease,error) {
+	return acquireCredentialLeaseContext(context.Background())
+}
+func acquireCredentialLeaseContext(ctx context.Context) (credentialLease,error) {
+	result,err:=credentialLeaseRequestContext(ctx,map[string]string{"action":"acquire"})
+	if err==nil && result.Lease=="" {err=fmt.Errorf("missing credential lease")}
+	return result,err
+}
+func releaseCredentialLease(id string) {
+	if id!="" {_,_=credentialLeaseRequest(map[string]string{"action":"release","lease":id})}
+}
+func (a *App) releaseRotationLocked() {
+	a.releaseRotationLockedContext(context.Background())
+}
+func (a *App) releaseRotationLockedContext(ctx context.Context) {
+	id:=a.rotationLease
+	a.rotationLease=""
+	if id!="" {_,_=credentialLeaseRequestContext(ctx,map[string]string{"action":"release","lease":id})}
+}
+func (a *App) acquireRotationLocked() error {
+	lease,err:=acquireCredentialLease()
+	if err!=nil {return err}
+	if lease.AccountID!="" && a.accountID!="" && lease.AccountID!=a.accountID {
+		releaseCredentialLease(lease.Lease)
+		return fmt.Errorf("saved Epic account mismatch")
+	}
+	if a.accountID=="" {a.accountID=lease.AccountID}
+	a.rotationLease=lease.Lease
+	if a.refreshToken!=lease.RefreshToken {a.refreshRejections=0}
+	a.refreshToken=lease.RefreshToken
+	return nil
+}
+
 func saveToken(token string) error {
 	if strings.TrimSpace(token)=="" { return fmt.Errorf("empty credential") }
  data, err := bridge(http.MethodPost, token)
@@ -624,6 +696,7 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 		a.rpc.Close()
 		a.rpc = nil
 	}
+	a.pendingPrevious = a.refreshToken
 	a.refreshToken = token.RefreshToken
 	a.accessToken = token.AccessToken
 	a.accountID = token.AccountID
@@ -643,18 +716,64 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 }
 
 func (a *App) persistLocked() {
+	a.persistLockedContext(context.Background())
+}
+func (a *App) persistLockedContext(ctx context.Context) {
 	if !a.persistPending || time.Now().Before(a.persistRetry) {
 		return
 	}
-	if err := saveToken(a.refreshToken); err != nil {
-		a.bridgeStatus = "save_pending"
-		a.persistRetry = time.Now().Add(15*time.Second)
-		log.Println("Authentication bridge save failed; retaining latest token in memory")
+	// Keep the rotated token in RAM until the shared compare-and-swap confirms
+	// it. If an acknowledgment was lost, a later lease can observe the exact
+	// saved value and acknowledge it without repeating Epic rotation.
+	if a.rotationLease=="" {
+		lease,err:=acquireCredentialLeaseContext(ctx)
+		if err!=nil {a.deferPersistenceLocked();return}
+		a.rotationLease=lease.Lease
+		if lease.AccountID!="" && lease.AccountID!=a.accountID {
+			a.releaseRotationLockedContext(ctx)
+			a.deferPersistenceLocked()
+			return
+		}
+		if lease.RefreshToken==a.refreshToken {
+			a.confirmPersistenceLocked(ctx)
+			return
+		}
+		if lease.RefreshToken!=a.pendingPrevious {
+			// Another writer has advanced the credential. Never overwrite it.
+			// Keep the working access token but recover from the winning
+			// refresh credential on the next renewal.
+			if lease.RefreshToken!="" && lease.AccountID==a.accountID {
+				a.refreshToken=lease.RefreshToken
+				a.confirmPersistenceLocked(ctx)
+				return
+			}
+			a.releaseRotationLockedContext(ctx)
+			a.deferPersistenceLocked()
+			return
+		}
+	}
+	_,err:=credentialLeaseRequestContext(ctx,map[string]string{
+		"action":"commit","lease":a.rotationLease,"previous":a.pendingPrevious,
+		"refresh_token":a.refreshToken,"account_id":a.accountID,
+	})
+	if err!=nil {
+		a.releaseRotationLockedContext(ctx)
+		a.deferPersistenceLocked()
 		return
 	}
-	a.persistPending = false
-	a.persistRetry = time.Time{}
-	a.bridgeStatus = "saved"
+	a.confirmPersistenceLocked(ctx)
+}
+func (a *App) deferPersistenceLocked() {
+	a.bridgeStatus="save_pending"
+	a.persistRetry=time.Now().Add(15*time.Second)
+	log.Println("Authentication bridge save pending; retaining latest credential in memory")
+}
+func (a *App) confirmPersistenceLocked(ctx context.Context) {
+	a.persistPending=false
+	a.pendingPrevious=""
+	a.persistRetry=time.Time{}
+	a.bridgeStatus="saved"
+	a.releaseRotationLockedContext(ctx)
 }
 
 func (a *App) authFailureLocked(stage string, err error) error {
@@ -786,15 +905,31 @@ func (a *App) ensureAuthLocked() error {
 		}
 	}
 	if a.accessToken == "" || time.Until(a.expiresAt) < 5*time.Minute {
-		// Check for replacement credentials before rotation. If the bridge
-		// is temporarily unavailable, retain in-memory credentials as before.
-		if !a.persistPending {
-			_, _ = a.reconcileRefreshLocked(readSavedRefreshToken)
+		// Do not consume another refresh token before the preceding rotation
+		// is durably acknowledged. An unavailable or busy lease is recoverable.
+		if a.persistPending {
+			if usable {return nil}
+			return a.authFailureLocked("credential persistence",fmt.Errorf("credential commit pending"))
+		}
+		if err:=a.acquireRotationLocked();err!=nil {
+			failure:=a.authFailureLocked("credential lease",err)
+			if usable {return nil}
+			return failure
+		}
+		if a.refreshToken=="" {
+			a.releaseRotationLocked()
+			a.manualRequired=true
+			a.authState="manual_required"
+			a.authError="No saved Epic credentials"
+			a.authRetry=time.Now().Add(30*time.Second)
+			if usable {return nil}
+			return fmt.Errorf("manual Epic authorization required")
 		}
 		started:=time.Now()
 		token, err := a.egs.RefreshEOSToken(a.refreshToken)
 		dependencyResult("Epic token refresh",started,err)
 		if err != nil {
+			a.releaseRotationLocked()
 			a.epicStatus = "refresh_failed"
 			if invalidRefresh(err) {
 				failure := a.rejectedRefreshLocked(readSavedRefreshToken)
@@ -806,6 +941,7 @@ func (a *App) ensureAuthLocked() error {
 			return failure
 		}
 		if err := a.installTokenLocked(token); err != nil {
+			a.releaseRotationLocked()
 			return a.authFailureLocked("Epic token", err)
 		}
 	}
@@ -1812,7 +1948,21 @@ func main() {
     app.authError="Authorize the existing Epic account"
     return
    }
+   app.persistLocked()
+   if app.persistPending {
+    app.deviceAuthResult="credential_storage_unavailable"
+    app.authState="recovering"
+    app.authError="Existing credential persistence pending"
+    return
+   }
+   if err=app.acquireRotationLocked();err!=nil{
+    app.deviceAuthResult="credential_storage_unavailable"
+    app.authState="recovering"
+    app.authError="Credential storage unavailable; retry authorization"
+    return
+   }
    if err=app.installTokenLocked(token);err!=nil{
+    app.releaseRotationLocked()
     app.deviceAuthResult="invalid_token_response"
     app.authState="recovering"
     app.authError="Device authorization returned incomplete credentials"
@@ -1980,6 +2130,12 @@ func main() {
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
   // Do not block termination on a slow remote dependency.
   if app.mu.TryLock(){
+   if app.persistPending {
+    app.persistRetry=time.Time{}
+    saveCtx,saveCancel:=context.WithTimeout(context.Background(),5*time.Second)
+    app.persistLockedContext(saveCtx)
+    saveCancel()
+   }
    if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
    app.mu.Unlock()
   }
