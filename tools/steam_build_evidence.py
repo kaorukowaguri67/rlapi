@@ -81,7 +81,18 @@ def main():
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError("Steam source too large")
-    print(json.dumps(parse(raw.decode("utf-8")), indent=2))
+    html = raw.decode("utf-8")
+    try:
+        result = parse(html)
+    except ValueError:
+        tables = Tables()
+        tables.feed(html)
+        headers = [row[:8] for _, row in tables.rows if any(cell.lower() in ("branch", "build id", "buildid") for cell in row)]
+        print(json.dumps({"diagnostic": "Steam source layout unrecognized", "http_status": 200,
+                          "bytes": len(raw), "table_count": len(set(t for t, _ in tables.rows)),
+                          "candidate_headers": headers[:5]}, indent=2), file=sys.stderr)
+        raise
+    print(json.dumps(result, indent=2))
 
 if __name__ == "__main__":
     try:
