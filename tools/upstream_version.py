@@ -139,12 +139,13 @@ def main():
     parser.add_argument("--commit")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--verify")
+    parser.add_argument("--verify-attempts", type=int, default=8, choices=range(1,9))
     parser.add_argument("--path", type=pathlib.Path, default=pathlib.Path("psynet.go"))
     args = parser.parse_args()
     if args.verify:
         if not re.fullmatch(PATTERNS[0], args.verify):
             raise ValueError("invalid expected build")
-        verify(args.verify)
+        verify(args.verify, attempts=args.verify_attempts)
         return
     commit = args.commit or latest_commit()
     changed, version = candidate(commit, args.path, args.apply)

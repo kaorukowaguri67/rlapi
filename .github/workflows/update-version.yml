@@ -64,21 +64,49 @@ jobs:
     if: github.ref == 'refs/heads/master' && github.event_name != 'push' && needs.prepare.outputs.changed == 'true' && vars.AUTO_VERSION_UPDATE != 'false'
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 100
+      - name: Gate previously rolled-back versions
+        id: gate
+        env:
+          EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != workflow_dispatch ]] && git log -100 --format=%s | grep -Fx "Rollback failed SDK build $EXPECTED_BUILD" >/dev/null; then
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            echo "Previously rolled-back version will not be automatically retried"
+          else
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Establish whether the previous build is healthy
+        id: preflight
+        if: steps.gate.outputs.proceed == 'true'
+        run: |
+          set -euo pipefail
+          previous=$(PYTHONPATH=tools python3 -B -c 'from pathlib import Path; from upstream_version import config; print(config(Path("psynet.go").read_text())[0])')
+          echo "build=$previous" >> "$GITHUB_OUTPUT"
+          if python3 -B tools/upstream_version.py --verify "$previous" --verify-attempts 2; then
+            echo "healthy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "healthy=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Apply exactly tested release to unchanged master
+        id: publish
+        if: steps.gate.outputs.proceed == 'true'
         env:
           UPSTREAM_COMMIT: ${{ needs.prepare.outputs.commit }}
           EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags origin master
+          git fetch --no-tags origin refs/heads/master:refs/remotes/origin/master
           test "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)"
           python3 -B tools/upstream_version.py --commit "$UPSTREAM_COMMIT" --apply
           test "$(git diff --name-only)" = "psynet.go"
@@ -87,7 +115,26 @@ jobs:
           git add psynet.go
           git commit -m "Update SDK compatibility from tested upstream release $EXPECTED_BUILD"
           git push origin HEAD:master
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Verify exact deployed build and live stats
+        id: verification
+        if: steps.publish.outputs.commit != ''
+        continue-on-error: true
         env:
           EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
         run: python3 -B tools/upstream_version.py --verify "$EXPECTED_BUILD"
+      - name: Roll back only the exact failed SDK update
+        if: steps.verification.outcome == 'failure' && steps.preflight.outputs.healthy == 'true'
+        env:
+          EXPECTED_COMMIT: ${{ steps.publish.outputs.commit }}
+          EXPECTED_BUILD: ${{ needs.prepare.outputs.version }}
+          PREVIOUS_BUILD: ${{ steps.preflight.outputs.build }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/master:refs/remotes/origin/master
+          python3 -B tools/sdk_rollback.py "$EXPECTED_COMMIT" "$EXPECTED_BUILD"
+          git push origin HEAD:master
+          python3 -B tools/upstream_version.py --verify "$PREVIOUS_BUILD"
+      - name: Report failed candidate even if rollback recovered service
+        if: always() && steps.verification.outcome == 'failure'
+        run: exit 1
