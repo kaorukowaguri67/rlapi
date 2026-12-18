@@ -2,7 +2,7 @@ name: Offline compatibility extractor tests
 on:
   workflow_dispatch:
   push:
-    branches: [feature/local-artifact-compat-extractor]
+    branches: [feature/local-artifact-compat-extractor, fix/extractor-provenance-ambiguity]
 permissions:
   contents: read
 jobs:
