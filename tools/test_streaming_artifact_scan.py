@@ -59,3 +59,15 @@ class StreamingScanTests(unittest.TestCase):
         with patch.object(streaming_artifact_scan.os, "fstat", side_effect=changing_fstat):
             with self.assertRaisesRegex(ValueError, "artifact changed during scan"):
                 report_file(path)
+
+    def test_growing_artifact_is_rejected_even_if_stat_metadata_is_stale(self):
+        path = self.write(TRIPLE)
+        original = streaming_artifact_scan.pathlib.Path.open
+        def growing_open(p, *args, **kwargs):
+            stream = original(p, *args, **kwargs)
+            with original(p, "ab") as writer:
+                writer.write(b"extra")
+            return stream
+        with patch.object(streaming_artifact_scan.pathlib.Path, "open", growing_open):
+            with self.assertRaisesRegex(ValueError, "artifact changed during scan"):
+                report_file(path)
