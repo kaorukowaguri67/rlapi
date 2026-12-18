@@ -1,0 +1,24 @@
+name: Independent game release discovery
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [fix/independent-release-discovery]
+permissions:
+  contents: read
+concurrency:
+  group: independent-release-discovery
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test release evidence parser
+        run: python3 -B -m unittest discover -s tools -p test_independent_release_discovery.py
+      - name: Observe public release and deployed build evidence
+        run: python3 -B tools/independent_release_discovery.py
