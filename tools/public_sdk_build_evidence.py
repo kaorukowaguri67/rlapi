@@ -17,10 +17,10 @@ def parse(text, today=None):
     date = datetime.strptime(build[:6], "%y%m%d").date()
     today = today or datetime.utcnow().date()
     age = (today - date).days
-    if age < 0 or age > MAX_AGE_DAYS:
-        raise ValueError("SDK header build date is future-dated or stale")
+    if age < 0:
+        raise ValueError("SDK header build date is future-dated")
     return {"psynet_build_id": build, "build_date": date.isoformat(),
-            "age_days": age, "source": URL, "source_kind": "third_party_generated_sdk",
+            "age_days": age, "fresh": age <= MAX_AGE_DAYS, "source": URL, "source_kind": "third_party_generated_sdk",
             "feature_set": None, "compatibility_secret": None, "promotion": "report_only",
             "note": "Header evidence is independent of dank/rlapi but not guaranteed current."}
 
