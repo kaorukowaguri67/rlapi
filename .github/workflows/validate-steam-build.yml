@@ -1,5 +1,7 @@
 name: Validate independent Steam build discovery
 on:
+  schedule:
+    - cron: '41 */2 * * *'
   workflow_dispatch:
   push:
     branches: [feature/steam-build-evidence]
