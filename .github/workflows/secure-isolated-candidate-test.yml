@@ -2,7 +2,7 @@ name: Secure isolated PsyNet candidate test
 on:
   workflow_dispatch:
   push:
-    branches: [feature/secure-candidate-probe-runner]
+    branches: [feature/secure-candidate-probe-runner, fix/probe-dedicated-account-enforcement]
 permissions:
   contents: read
 jobs:
@@ -30,6 +30,7 @@ jobs:
       - name: Authenticate candidate using authorized dedicated probe account
         env:
           ENABLE_ISOLATED_PSYNET_PROBE: 'true'
+          CONFIRM_DEDICATED_TEST_ACCOUNT: ${{ vars.CONFIRM_DEDICATED_TEST_ACCOUNT }}
           PROBE_EPIC_AUTH_TICKET: ${{ secrets.PROBE_EPIC_AUTH_TICKET }}
           PROBE_EPIC_ACCOUNT_ID: ${{ secrets.PROBE_EPIC_ACCOUNT_ID }}
           PROBE_EPIC_ACCOUNT_NAME: ${{ secrets.PROBE_EPIC_ACCOUNT_NAME }}
