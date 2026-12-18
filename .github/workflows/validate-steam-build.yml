@@ -1,0 +1,19 @@
+name: Validate independent Steam build discovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/steam-build-evidence]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test branch-scoped parser
+        run: python3 -B -m unittest discover -s tools -p test_steam_build_evidence.py
+      - name: Verify live public Steam evidence
+        run: python3 -B tools/steam_build_evidence.py
