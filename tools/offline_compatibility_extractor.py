@@ -28,7 +28,7 @@ def strings_from_binary(blob):
     wide_runs = re.findall(rb'(?:[\x09\x0a\x0d\x20-\x7e]\x00){16,}', blob)
     return [x for x in ascii_runs] + [x[::2] for x in wide_runs]
 
-def extract_candidate(blob):
+def collect_candidates(blob):
     if len(blob) > MAX_BYTES:
         raise ValueError("artifact too large")
     records = set()
@@ -46,6 +46,10 @@ def extract_candidate(blob):
                 continue
             if all(len(values) == 1 for values in found.values()):
                 records.add(tuple(found[name][0] for name in ("gameVersion", "featureSet", "buildSecret")))
+    return records, ambiguous
+
+def extract_candidate(blob):
+    records, ambiguous = collect_candidates(blob)
     if ambiguous or len(records) != 1:
         raise ValueError("no unique unambiguous labelled compatibility triple")
     return records.pop()
