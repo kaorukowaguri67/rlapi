@@ -4,6 +4,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
+from upstream_version import ORIGIN, json_get
 
 URL = "https://raw.githubusercontent.com/smallest-cock/RLSDK/main/RLSDK/SdkHeaders.hpp"
 BUILD = re.compile(r"(?im)^\s*#\s*Psyonix Build ID:\s*([0-9]{6}\.[0-9]{1,10}\.[0-9]{1,10})\s*$")
@@ -24,6 +25,18 @@ def parse(text, today=None):
             "feature_set": None, "compatibility_secret": None, "promotion": "report_only",
             "note": "Recent build date does not prove latest build or compatibility."}
 
+def compare_deployed(evidence, health):
+    deployed = health.get('game_build')
+    authenticated = health.get('authenticated') is True
+    if not isinstance(deployed, str) or not re.fullmatch(r'[0-9]{6}\.[0-9]{1,10}\.[0-9]{1,10}', deployed):
+        deployed = None
+    evidence['deployed_psynet_build_id'] = deployed
+    evidence['deployed_authenticated'] = authenticated
+    evidence['matches_deployed_build'] = (evidence['psynet_build_id'] == deployed) if deployed else None
+    evidence['older_than_deployed_build'] = (tuple(map(int, evidence['psynet_build_id'].split('.'))) < tuple(map(int, deployed.split('.')))) if deployed else None
+    evidence['current_build_verified'] = bool(authenticated and deployed and evidence['psynet_build_id'] == deployed)
+    return evidence
+
 def main():
     req = Request(URL, headers={"User-Agent": "rlapi-sdk-build-observer/1.0"})
     with urlopen(req, timeout=15) as response:
@@ -32,7 +45,12 @@ def main():
         raw = response.read(1_000_001)
         if len(raw) > 1_000_000:
             raise ValueError("SDK header too large")
-    print(json.dumps(parse(raw.decode("utf-8")), indent=2))
+    evidence = parse(raw.decode("utf-8"))
+    try:
+        compare_deployed(evidence, json_get(ORIGIN + "/health"))
+    except Exception:
+        evidence["deployed_check_unavailable"] = True
+    print(json.dumps(evidence, indent=2))
 
 if __name__ == "__main__":
     try:
