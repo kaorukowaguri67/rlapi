@@ -1,10 +1,6 @@
 name: Observe independent public SDK build evidence
 on:
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
-  push:
-    branches: [feature/public-sdk-build-evidence]
 permissions:
   contents: read
 jobs:
