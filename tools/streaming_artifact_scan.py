@@ -25,10 +25,14 @@ def _scan_file_with_provenance(path):
         if initial.st_size != size:
             raise ValueError("artifact changed before scan")
         previous = b""
+        bytes_read = 0
         while True:
             chunk = stream.read(CHUNK_SIZE)
             if not chunk:
                 break
+            bytes_read += len(chunk)
+            if bytes_read > size or bytes_read > MAX_FILE_SIZE:
+                raise ValueError("artifact changed during scan")
             digest.update(chunk)
             data = previous + chunk
             found, ambiguous = collect_candidates(data)
@@ -36,6 +40,8 @@ def _scan_file_with_provenance(path):
                 raise ValueError("ambiguous candidate fields in artifact")
             candidates.update(found)
             previous = data[-OVERLAP:]
+        if bytes_read != size:
+            raise ValueError("artifact changed during scan")
         final = os.fstat(stream.fileno())
         if (initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns) != (final.st_size, final.st_mtime_ns, final.st_ctime_ns):
             raise ValueError("artifact changed during scan")
