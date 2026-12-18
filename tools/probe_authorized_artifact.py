@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 import sys
 from offline_compatibility_extractor import MAX_BYTES, extract_candidate
+from streaming_artifact_scan import MAX_FILE_SIZE, scan_file
 from upstream_version import ORIGIN, build_order, json_get
 
 def require_probe_configuration(env):
@@ -24,16 +25,26 @@ def select_artifact_candidate(blob, deployed_build):
         raise ValueError("artifact candidate older than deployed build")
     return version, feature, secret
 
+def select_artifact_file(path, deployed_build):
+    path = pathlib.Path(path)
+    size = path.stat().st_size
+    if not path.is_file() or not 0 < size <= MAX_FILE_SIZE:
+        raise ValueError("authorized artifact missing or oversized")
+    if size <= MAX_BYTES:
+        return select_artifact_candidate(path.read_bytes(), deployed_build)
+    version, feature, secret = scan_file(path)
+    if build_order(version) < build_order(deployed_build):
+        raise ValueError("artifact candidate older than deployed build")
+    return version, feature, secret
+
 def main():
     require_probe_configuration(os.environ)
     path = pathlib.Path(os.environ["AUTHORIZED_COMPAT_ARTIFACT"])
-    if not path.is_file() or path.stat().st_size > MAX_BYTES:
-        raise ValueError("authorized artifact missing or oversized")
     health = json_get(ORIGIN + "/health")
     deployed = health.get("game_build")
     if not isinstance(deployed, str) or not deployed:
         raise ValueError("deployed build unknown")
-    version, feature, secret = select_artifact_candidate(path.read_bytes(), deployed)
+    version, feature, secret = select_artifact_file(path, deployed)
     env = dict(os.environ)
     env.update(CANDIDATE_GAME_VERSION=version, CANDIDATE_FEATURE_SET=feature, CANDIDATE_BUILD_SECRET=secret)
     try:

@@ -1,6 +1,9 @@
 import unittest
+import tempfile
+import pathlib
+from unittest.mock import patch
 from offline_compatibility_extractor import extract, extract_candidate
-from probe_authorized_artifact import require_probe_configuration, select_artifact_candidate
+from probe_authorized_artifact import require_probe_configuration, select_artifact_candidate, select_artifact_file
 
 V = "261215.33795.537503"
 S = "0123456789abcdef0123456789abcdef"
@@ -23,3 +26,26 @@ class BridgeTests(unittest.TestCase):
             require_probe_configuration(env)
         env["CONFIRM_DEDICATED_TEST_ACCOUNT"] = "true"
         require_probe_configuration(env)
+
+    def test_large_artifact_uses_streaming_scanner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "authorized.bin"
+            path.write_bytes(B)
+            with patch("probe_authorized_artifact.MAX_BYTES", 1):
+                self.assertEqual(select_artifact_file(path, V), (V, "PrimeUpdate61", S))
+
+    def test_large_artifact_rejects_stale_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "authorized.bin"
+            path.write_bytes(B)
+            with patch("probe_authorized_artifact.MAX_BYTES", 1):
+                with self.assertRaisesRegex(ValueError, "older"):
+                    select_artifact_file(path, "261216.1.1")
+
+    def test_large_artifact_rejects_conflicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "authorized.bin"
+            path.write_bytes(B + b"\\x00" * 32 + B.replace(S.encode(), b"a" * 32))
+            with patch("probe_authorized_artifact.MAX_BYTES", 1):
+                with self.assertRaises(ValueError):
+                    select_artifact_file(path, V)
