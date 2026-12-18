@@ -1,0 +1,21 @@
+name: Independent Steam and PsyNet build signals
+on:
+  schedule:
+    - cron: '53 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [feature/independent-build-signal]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test cross-source evidence handling
+        run: python3 -B -m unittest discover -s tools -p test_independent_build_signal.py
+      - name: Verify live public build and deployed authentication
+        run: python3 -B tools/independent_build_signal.py
