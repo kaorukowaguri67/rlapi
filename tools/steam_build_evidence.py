@@ -51,18 +51,14 @@ def parse(raw):
     # for the current publication.
     candidates = []
     in_branches = False
-    branch_table = None
-    for table_id, row in tables.rows:
-        if branch_table is not None and table_id != branch_table:
-            in_branches = False
+    for _, row in tables.rows:
         cells = [cell.lower() for cell in row]
+        # Every table header ends the previous context. Only the canonical
+        # Branch / Build ID ordering identifies the current-branches table.
         if "branch" in cells and "build id" in cells:
-            in_branches = True
-            branch_table = table_id
             branch_idx, build_idx = cells.index("branch"), cells.index("build id")
+            in_branches = branch_idx < build_idx
             continue
-        if in_branches and "branch" in cells and "build id" not in cells:
-            in_branches = False
         if in_branches and len(row) > max(branch_idx, build_idx):
             if cells[branch_idx] == "public" and BUILD.fullmatch(row[build_idx]):
                 candidates.append(row[build_idx])
