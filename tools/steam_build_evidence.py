@@ -88,9 +88,14 @@ def main():
         tables = Tables()
         tables.feed(html)
         headers = [row[:8] for _, row in tables.rows if any(cell.lower() in ("branch", "build id", "buildid") for cell in row)]
+        branch_rows = []
+        for table_id, row in tables.rows:
+            if row and row[0].strip().lower() == "public":
+                branch_rows.append({"table": table_id, "cell_lengths": [len(x) for x in row[:5]],
+                                    "build_candidates": [x for x in row if BUILD.fullmatch(x)]})
         print(json.dumps({"diagnostic": "Steam source layout unrecognized", "http_status": 200,
                           "bytes": len(raw), "table_count": len(set(t for t, _ in tables.rows)),
-                          "candidate_headers": headers[:5]}, indent=2), file=sys.stderr)
+                          "candidate_headers": headers[:5], "public_rows": branch_rows[:5]}, indent=2), file=sys.stderr)
         raise
     print(json.dumps(result, indent=2))
 
