@@ -3,7 +3,7 @@
 Only scans; does not fetch artifacts, authenticate or promote.
 """
 import pathlib
-from offline_compatibility_extractor import extract_candidate, extract
+from offline_compatibility_extractor import collect_candidates
 
 CHUNK_SIZE = 4 * 1024 * 1024
 OVERLAP = 16 * 1024
@@ -15,8 +15,7 @@ def scan_file(path):
     if not 0 < size <= MAX_FILE_SIZE or not path.is_file():
         raise ValueError("artifact size invalid")
     # Overlapping windows prevent missing short records at chunk boundaries.
-    # Any window containing a partial/ambiguous candidate is not trusted:
-    # independent full-window agreement is required.
+    # Preserve all candidate records and reject ambiguity across every window.
     candidates = set()
     with path.open("rb") as stream:
         previous = b""
@@ -25,10 +24,10 @@ def scan_file(path):
             if not chunk:
                 break
             data = previous + chunk
-            try:
-                candidates.add(extract_candidate(data))
-            except ValueError:
-                pass
+            found, ambiguous = collect_candidates(data)
+            if ambiguous:
+                raise ValueError("ambiguous candidate fields in artifact")
+            candidates.update(found)
             previous = data[-OVERLAP:]
     if len(candidates) != 1:
         raise ValueError("no unique candidate in scanned artifact")
