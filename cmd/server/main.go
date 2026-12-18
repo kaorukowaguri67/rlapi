@@ -230,6 +230,7 @@ type App struct {
 	authRetry time.Time
 	authFailures int
 	manualRequired bool
+	refreshRejections int
 	deviceDeadline time.Time
 	bridgeStatus string
 	epicStatus string
@@ -454,6 +455,23 @@ func bridge(method, token string) (output []byte, resultErr error) {
 	return data, nil
 }
 
+// A successful HTTP response is not enough: the bridge must explicitly
+// confirm that the credential lookup succeeded.
+func readSavedRefreshToken() (string, error) {
+	data, err := bridge(http.MethodGet, "")
+	if err != nil {
+		return "", err
+	}
+	var saved struct {
+		Success bool `json:"success"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil || !saved.Success {
+		return "", fmt.Errorf("credential lookup unconfirmed")
+	}
+	return strings.TrimSpace(saved.RefreshToken), nil
+}
+
 func saveToken(token string) error {
 	if strings.TrimSpace(token)=="" { return fmt.Errorf("empty credential") }
  data, err := bridge(http.MethodPost, token)
@@ -615,6 +633,7 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 	}
 	a.epicStatus = "authenticated"
 	a.manualRequired = false
+	a.refreshRejections = 0
 	a.persistPending = true
 	a.persistRetry = time.Time{}
 	// Store in RAM before attempting the bridge. The current process remains
@@ -668,6 +687,51 @@ func invalidRefresh(err error) bool {
 		strings.Contains(msg, "refresh_token_expired")
 }
 
+// Reconcile only confirmed saved credentials. An unsaved in-memory token
+// may be newer than D1 and must never be replaced by a storage read.
+func (a *App) reconcileRefreshLocked(load func() (string, error)) (bool, error) {
+	if a.persistPending {
+		return false, fmt.Errorf("credential persistence pending")
+	}
+	saved, err := load()
+	if err != nil {
+		a.bridgeStatus = "unavailable"
+		return false, err
+	}
+	if saved == "" {
+		a.bridgeStatus = "no_token"
+		return false, nil
+	}
+	a.bridgeStatus = "loaded"
+	if saved == a.refreshToken {
+		return false, nil
+	}
+	a.refreshToken = saved
+	a.manualRequired = false
+	a.refreshRejections = 0
+	return true, nil
+}
+
+// Invalid credentials may have been rotated by a replacement instance or
+// the Worker. Require two rejections against confirmed storage before
+// requesting owner authorization; a failed bridge read is not evidence.
+func (a *App) rejectedRefreshLocked(load func() (string, error)) error {
+	changed, err := a.reconcileRefreshLocked(load)
+	if changed || err != nil {
+		a.refreshRejections = 0
+	} else {
+		a.refreshRejections++
+	}
+	if a.refreshRejections >= 2 {
+		a.manualRequired = true
+		a.authState = "manual_required"
+		a.authError = "Epic rejected the current saved refresh token"
+		a.authRetry = time.Now().Add(30 * time.Second)
+		return fmt.Errorf("manual Epic authorization required")
+	}
+	return a.authFailureLocked("Epic refresh", fmt.Errorf("credential reconciliation pending"))
+}
+
 func (a *App) ensureAuthLocked() error {
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	// Manual device authorization owns the token lifecycle until it finishes.
@@ -680,8 +744,24 @@ func (a *App) ensureAuthLocked() error {
 		return fmt.Errorf("manual authorization in progress")
 	}
 	a.persistLocked()
+	usable := a.rpc != nil && a.rpc.IsConnected() && time.Now().Before(a.expiresAt)
 	if a.manualRequired {
-		return fmt.Errorf("manual Epic authorization required")
+		// Another healthy instance or the existing owner authorization flow
+		// can restore the shared credential without restarting this process.
+		if !time.Now().Before(a.authRetry) {
+			changed, err := a.reconcileRefreshLocked(readSavedRefreshToken)
+			if err == nil && changed {
+				a.authState = "recovering"
+				a.authRetry = time.Time{}
+				a.authFailures = 0
+			} else {
+				a.authRetry = time.Now().Add(30 * time.Second)
+			}
+		}
+		if a.manualRequired {
+			if usable { return nil }
+			return fmt.Errorf("manual Epic authorization required")
+		}
 	}
 	if a.rpc != nil && a.rpc.WasDuplicateLogin() && !a.rpc.IsConnected() {
 		_ = a.rpc.Close()
@@ -689,43 +769,37 @@ func (a *App) ensureAuthLocked() error {
 		a.psyStatus = "disconnected"
 		return a.authFailureLocked("PsyNet", rlapi.ErrDuplicateLogin)
 	}
-	usable := a.rpc != nil && a.rpc.IsConnected() && time.Now().Before(a.expiresAt)
 	if time.Now().Before(a.authRetry) {
 		if usable { return nil }
 		return fmt.Errorf("authentication recovery is waiting to retry")
 	}
 	if a.refreshToken == "" {
-		data, err := bridge(http.MethodGet, "")
-		if err != nil {
-			a.bridgeStatus = "unavailable"
+		if _, err := a.reconcileRefreshLocked(readSavedRefreshToken); err != nil {
 			return a.authFailureLocked("bridge read", err)
 		}
-		var saved struct { RefreshToken string `json:"refresh_token"` }
-		if err := json.Unmarshal(data, &saved); err != nil {
-			a.bridgeStatus = "invalid_response"
-			return a.authFailureLocked("bridge read", err)
-		}
-		if saved.RefreshToken == "" {
-			a.bridgeStatus = "no_token"
+		if a.refreshToken == "" {
 			a.manualRequired = true
 			a.authState = "manual_required"
 			a.authError = "No saved Epic credentials"
+			a.authRetry = time.Now().Add(30 * time.Second)
 			return fmt.Errorf("manual Epic authorization required")
 		}
-		a.bridgeStatus = "loaded"
-		a.refreshToken = saved.RefreshToken
 	}
 	if a.accessToken == "" || time.Until(a.expiresAt) < 5*time.Minute {
+		// Check for replacement credentials before rotation. If the bridge
+		// is temporarily unavailable, retain in-memory credentials as before.
+		if !a.persistPending {
+			_, _ = a.reconcileRefreshLocked(readSavedRefreshToken)
+		}
 		started:=time.Now()
 		token, err := a.egs.RefreshEOSToken(a.refreshToken)
 		dependencyResult("Epic token refresh",started,err)
 		if err != nil {
 			a.epicStatus = "refresh_failed"
 			if invalidRefresh(err) {
-				a.manualRequired = true
-				a.authState = "manual_required"
-				a.authError = "Epic rejected the refresh token"
-				return fmt.Errorf("manual Epic authorization required")
+				failure := a.rejectedRefreshLocked(readSavedRefreshToken)
+				if usable { return nil }
+				return failure
 			}
 			failure := a.authFailureLocked("Epic refresh", err)
 			if usable { return nil }
@@ -740,6 +814,12 @@ func (a *App) ensureAuthLocked() error {
 			a.psyStatus = "disconnected"
 			return a.authFailureLocked("PsyNet", err)
 		}
+		// A recovered connection should not wait out a statistics cooldown
+		// that was imposed while authentication was unavailable.
+		a.stats.mu.Lock()
+		a.stats.retryAt = time.Time{}
+		a.stats.failures = 0
+		a.stats.mu.Unlock()
 	}
 	a.psyStatus = "connected"
 	a.authState = "authenticated"
