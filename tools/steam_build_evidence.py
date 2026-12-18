@@ -51,7 +51,11 @@ def parse(raw):
     # for the current publication.
     candidates = []
     in_branches = False
-    for _, row in tables.rows:
+    active_table = None
+    for table_id, row in tables.rows:
+        if table_id != active_table:
+            in_branches = False
+            active_table = table_id
         cells = [cell.lower() for cell in row]
         # Every table header ends the previous context. Only the canonical
         # Branch / Build ID ordering identifies the current-branches table.
