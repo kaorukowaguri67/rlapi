@@ -26,6 +26,9 @@ func validate(c candidate) error {
 }
 
 func run() error {
+ if os.Getenv("ENABLE_ISOLATED_PSYNET_PROBE") != "true" || os.Getenv("CONFIRM_DEDICATED_TEST_ACCOUNT") != "true" {
+  return errors.New("explicit isolated test-account authorization required")
+ }
  c := candidate{os.Getenv("CANDIDATE_GAME_VERSION"), os.Getenv("CANDIDATE_FEATURE_SET"), os.Getenv("CANDIDATE_BUILD_SECRET")}
  if err := validate(c); err != nil { return err }
  ticket := os.Getenv("PROBE_EPIC_AUTH_TICKET")
