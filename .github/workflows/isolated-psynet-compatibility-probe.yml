@@ -2,7 +2,7 @@ name: Isolated PsyNet compatibility probe checks
 on:
   workflow_dispatch:
   push:
-    branches: [feature/isolated-psynet-auth-probe]
+    branches: [feature/isolated-psynet-auth-probe, fix/probe-dedicated-account-enforcement]
 permissions:
   contents: read
 jobs:
