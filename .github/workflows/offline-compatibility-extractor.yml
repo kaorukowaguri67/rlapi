@@ -1,0 +1,15 @@
+name: Offline compatibility extractor tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/local-artifact-compat-extractor]
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test independent artifact parser without game files or credentials
+        run: python3 -B -m unittest discover -s tools -p test_offline_compatibility_extractor.py
