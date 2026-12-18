@@ -19,10 +19,11 @@ FIELDS = {
     "featureSet": re.compile(rb'(?<![A-Za-z0-9_])(?:featureSet|FeatureSet)\s*[:=]\s*["\x27]?('+FEATURE+rb')', re.I),
     "buildSecret": re.compile(rb'(?<![A-Za-z0-9_])(?:buildSecret|BuildSecret)\s*[:=]\s*["\x27]?('+SECRET+rb')', re.I),
 }
-WINDOW = 8192
+# Values must be in the same contiguous record, not merely nearby in a binary.
+# A blank line is a hard record boundary; a record with duplicate fields fails.
+MAX_RECORD_BYTES = 2048
 
 def strings_from_binary(blob):
-    # Preserve boundaries between unrelated strings; support ASCII and UTF-16LE.
     ascii_runs = re.findall(rb'[\x20-\x7e\r\n\t]{16,}', blob)
     wide_runs = re.findall(rb'(?:[\x09\x0a\x0d\x20-\x7e]\x00){16,}', blob)
     return [x for x in ascii_runs] + [x[::2] for x in wide_runs]
@@ -31,20 +32,22 @@ def extract(blob):
     if len(blob) > MAX_BYTES:
         raise ValueError("artifact too large")
     records = set()
+    ambiguous = False
     for segment in strings_from_binary(blob):
-        found = {name: [(m.start(), m.group(1).decode("ascii")) for m in pattern.finditer(segment)]
-                 for name, pattern in FIELDS.items()}
-        for pos, version in found["gameVersion"]:
-            nearby = {}
-            for name in ("featureSet", "buildSecret"):
-                values = {value for at, value in found[name] if abs(at-pos) <= WINDOW}
-                if len(values) != 1:
-                    break
-                nearby[name] = values.pop()
-            if len(nearby) == 2:
-                records.add((version, nearby["featureSet"], nearby["buildSecret"]))
-    if len(records) != 1:
-        raise ValueError("no unique complete labelled compatibility triple")
+        for record in re.split(rb'(?:\r?\n)[ \t]*(?:\r?\n)+', segment):
+            if len(record) > MAX_RECORD_BYTES:
+                continue
+            found = {name: [m.group(1).decode("ascii") for m in pattern.finditer(record)]
+                     for name, pattern in FIELDS.items()}
+            if not any(found.values()):
+                continue
+            if any(len(values) > 1 for values in found.values()):
+                ambiguous = True
+                continue
+            if all(len(values) == 1 for values in found.values()):
+                records.add(tuple(found[name][0] for name in ("gameVersion", "featureSet", "buildSecret")))
+    if ambiguous or len(records) != 1:
+        raise ValueError("no unique unambiguous labelled compatibility triple")
     version, feature, secret = records.pop()
     return {"game_version": version, "feature_set": feature,
             "build_secret_present": True,
