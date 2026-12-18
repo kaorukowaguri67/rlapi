@@ -1,0 +1,19 @@
+name: Independent complete PsyNet build evidence
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [feature/independent-complete-build-evidence]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test strict parsing and secret-safe output
+        run: python3 -B -m unittest discover -s tools -p test_independent_complete_build_evidence.py
+      - name: Fetch public independent compatibility metadata (report only)
+        run: python3 -B tools/independent_complete_build_evidence.py
