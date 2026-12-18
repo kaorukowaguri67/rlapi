@@ -1,0 +1,21 @@
+name: Authorized Epic acquisition runner tests
+on:
+  pull_request:
+    paths:
+      - 'tools/epic_acquisition_gate.py'
+      - 'tools/epic_acquisition_runner.py'
+      - 'tools/test_epic_acquisition_*.py'
+      - '.github/workflows/epic-acquisition-runner.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runner-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify acquisition gates without Epic credentials
+        run: python3 -B -m unittest discover -s tools -p 'test_epic_acquisition_*.py'
