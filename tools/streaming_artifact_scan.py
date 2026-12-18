@@ -35,8 +35,17 @@ def scan_file(path):
 
 def report_file(path):
     import hashlib
+    path = pathlib.Path(path)
     version, feature, secret = scan_file(path)
-    return {"game_version": version, "feature_set": feature,
+    # Hash the entire input without loading it into memory. This allows later
+    # verification that a candidate came from the same authorized artifact.
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(CHUNK_SIZE), b""):
+            digest.update(block)
+    return {"artifact_sha256": digest.hexdigest(),
+            "artifact_size_bytes": path.stat().st_size,
+            "game_version": version, "feature_set": feature,
             "build_secret_present": True,
             "build_secret_sha256_prefix": hashlib.sha256(secret.encode()).hexdigest()[:12],
             "validated_with_psynet": False,
