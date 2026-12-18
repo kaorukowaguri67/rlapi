@@ -24,7 +24,7 @@ WINDOW = 8192
 def strings_from_binary(blob):
     # Preserve boundaries between unrelated strings; support ASCII and UTF-16LE.
     ascii_runs = re.findall(rb'[\x20-\x7e\r\n\t]{16,}', blob)
-    wide_runs = re.findall(rb'(?:[\x20-\x7e]\x00){16,}', blob)
+    wide_runs = re.findall(rb'(?:[\x09\x0a\x0d\x20-\x7e]\x00){16,}', blob)
     return [x for x in ascii_runs] + [x[::2] for x in wide_runs]
 
 def extract(blob):
