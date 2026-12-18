@@ -26,3 +26,11 @@ class StreamingScanTests(unittest.TestCase):
     def test_conflict(self):
         with self.assertRaises(ValueError):
             scan_file(self.write(TRIPLE + b"\x00"*32 + TRIPLE.replace(S.encode(), b"a"*32)))
+    def test_conflict_across_chunks(self):
+        path = self.write(TRIPLE + b"\x00" * CHUNK_SIZE + TRIPLE.replace(S.encode(), b"a"*32))
+        with self.assertRaises(ValueError):
+            scan_file(path)
+    def test_duplicate_field_is_rejected(self):
+        path = self.write(TRIPLE + b'\nfeatureSet="PrimeUpdate62"')
+        with self.assertRaises(ValueError):
+            scan_file(path)
