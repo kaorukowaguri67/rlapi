@@ -1,0 +1,21 @@
+name: Observe independent public SDK build evidence
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [feature/public-sdk-build-evidence]
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test SDK build evidence
+        run: python3 -B -m unittest discover -s tools -p test_public_sdk_build_evidence.py
+      - name: Observe published SDK build
+        run: python3 -B tools/public_sdk_build_evidence.py
