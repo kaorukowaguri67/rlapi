@@ -152,15 +152,54 @@ async function historyRange(db,player,from,to,cursor){
  return {success:true,schema_version:3,revision:high,calendar_revision:calendarRevision,range:{from,to},next:more?[last.observed_at,last.id,high].join("."):null,history:historyEvents([...prior,...results]).slice(prior.length).map(({id,...row})=>row)};
 }
 
+// One lease table coordinates legacy Worker refreshes and Render rotation.
+async function ensureAuthLease(db) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS auth_refresh_lock (id INTEGER PRIMARY KEY, locked_until INTEGER NOT NULL, lock_token TEXT NOT NULL)").run();
+}
+async function acquireAuthLease(db) {
+  await ensureAuthLease(db);
+  const id = crypto.randomUUID();
+  const row = await db.prepare("INSERT INTO auth_refresh_lock (id,locked_until,lock_token) VALUES (1,unixepoch()+120,?) ON CONFLICT(id) DO UPDATE SET locked_until=excluded.locked_until, lock_token=excluded.lock_token WHERE auth_refresh_lock.locked_until <= unixepoch() RETURNING lock_token").bind(id).first();
+  return row ? id : null;
+}
+async function releaseAuthLease(db,id) {
+  await db.prepare("DELETE FROM auth_refresh_lock WHERE id=1 AND lock_token=?").bind(id).run();
+}
+const validAuthString = (v,empty=false) => typeof v==="string" && v.length<=8192 && (empty ? v==="" || !!v.trim() : !!v.trim());
+async function handleAuthLease(db, body) {
+  if (!body || typeof body !== "object") return {status:400,error:"Invalid request"};
+  if (body.action==="acquire") {
+    const lease=await acquireAuthLease(db);
+    if (!lease) return {status:409,error:"Credential rotation in progress"};
+    try {
+      const saved=await db.prepare("SELECT account_id, refresh_token, eos_refresh_token FROM service_auth WHERE id=1").first();
+      return {success:true,lease,refresh_token:saved?.refresh_token || saved?.eos_refresh_token || "",account_id:saved?.account_id || ""};
+    } catch(e) {
+      await releaseAuthLease(db,lease);
+      throw e;
+    }
+  }
+  if (!validAuthString(body.lease) || body.lease.length>100) return {status:400,error:"Invalid lease"};
+  if (body.action==="release") {
+    await releaseAuthLease(db,body.lease);
+    return {success:true};
+  }
+  if (body.action!=="commit" || !validAuthString(body.previous,true) || !validAuthString(body.refresh_token) || !validAuthString(body.account_id)) return {status:400,error:"Invalid credential commit"};
+  // Compare the previous credential and account inside the same statement as
+  // the write; only an unexpired lease holder may commit. A lost response can
+  // be reconciled by acquiring again and observing the already-saved token.
+  const saved=await db.prepare("INSERT INTO service_auth (id,account_id,refresh_token,eos_refresh_token,updated_at) SELECT 1,?,?,?,unixepoch() WHERE EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id=1 AND lock_token=? AND locked_until>unixepoch()) AND (?='' OR EXISTS (SELECT 1 FROM service_auth WHERE id=1)) ON CONFLICT(id) DO UPDATE SET account_id=excluded.account_id,refresh_token=excluded.refresh_token,eos_refresh_token=excluded.eos_refresh_token,updated_at=unixepoch() WHERE COALESCE(NULLIF(service_auth.refresh_token,''),service_auth.eos_refresh_token,'')=? AND (COALESCE(service_auth.account_id,'')='' OR service_auth.account_id=excluded.account_id)").bind(body.account_id,body.refresh_token,body.refresh_token,body.lease,body.previous,body.previous).run();
+  if (!saved.success || saved.meta?.changes!==1) return {status:409,error:"Credential commit not confirmed"};
+  return {success:true};
+}
+
 async function refreshEOS(env) {
   const {EOS_CLIENT_ID, EOS_CLIENT_SECRET, EOS_DEPLOYMENT_ID} = env;
   if (!EOS_CLIENT_ID || !EOS_CLIENT_SECRET || !EOS_DEPLOYMENT_ID) throw new Error("Missing EOS environment variables");
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_refresh_lock (id INTEGER PRIMARY KEY, locked_until INTEGER NOT NULL, lock_token TEXT NOT NULL)").run();
-  const lockToken = crypto.randomUUID();
-  const lock = await env.DB.prepare("INSERT INTO auth_refresh_lock (id, locked_until, lock_token) VALUES (1, unixepoch() + 90, ?) ON CONFLICT(id) DO UPDATE SET locked_until = excluded.locked_until, lock_token = excluded.lock_token WHERE auth_refresh_lock.locked_until < unixepoch() RETURNING lock_token").bind(lockToken).first();
-  if (!lock) return {success:false,status:503,error:"Another refresh is already running. Retry shortly."};
+  const lockToken = await acquireAuthLease(env.DB);
+  if (!lockToken) return {success:false,status:503,error:"Another refresh is already running. Retry shortly."};
   try {
-    const auth = await env.DB.prepare("SELECT refresh_token, eos_refresh_token FROM service_auth WHERE id = 1").first();
+    const auth = await env.DB.prepare("SELECT account_id, refresh_token, eos_refresh_token FROM service_auth WHERE id = 1").first();
     const currentRefreshToken = auth?.refresh_token || auth?.eos_refresh_token;
     if (!currentRefreshToken) return {success:false,status:400,error:"No EOS refresh token stored"};
     const form = new URLSearchParams({grant_type:"refresh_token",refresh_token:currentRefreshToken,deployment_id:EOS_DEPLOYMENT_ID,scope:"basic_profile"});
@@ -180,12 +219,12 @@ async function refreshEOS(env) {
       return {success:false,status:502,error:"EOS rejected the refresh request",upstream_status:response.status};
     }
     const token = JSON.parse(responseText);
-    if (!token.access_token || !token.refresh_token) return {success:false,status:502,error:"EOS returned an incomplete token response"};
-    const saved = await env.DB.prepare("UPDATE service_auth SET refresh_token = ?, eos_refresh_token = ?, updated_at = unixepoch() WHERE id = 1 AND EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id = 1 AND lock_token = ?)").bind(token.refresh_token,token.refresh_token,lockToken).run();
-    if (!saved.success || saved.meta?.changes !== 1) throw new Error("Could not safely save refreshed token");
+    if (!token.access_token || !token.refresh_token || !token.account_id || (auth?.account_id && auth.account_id!==token.account_id)) return {success:false,status:502,error:"EOS returned invalid or mismatched credentials"};
+    const saved=await handleAuthLease(env.DB,{action:"commit",lease:lockToken,previous:currentRefreshToken,refresh_token:token.refresh_token,account_id:token.account_id});
+    if (!saved.success) throw new Error("Could not safely save refreshed token");
     return {success:true,token};
   } finally {
-    await env.DB.prepare("DELETE FROM auth_refresh_lock WHERE id = 1 AND lock_token = ?").bind(lockToken).run();
+    await releaseAuthLease(env.DB,lockToken);
   }
 }
 
@@ -587,6 +626,16 @@ export default {
         return json({epochs});
       }catch(_){return json({error:"Theme reset storage unavailable"},503);}
     }
+    if (url.pathname === "/internal/auth-lease") {
+      if (!env.AUTH_BRIDGE_SECRET || request.headers.get("Authorization") !== "Bearer "+env.AUTH_BRIDGE_SECRET) return json({error:"Unauthorized"},401);
+      if (request.method !== "POST") return json({error:"Method not allowed"},405);
+      try {
+        let body;
+        try {body=await request.json();} catch {return json({error:"Invalid JSON"},400);}
+        const result=await handleAuthLease(env.DB,body);
+        return json(result,result.status||200);
+      } catch (_) {return json({error:"Credential storage unavailable"},503);}
+    }
     if (url.pathname === "/internal/auth") {
       const expected = env.AUTH_BRIDGE_SECRET;
       const provided = request.headers.get("Authorization") || "";
@@ -606,7 +655,8 @@ export default {
         }
         if (!fields.some(field => typeof body?.[field] === "string" && body[field].length > 0)) return json({error:"No authentication credentials provided"},400);
         try {
-          const saved=await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
+          await ensureAuthLease(env.DB);
+          const saved=await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) SELECT 1, ?, ?, ?, ?, ?, ?, unixepoch() WHERE NOT EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id=1 AND locked_until>unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
           if(!saved.success||saved.meta?.changes!==1)return json({error:"Storage unconfirmed"},503);
           return json({success:true,message:"Authentication credentials saved"});
         } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
