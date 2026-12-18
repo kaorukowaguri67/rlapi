@@ -4,7 +4,7 @@ on:
     - cron: '11 * * * *'
   workflow_dispatch:
   push:
-    branches: [fix/api-independent-health-monitor]
+    branches: [fix/api-independent-health-monitor, fix/health-triggered-sdk-recovery]
 permissions:
   contents: read
 concurrency:
@@ -13,12 +13,12 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Test probe
         run: python3 -B -m unittest discover -s tools -p test_api_health_monitor.py
-      - name: Verify live API and fresh competitive statistics
+      - name: Verify live API, rank command and all leaderboards
         run: python3 -B tools/api_health_monitor.py

@@ -1,6 +1,7 @@
+import json
 import unittest
-from datetime import datetime, timezone
-from api_health_monitor import valid_live, verify
+from datetime import datetime, timedelta, timezone
+from api_health_monitor import valid_live, verify, valid_rank, valid_board, verify_auxiliary
 
 class ApiHealthMonitorTests(unittest.TestCase):
     def setUp(self):
@@ -32,3 +33,42 @@ class ApiHealthMonitorTests(unittest.TestCase):
         self.assertFalse(verify(lambda _:{"online":True,"authenticated":False},
                                 lambda _:self.now,waits.append))
         self.assertEqual(waits,[20,20,20])
+
+    def board(self, playlist=11):
+        return {"playlist":playlist,"stale":False,"fetched_at":self.now.isoformat(),
+                "groups":[{"players":[{"position":1,"mmr":1700}]}]}
+
+    def test_live_rank_command(self):
+        valid = "1s: C I | 994 MMR | WS: -3 | 2s: GC II | 1599 MMR | WS: -4"
+        self.assertTrue(valid_rank(valid))
+        self.assertFalse(valid_rank(valid + " (cached; live update unavailable)"))
+        self.assertFalse(valid_rank("Rank unavailable"))
+        self.assertFalse(valid_rank("1s: C I | 994 MMR | WS: -3"))
+
+    def test_board_validation(self):
+        self.assertTrue(valid_board(self.board(),11,self.now))
+        self.assertFalse(valid_board(self.board(),10,self.now))
+        self.assertFalse(valid_board(dict(self.board(),stale=True),11,self.now))
+        self.assertFalse(valid_board(self.board(),11,self.now+timedelta(minutes=4)))
+        self.assertFalse(valid_board(dict(self.board(),groups=[]),11,self.now))
+        self.assertFalse(valid_board(dict(self.board(),groups=[{"players":[{"position":0,"mmr":1700}]}]),11,self.now))
+
+    def test_auxiliary_retries_only_failed_endpoints(self):
+        calls, waits = [], []
+        def fetch(url, limit):
+            self.assertGreater(limit, 0)
+            calls.append(url)
+            if url.endswith("/get-rank"):
+                return b"1s: C I | 994 MMR | WS: -3 | 2s: GC II | 1599 MMR | WS: -4"
+            playlist = int(url.rsplit("=",1)[1])
+            board = self.board(playlist)
+            if playlist == 11 and calls.count(url) == 1:
+                board["stale"] = True
+            if playlist == 13:
+                board["stale"] = True
+            return json.dumps(board).encode("utf-8")
+        self.assertEqual(verify_auxiliary(fetch,lambda _:self.now,waits.append),
+                         {"rank command":True,"leaderboard 10":True,
+                          "leaderboard 11":True,"leaderboard 13":False})
+        self.assertEqual(waits,[35])
+        self.assertEqual(len(calls),6)
