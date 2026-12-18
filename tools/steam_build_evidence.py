@@ -1,4 +1,4 @@
-"""Read-only Steam publication evidence; Steam IDs are NOT PsyNet build IDs."""
+"""Read-only Steam publication evidence; never interpret Steam IDs as PsyNet IDs."""
 import json
 import re
 import sys
@@ -7,56 +7,76 @@ from urllib.request import Request, urlopen
 
 URL = "https://steamraw.com/app/252950/"
 BUILD = re.compile(r"^[0-9]{6,10}$")
-MANIFEST = re.compile(r"^[0-9]{15,20}$")
 
-class Text(HTMLParser):
+class Tables(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.tokens = []
+        self.rows, self.row, self.cell = [], None, None
         self.hidden = 0
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "template"):
             self.hidden += 1
+        if self.hidden:
+            return
+        if tag == "tr":
+            self.row = []
+        elif tag in ("td", "th") and self.row is not None:
+            self.cell = []
     def handle_endtag(self, tag):
         if tag in ("script", "style", "template"):
             self.hidden = max(0, self.hidden - 1)
+            return
+        if self.hidden:
+            return
+        if tag in ("td", "th") and self.cell is not None:
+            self.row.append(" ".join("".join(self.cell).split()))
+            self.cell = None
+        elif tag == "tr" and self.row is not None:
+            self.rows.append(self.row)
+            self.row = None
     def handle_data(self, data):
-        if not self.hidden:
-            self.tokens.extend(data.split())
+        if self.cell is not None and not self.hidden:
+            self.cell.append(data)
 
 def parse(raw):
-    page = Text()
-    page.feed(raw)
-    tokens = page.tokens
-    # Only accept the public branch's Build ID, not a historical change ID.
+    tables = Tables()
+    tables.feed(raw)
+    # Restrict to the Branches table: its header explicitly declares
+    # Branch and Build ID. Historical change tables must not be mistaken
+    # for the current publication.
     candidates = []
-    for i in range(len(tokens) - 1):
-        if tokens[i].lower() == "public" and BUILD.fullmatch(tokens[i + 1]):
-            candidates.append(tokens[i + 1])
-    candidates = list(dict.fromkeys(candidates))
+    in_branches = False
+    for row in tables.rows:
+        cells = [cell.lower() for cell in row]
+        if "branch" in cells and "build id" in cells:
+            in_branches = True
+            branch_idx, build_idx = cells.index("branch"), cells.index("build id")
+            continue
+        if in_branches and "branch" in cells and "build id" not in cells:
+            in_branches = False
+        if in_branches and len(row) > max(branch_idx, build_idx):
+            if cells[branch_idx] == "public" and BUILD.fullmatch(row[build_idx]):
+                candidates.append(row[build_idx])
     if len(candidates) != 1:
-        raise ValueError("ambiguous or unavailable Steam public build")
-    return {"steam_app_id": 252950, "steam_public_build_id": candidates[0],
-            "psynet_build_id": None, "feature_set": None,
-            "compatibility_secret": None, "promotion": "report_only",
-            "source": URL,
-            "note": "Steam build ID is a publication signal, not a PsyNet build ID."}
+        raise ValueError("current Steam public branch build unavailable or ambiguous")
+    return {"steam_app_id":252950, "steam_public_build_id":candidates[0],
+            "psynet_build_id":None, "feature_set":None,
+            "compatibility_secret":None, "promotion":"report_only",
+            "source":URL, "note":"Steam publication ID is not a PsyNet build ID."}
 
 def main():
-    request = Request(URL, headers={"User-Agent": "rlapi-public-build-observer/1.0"})
-    with urlopen(request, timeout=15) as response:
+    req = Request(URL, headers={"User-Agent":"rlapi-public-build-observer/1.0"})
+    with urlopen(req, timeout=15) as response:
         if response.status != 200:
             raise ValueError("Steam source unavailable")
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError("Steam source too large")
-    result = parse(raw.decode("utf-8"))
-    print(json.dumps(result, indent=2))
-    return 0
+    print(json.dumps(parse(raw.decode("utf-8")), indent=2))
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        main()
     except Exception as exc:
-        print("Steam publication evidence unavailable:", type(exc).__name__, file=sys.stderr)
+        print("Steam publication evidence unavailable:",type(exc).__name__,file=sys.stderr)
         sys.exit(1)
