@@ -4,7 +4,7 @@ on:
     - cron: '17 */6 * * *'
   workflow_dispatch:
   push:
-    branches: [feature/public-sdk-build-evidence]
+    branches: [feature/public-sdk-build-evidence, fix/sdk-deployed-build-comparison]
 permissions:
   contents: read
 jobs:
