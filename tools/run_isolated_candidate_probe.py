@@ -36,6 +36,8 @@ def main():
     from upstream_version import ORIGIN, json_get
     if os.environ.get("ENABLE_ISOLATED_PSYNET_PROBE") != "true":
         raise ValueError("explicit isolated probe opt-in required")
+    if os.environ.get("CONFIRM_DEDICATED_TEST_ACCOUNT") != "true":
+        raise ValueError("dedicated test account confirmation required")
     for name in ("PROBE_EPIC_AUTH_TICKET", "PROBE_EPIC_ACCOUNT_ID", "PROBE_EPIC_ACCOUNT_NAME"):
         if not os.environ.get(name):
             raise ValueError("dedicated probe account not configured")
