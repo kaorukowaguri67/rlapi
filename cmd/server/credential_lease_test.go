@@ -172,6 +172,8 @@ func TestRotationDoesNotOverwriteWinnerAfterLeaseLoss(t *testing.T) {
  f.saved="winner"
  f.active=""
  f.mu.Unlock()
+ // Simulate the expired lease being discarded before reconciliation.
+ a.rotationLease=""
  a.persistLocked()
  saved,active,commits:=f.snapshot()
  if saved!="winner"||active!=""||commits!=0||a.persistPending||a.refreshToken!="winner" {
