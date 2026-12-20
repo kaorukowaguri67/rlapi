@@ -247,10 +247,11 @@ func (e *EGS) requestToken(params map[string]string) (*TokenResponse, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > 128*1024 { return nil, fmt.Errorf("Epic authentication response exceeds 128 KiB") }
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf(
@@ -375,10 +376,11 @@ func (e *EGS) requestEOSTokenContext(ctx context.Context, params map[string]stri
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > 128*1024 { return nil, fmt.Errorf("Epic authentication response exceeds 128 KiB") }
 
 	if resp.StatusCode != http.StatusOK {
 		if params["grant_type"] == "device_code" { return nil, classifyDeviceOAuthError(resp.StatusCode, body) }
