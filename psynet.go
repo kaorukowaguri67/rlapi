@@ -27,6 +27,7 @@ const (
 	pongTimeout  = 10 * time.Second
 
 	httpTimeout      = 30 * time.Second
+	maxPsyResponseBytes = 2 << 20
 	websocketTimeout = 30 * time.Second
 )
 
@@ -71,7 +72,7 @@ func generatePsySig(body []byte) string {
 
 func NewPsyNet() *PsyNet {
 	return &PsyNet{
-		client:      &http.Client{Timeout: httpTimeout},
+		client:      &http.Client{Timeout: httpTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		requestID:   &requestIDCounter{},
 		logger:      slog.Default(),
 		gameVersion: gameVersion,
@@ -84,7 +85,7 @@ func NewPsyNet() *PsyNet {
 // Deprecated: Use NewPsyNet and SetLogger instead.
 func NewPsyNetWithLogger(logger *slog.Logger) *PsyNet {
 	return &PsyNet{
-		client:      &http.Client{Timeout: httpTimeout},
+		client:      &http.Client{Timeout: httpTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		requestID:   &requestIDCounter{},
 		logger:      logger,
 		gameVersion: gameVersion,
@@ -170,9 +171,12 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 		return psyHTTPStatusError{Code: resp.StatusCode}
 	}
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxPsyResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
+	}
+	if len(respBytes) > maxPsyResponseBytes {
+		return fmt.Errorf("PsyNet response exceeds size limit")
 	}
 
 	p.logger.Debug("received http response", slog.String("status", resp.Status))
