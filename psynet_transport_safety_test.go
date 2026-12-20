@@ -2,6 +2,8 @@ package rlapi
 
 import (
  "net/http"
+ "io"
+ "strings"
  "net/http/httptest"
  "testing"
 )
@@ -38,4 +40,19 @@ func TestPsyNetHTTPClientTimeoutConfigured(t *testing.T) {
   t.Fatalf("unexpected timeout: %v", client.Timeout)
  }
  if maxPsyResponseBytes != 2<<20 { t.Fatal("response cap unexpectedly changed") }
+}
+
+type psyNetRoundTripFunc func(*http.Request) (*http.Response, error)
+func (f psyNetRoundTripFunc) RoundTrip(r *http.Request) (*http.Response,error) {return f(r)}
+
+// The body cap must reject oversized responses even when the upstream
+// reports HTTP 200. Synthetic transport keeps all credentials offline.
+func TestPsyNetRejectsOversizedHTTPResponse(t *testing.T) {
+ p:=NewPsyNet()
+ p.client.Transport=psyNetRoundTripFunc(func(r *http.Request)(*http.Response,error){
+  return &http.Response{StatusCode:http.StatusOK,Body:io.NopCloser(strings.NewReader(strings.Repeat("x",maxPsyResponseBytes+1))),Header:make(http.Header)},nil
+ })
+ var result map[string]interface{}
+ err:=p.postJSON([]string{"Auth","AuthPlayer","v2"},map[string]string{"test":"synthetic"},&result)
+ if err==nil || !strings.Contains(err.Error(),"exceeds size limit"){t.Fatalf("expected bounded-response error, got %v",err)}
 }
