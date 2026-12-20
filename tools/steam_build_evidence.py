@@ -2,6 +2,8 @@
 import json
 import re
 import sys
+import time
+from urllib.error import HTTPError, URLError
 from html.parser import HTMLParser
 from urllib.request import Request, urlopen
 
@@ -74,13 +76,32 @@ def parse(raw):
             "source":URL, "note":"Steam publication ID is not a PsyNet build ID."}
 
 def main():
-    req = Request(URL, headers={"User-Agent":"rlapi-public-build-observer/1.0"})
-    with urlopen(req, timeout=15) as response:
-        if response.status != 200:
-            raise ValueError("Steam source unavailable")
-        raw = response.read(2_000_001)
-        if len(raw) > 2_000_000:
-            raise ValueError("Steam source too large")
+    # Retry transient source failures without accepting stale or unverified IDs.
+    raw = None
+    for attempt in range(3):
+        req = Request(URL, headers={
+            "User-Agent": "Mozilla/5.0 (compatible; rlapi-public-build-observer/1.1)",
+            "Accept": "text/html,application/xhtml+xml",
+        })
+        try:
+            with urlopen(req, timeout=15) as response:
+                if response.status != 200:
+                    raise ValueError(f"Steam source HTTP {response.status}")
+                raw = response.read(2_000_001)
+                if len(raw) > 2_000_000:
+                    raise ValueError("Steam source too large")
+            break
+        except HTTPError as exc:
+            print(f"Steam evidence attempt {attempt + 1}/3: HTTP {exc.code}", file=sys.stderr)
+            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        except (URLError, TimeoutError) as exc:
+            print(f"Steam evidence attempt {attempt + 1}/3: {type(exc).__name__}", file=sys.stderr)
+            if attempt == 2:
+                raise
+        time.sleep(2 * (attempt + 1))
+    if raw is None:
+        raise ValueError("Steam publication evidence unavailable")
     html = raw.decode("utf-8")
     try:
         result = parse(html)
