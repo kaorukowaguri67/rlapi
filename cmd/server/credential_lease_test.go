@@ -127,3 +127,54 @@ func TestCrashBeforeCredentialCommitDoesNotInventRecovery(t *testing.T) {
   t.Fatal("crash simulation unexpectedly changed durable credentials")
  }
 }
+
+// Simulate losing the lease after Epic rotates a token, before the D1 commit.
+// The client must retain the new token, never overwrite a competing writer,
+// and recover once it can acquire a new lease.
+func TestRotationRecoversAfterLeaseLostBeforeCommit(t *testing.T) {
+ f:=&leaseFixture{saved:"old",account:"owner"}
+ bridgeFixture(t,f)
+ a:=App{refreshToken:"old",accountID:"owner"}
+ if err:=a.acquireRotationLocked();err!=nil {t.Fatal(err)}
+ a.pendingPrevious="old"
+ a.refreshToken="new"
+ a.persistPending=true
+ f.mu.Lock()
+ f.active="another"
+ f.mu.Unlock()
+ a.persistLocked()
+ saved,active,commits:=f.snapshot()
+ if saved!="old"||active!="another"||commits!=1||!a.persistPending||a.refreshToken!="new" {
+  t.Fatal("lost lease discarded pending credential or overwrote storage")
+ }
+ f.mu.Lock()
+ f.active=""
+ f.mu.Unlock()
+ a.persistRetry=time.Time{}
+ a.persistLocked()
+ saved,active,commits=f.snapshot()
+ if saved!="new"||active!=""||commits!=2||a.persistPending||a.bridgeStatus!="saved" {
+  t.Fatal("did not safely reacquire lease and commit pending credential")
+ }
+}
+
+// If another instance wins while our commit is pending, its credential
+// remains authoritative. Never replace the winning token with our stale one.
+func TestRotationDoesNotOverwriteWinnerAfterLeaseLoss(t *testing.T) {
+ f:=&leaseFixture{saved:"old",account:"owner"}
+ bridgeFixture(t,f)
+ a:=App{refreshToken:"old",accountID:"owner"}
+ if err:=a.acquireRotationLocked();err!=nil {t.Fatal(err)}
+ a.pendingPrevious="old"
+ a.refreshToken="pending"
+ a.persistPending=true
+ f.mu.Lock()
+ f.saved="winner"
+ f.active=""
+ f.mu.Unlock()
+ a.persistLocked()
+ saved,active,commits:=f.snapshot()
+ if saved!="winner"||active!=""||commits!=0||a.persistPending||a.refreshToken!="winner" {
+  t.Fatal("failed to preserve winning credential")
+ }
+}
