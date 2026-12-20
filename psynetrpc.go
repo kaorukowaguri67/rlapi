@@ -255,11 +255,11 @@ func (p *PsyNetRPC) readMessages() {
 			continue
 		}
 
-		p.logger.Debug("received websocket response", slog.String("message", string(message)))
+		p.logger.Debug("received websocket response")
 
 		response, err := p.parseMessage(string(message))
 		if err != nil {
-			p.logger.Error("failed to parse psynet message", slog.Any("err", err), slog.String("message", string(message)))
+			p.logger.Error("failed to parse psynet message", slog.Any("err", err))
 			p.sendEvent(EventTypeMessage, string(message))
 			continue
 		}
@@ -298,7 +298,7 @@ func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data i
 	}
 
 	requestID := p.requestID.getID()
-	p.logger.Debug("sending websocket request", slog.String("requestID", requestID), slog.String("service", service), slog.Any("data", data))
+	p.logger.Debug("sending websocket request", slog.String("requestID", requestID), slog.String("service", service))
 
 	respCh := make(chan *PsyResponse, 1)
 
