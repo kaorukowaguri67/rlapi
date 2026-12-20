@@ -5,6 +5,7 @@ import (
  "net/http"
  "net/http/httptest"
  "strings"
+ "sync/atomic"
  "testing"
 )
 
@@ -38,8 +39,8 @@ func TestPeakBridgeDoesNotLeakUpstreamErrorBody(t *testing.T) {
 }
 
 func TestPeakBridgeRefusesRedirect(t *testing.T) {
- reached:=false
- target:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){reached=true}))
+ var reached atomic.Bool
+ target:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){reached.Store(true)}))
  defer target.Close()
  source:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   http.Redirect(w,r,target.URL,http.StatusTemporaryRedirect)
@@ -48,5 +49,5 @@ func TestPeakBridgeRefusesRedirect(t *testing.T) {
  t.Setenv("AUTH_BRIDGE_URL",source.URL+"/internal/auth")
  t.Setenv("AUTH_BRIDGE_SECRET","synthetic")
  _,err:=peakBridge(http.MethodGet,"player",nil)
- if err==nil||reached {t.Fatalf("bridge followed redirect or accepted redirect: %v",err)}
+ if err==nil||reached.Load() {t.Fatalf("bridge followed redirect or accepted redirect: %v",err)}
 }
