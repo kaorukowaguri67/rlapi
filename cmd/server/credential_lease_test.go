@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ rlapi "github.com/dank/rlapi"
  "encoding/json"
  "net/http"
  "net/http/httptest"
@@ -178,5 +179,25 @@ func TestRotationDoesNotOverwriteWinnerAfterLeaseLoss(t *testing.T) {
  saved,active,commits:=f.snapshot()
  if saved!="winner"||active!=""||commits!=0||a.persistPending||a.refreshToken!="winner" {
   t.Fatal("failed to preserve winning credential")
+ }
+}
+
+func TestInstallTokenPersistsAfterTemporaryCommitFailure(t *testing.T) {
+ f:=&leaseFixture{saved:"old",account:"owner",failCommit:true}
+ bridgeFixture(t,f)
+ a:=App{refreshToken:"old",accountID:"owner",rotationLease:"lease"}
+ f.mu.Lock();f.active="lease";f.mu.Unlock()
+ token:=&rlapi.EOSTokenResponse{AccessToken:"access-new",RefreshToken:"refresh-new",AccountID:"owner",ExpiresIn:3600}
+ if err:=a.installTokenLocked(token);err!=nil {t.Fatal(err)}
+ saved,active,_:=f.snapshot()
+ if saved!="old"||active!=""||!a.persistPending||a.refreshToken!="refresh-new"||a.accessToken!="access-new" {
+  t.Fatal("temporary storage failure lost newly rotated credentials")
+ }
+ f.mu.Lock();f.failCommit=false;f.mu.Unlock()
+ a.persistRetry=time.Time{}
+ a.persistLocked()
+ saved,active,_=f.snapshot()
+ if saved!="refresh-new"||active!=""||a.persistPending||a.bridgeStatus!="saved" {
+  t.Fatal("failed to persist new credentials after storage recovered")
  }
 }
