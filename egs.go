@@ -216,6 +216,21 @@ func (e *EGS) AuthenticateWithDeviceAuth(
 // TOKEN REQUEST
 // ==========================================
 
+// OAuth failures can include account identifiers and provider diagnostics.
+// Keep stable error codes for classification without logging the raw response.
+func redactOAuthErrorBody(body []byte) string {
+ var payload struct { ErrorCode string `json:"errorCode"`; Error string `json:"error"` }
+ if json.Unmarshal(body,&payload)==nil {
+  code:=payload.ErrorCode
+  if code=="" {code=payload.Error}
+  if code!="" && len(code)<=128 {
+   for _,r:=range code {if !(r>='a'&&r<='z'||r>='A'&&r<='Z'||r>='0'&&r<='9'||r=='_'||r=='-'||r=='.') {return "provider_error"}}
+   return code
+  }
+ }
+ return "provider_error"
+}
+
 func (e *EGS) requestToken(params map[string]string) (*TokenResponse, error) {
 	form := url.Values{}
 
@@ -257,7 +272,7 @@ func (e *EGS) requestToken(params map[string]string) (*TokenResponse, error) {
 		return nil, fmt.Errorf(
 			"authentication failed: %s: %s",
 			resp.Status,
-			string(body),
+			redactOAuthErrorBody(body),
 		)
 	}
 
@@ -387,7 +402,7 @@ func (e *EGS) requestEOSTokenContext(ctx context.Context, params map[string]stri
 		return nil, fmt.Errorf(
 			"EOS authentication failed: %s: %s",
 			resp.Status,
-			string(body),
+			redactOAuthErrorBody(body),
 		)
 	}
 
