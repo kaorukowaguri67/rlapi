@@ -593,12 +593,12 @@ func peakBridge(method, playerID string, payload interface{}) (output []byte, re
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 131073))
+	if err != nil || len(data) > 131072 {
+		return nil, fmt.Errorf("invalid peak bridge response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("peak bridge returned HTTP %d: %s", resp.StatusCode, string(data))
+		return nil, fmt.Errorf("peak bridge returned HTTP %d", resp.StatusCode)
 	}
 	return data, nil
 }
