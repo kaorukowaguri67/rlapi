@@ -106,3 +106,24 @@ func TestShutdownPersistenceHasBoundedContext(t *testing.T) {
  _,_,commits:=f.snapshot()
  if !a.persistPending||a.refreshToken!="new"||commits!=0 {t.Fatal("cancelled save lost credential")}
 }
+
+// A crash after Epic issues a replacement refresh token but before D1
+// confirms its commit cannot be repaired by reading the old stored token.
+// Preserve this explicit failure boundary rather than claiming recovery.
+func TestCrashBeforeCredentialCommitDoesNotInventRecovery(t *testing.T) {
+ f:=&leaseFixture{saved:"old",account:"owner"}
+ bridgeFixture(t,f)
+ // Model the process dying immediately after rotation, without committing.
+ dying:=App{refreshToken:"new",pendingPrevious:"old",accountID:"owner",persistPending:true}
+ if !dying.persistPending {t.Fatal("rotation should remain pending")}
+ restarted:=App{accountID:"owner"}
+ if err:=restarted.acquireRotationLocked();err!=nil {t.Fatal(err)}
+ if restarted.refreshToken!="old" {
+  t.Fatal("restart must use only the last durably saved credential")
+ }
+ restarted.releaseRotationLocked()
+ saved,active,commits:=f.snapshot()
+ if saved!="old"||active!=""||commits!=0 {
+  t.Fatal("crash simulation unexpectedly changed durable credentials")
+ }
+}
