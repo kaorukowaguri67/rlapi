@@ -81,6 +81,7 @@ func NewEGS() *EGS {
 	return &EGS{
 		client: &http.Client{
 			Timeout: 30 * time.Second,
+            CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
