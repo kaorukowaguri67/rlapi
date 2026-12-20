@@ -90,3 +90,18 @@ func TestReadSavedRefreshTokenRequiresConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestRedactedOAuthErrorsStillTriggerInvalidRefreshRecovery(t *testing.T) {
+ for _,code:=range []string{"invalid_grant","invalid_refresh_token","refresh_token_not_found","refresh_token_expired"} {
+  t.Run(code,func(t *testing.T){
+   err:=errors.New("EOS authentication failed: 400 Bad Request: "+code)
+   if !invalidRefresh(err) {t.Fatalf("lost refresh rejection classification for %s",code)}
+   a:=&App{refreshToken:"expired",accessToken:"still-valid"}
+   _=a.rejectedRefreshLocked(savedCredential("rotated"))
+   if a.refreshToken!="rotated"||a.manualRequired {t.Fatal("recovery failed to adopt authoritative token")}
+  })
+ }
+ if invalidRefresh(errors.New("EOS authentication failed: 502 Bad Gateway: provider_error")) {
+  t.Fatal("transient provider errors must not be treated as invalid credentials")
+ }
+}
