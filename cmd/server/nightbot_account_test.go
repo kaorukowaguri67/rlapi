@@ -18,6 +18,10 @@ func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
 		t.Fatalf("same account: got %v", err)
 	}
 
+	if _, err := loadNightbotAccountConfig(""); !errors.Is(err, errNightbotAccountConflict) {
+		t.Fatalf("unknown primary account must fail closed: %v", err)
+	}
+
 	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "nightbot-secondary")
 	cfg, err := loadNightbotAccountConfig("primary")
 	if err != nil {
