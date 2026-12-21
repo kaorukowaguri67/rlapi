@@ -37,6 +37,7 @@ jobs:
           if-no-files-found: error
 
       - name: Report upload outcome to owner panel
+        continue-on-error: true
         if: always() && vars.BACKUP_RECEIPTS_ENABLED == 'true'
         env:
           JOB_RESULT: ${{ job.status }}
