@@ -56,9 +56,12 @@ class ApiHealthMonitorTests(unittest.TestCase):
     def test_board_validation(self):
         self.assertTrue(valid_board(self.board(),11,self.now))
         self.assertFalse(valid_board(self.board(),10,self.now))
+        self.assertFalse(valid_board(dict(self.board(),playlist=True),1,self.now))
         self.assertFalse(valid_board(dict(self.board(),stale=True),11,self.now))
         self.assertFalse(valid_board(self.board(),11,self.now+timedelta(minutes=4)))
         self.assertFalse(valid_board(dict(self.board(),groups=[]),11,self.now))
+        self.assertFalse(valid_board(dict(self.board(),groups=[None]),11,self.now))
+        self.assertFalse(valid_board(dict(self.board(),groups=[{"players":[{"position":1,"mmr":1700},{"position":1,"mmr":1600}]}]),11,self.now))
         self.assertFalse(valid_board(dict(self.board(),groups=[{"players":[{"position":0,"mmr":1700}]}]),11,self.now))
 
     def test_auxiliary_retries_only_failed_endpoints(self):
