@@ -11,34 +11,8 @@ import (
  "time"
  "github.com/dank/rlapi"
 )
-var nbStatsEpicID=regexp.MustCompile(`^[a-fA-F0-9]{32}package main
-import (
- "context"
- "crypto/subtle"
- "encoding/json"
- "io"
- "math"
- "net/http"
- "os"
- "regexp"
- "time"
- "github.com/dank/rlapi"
-)
-)
-var nbStatsSteamID=regexp.MustCompile(`^7656119[0-9]{10}package main
-import (
- "context"
- "crypto/subtle"
- "encoding/json"
- "io"
- "math"
- "net/http"
- "os"
- "regexp"
- "time"
- "github.com/dank/rlapi"
-)
-)
+var nbStatsEpicID=regexp.MustCompile(`^[a-fA-F0-9]{32}$`)
+var nbStatsSteamID=regexp.MustCompile(`^7656119[0-9]{10}$`)
 type nbStatsRequest struct{Platform string `json:"platform"`; ID string `json:"id"`}
 func registerNightbotStats(mux *http.ServeMux,app *App){
  if os.Getenv("NIGHTBOT_ENABLED")!="true" {return}
