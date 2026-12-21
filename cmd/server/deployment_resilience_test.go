@@ -83,3 +83,41 @@ func TestStatsRefreshFailurePreservesVerifiedSnapshotAndBacksOff(t *testing.T) {
   t.Fatal("repeated requests during cooldown must not trigger additional refreshes")
  }
 }
+
+// A failed refresh must never replace a verified snapshot; recovery must.
+func TestStatsRecoveryPublishesFreshSnapshotAfterFailure(t *testing.T) {
+ previous := &statsSnapshot{fetchedAt: time.Now().Add(-time.Hour)}
+ fresh := &statsSnapshot{fetchedAt: time.Now().UTC()}
+ a := &App{}
+ a.stats.snapshot = previous
+ attempts := 0
+ fetch := func() (*statsSnapshot, error) {
+  attempts++
+  if attempts == 1 { return nil, context.DeadlineExceeded }
+  return fresh, nil
+ }
+
+ got, stale, err := a.sharedStatsWithFetcher(context.Background(), fetch)
+ if err != nil || got != previous || !stale {
+  t.Fatalf("failure should retain stale snapshot: stale=%v err=%v", stale, err)
+ }
+ a.stats.mu.Lock()
+ if a.stats.failures != 1 || !a.stats.retryAt.After(time.Now()) {
+  a.stats.mu.Unlock()
+  t.Fatal("failed refresh must schedule retry")
+ }
+ // Simulate the recovery deadline passing without waiting 15 seconds.
+ a.stats.retryAt = time.Now().Add(-time.Second)
+ a.stats.mu.Unlock()
+
+ got, stale, err = a.sharedStatsWithFetcher(context.Background(), fetch)
+ if err != nil || got != fresh || stale {
+  t.Fatalf("recovered refresh must publish fresh snapshot: stale=%v err=%v", stale, err)
+ }
+ a.stats.mu.Lock()
+ defer a.stats.mu.Unlock()
+ if a.stats.snapshot != fresh || a.stats.failures != 0 || !a.stats.retryAt.IsZero() || a.stats.lastErr != nil {
+  t.Fatal("successful refresh must reset failure state and publish verified snapshot")
+ }
+ if attempts != 2 { t.Fatalf("expected two upstream fetch attempts, got %d", attempts) }
+}
