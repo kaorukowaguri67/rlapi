@@ -84,6 +84,7 @@ func TestStatsRefreshFailurePreservesVerifiedSnapshotAndBacksOff(t *testing.T) {
  }
 }
 
+// A failed refresh must never replace a verified snapshot; recovery must.
 func TestStatsRecoveryPublishesFreshSnapshotAfterFailure(t *testing.T) {
  previous := &statsSnapshot{fetchedAt: time.Now().Add(-time.Hour)}
  fresh := &statsSnapshot{fetchedAt: time.Now().UTC()}
