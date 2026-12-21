@@ -8,7 +8,7 @@ import (
 
 func TestNightbotSessionRejectsMissingOrExpiredCredentials(t *testing.T) {
 	var s nightbotSession
-	if err := s.connect(nightbotAccountConfig{}); !errors.Is(err, errNightbotAccountNotConfigured) {
+	if err := s.connect(nightbotAccountConfig{}, "0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountNotConfigured) {
 		t.Fatalf("missing credentials: %v", err)
 	}
 	cfg := nightbotAccountConfig{
@@ -16,11 +16,28 @@ func TestNightbotSessionRejectsMissingOrExpiredCredentials(t *testing.T) {
 		AccessToken: "test-token",
 		ExpiresAt:   time.Now().Add(-time.Minute),
 	}
-	if err := s.connect(cfg); !errors.Is(err, errNightbotSessionExpired) {
+	if err := s.connect(cfg, "0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotSessionExpired) {
 		t.Fatalf("expired credentials: %v", err)
 	}
 	if s.rpc != nil || s.accountID != "" {
 		t.Fatal("rejected credentials must not create a session")
 	}
 	s.close()
+}
+
+func TestNightbotSessionRejectsPrimaryAccountReuse(t *testing.T) {
+	var s nightbotSession
+	cfg := nightbotAccountConfig{
+		AccountID:   "fedcba9876543210fedcba9876543210",
+		AccessToken: "test-token",
+		ExpiresAt:   time.Now().Add(time.Hour),
+	}
+	for _, primary := range []string{"", "invalid", "FEDCBA9876543210FEDCBA9876543210"} {
+		if err := s.connect(cfg, primary); !errors.Is(err, errNightbotAccountConflict) {
+			t.Fatalf("primary account %q: expected conflict, got %v", primary, err)
+		}
+		if s.rpc != nil || s.accountID != "" {
+			t.Fatal("rejected credentials must not create a session")
+		}
+	}
 }
