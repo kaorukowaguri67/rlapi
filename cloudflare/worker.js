@@ -125,7 +125,7 @@ async function historyPage(db,player,cursor){
   }
  }
  if(known===high){
-  const latest=await Promise.all([10,11,13].map(mode=>db.prepare("SELECT playlist_id,observed_at,last_confirmed_at FROM mmr_history WHERE player_id=? AND playlist_id=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode).first()));
+  const latest=await Promise.all([10,11,13].map(mode=>db.prepare("SELECT playlist_id,observed_at,last_confirmed_at FROM mmr_history WHERE player_id=? AND playlist_id=? AND id<=? ORDER BY observed_at DESC,id DESC LIMIT 1").bind(player,mode,high).first()));
   return {...meta,unchanged:true,latest:latest.filter(Boolean)};
  }
  const {results}=await db.prepare("SELECT "+fields+" FROM mmr_history WHERE player_id=? AND (observed_at,id)>(?,?) AND id<=? ORDER BY observed_at,id LIMIT 1001").bind(player,at,id,high).all();
@@ -818,6 +818,8 @@ export default {
           if(url.searchParams.has("cursor")){
             const cursor=url.searchParams.get("cursor");
             if(cursor&&!/^\d{1,16}(?:(?:\.\d{1,16}){1,2})?$/.test(cursor))return json({error:"Invalid cursor"},400);
+            const parts=cursor?cursor.split(".").map(Number):[];
+            if(!parts.every(Number.isSafeInteger)||(parts.length===3&&parts[1]>parts[2]))return json({error:"Invalid cursor"},400);
             return json(await historyPage(env.DB,player,cursor));
           }
           const result=await env.DB.prepare("SELECT playlist_id,mmr,observed_at,last_confirmed_at,"+historyKeys.join(",")+" FROM mmr_history WHERE player_id=? ORDER BY observed_at DESC,id DESC LIMIT 10001").bind(player).all();
