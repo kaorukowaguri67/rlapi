@@ -9,6 +9,7 @@ import (
 func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
 	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "")
 	t.Setenv("NIGHTBOT_EPIC_ACCESS_TOKEN", "")
+	t.Setenv("NIGHTBOT_EPIC_ACCESS_EXPIRES_AT", "")
 	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountNotConfigured) {
 		t.Fatalf("missing credentials: got %v", err)
 	}
