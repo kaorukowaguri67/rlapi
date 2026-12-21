@@ -1,0 +1,71 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dank/rlapi"
+)
+
+var errNightbotSessionExpired = errors.New("dedicated Nightbot session expired")
+
+// nightbotSession owns a separate PsyNet connection. It must never reference
+// App.rpc, App.mu, or the website's refresh credentials.
+type nightbotSession struct {
+	mu sync.Mutex
+	rpc *rlapi.PsyNetRPC
+	accountID string
+	expiresAt time.Time
+}
+
+func (s *nightbotSession) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rpc != nil {
+		_ = s.rpc.Close()
+		s.rpc = nil
+	}
+	s.accountID = ""
+	s.expiresAt = time.Time{}
+}
+
+// connect requires a separately authorized, still-valid access token.
+// Token renewal is intentionally out of scope: expired sessions fail closed.
+func (s *nightbotSession) connect(cfg nightbotAccountConfig, expiresAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !nightbotAccountIDPattern.MatchString(cfg.AccountID) || strings.TrimSpace(cfg.AccessToken) == "" {
+		return errNightbotAccountNotConfigured
+	}
+	if !time.Now().Add(30*time.Second).Before(expiresAt) {
+		return errNightbotSessionExpired
+	}
+	if s.rpc != nil {
+		_ = s.rpc.Close()
+		s.rpc = nil
+	}
+	s.accountID = ""
+	s.expiresAt = time.Time{}
+	psynet := rlapi.NewPsyNet()
+	version := os.Getenv("RL_GAME_VERSION")
+	feature := os.Getenv("RL_FEATURE_SET")
+	secret := os.Getenv("RL_BUILD_SECRET")
+	if version != "" || feature != "" || secret != "" {
+		if version == "" || feature == "" || secret == "" {
+			return errors.New("incomplete PsyNet build configuration")
+		}
+		psynet.SetVersion(version, feature)
+		psynet.SetBuildSecret(secret)
+	}
+	rpc, err := psynet.AuthPlayer(cfg.AccessToken, cfg.AccountID, "")
+	if err != nil {
+		return err
+	}
+	s.rpc = rpc
+	s.accountID = cfg.AccountID
+	s.expiresAt = expiresAt
+	return nil
+}
