@@ -14,7 +14,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def request(url, secret=None, payload=None, timeout=55):
-    headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+    # Identify this service explicitly. The default urllib identity receives
+    # Cloudflare 1010 before the receipt handler sees the request.
+    headers = {
+        "User-Agent": "RLAPI-Observer/1.0 (+https://github.com/kaorukowaguri67/rlapi)",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache",
+    }
     if secret:
         headers["Authorization"] = "Bearer " + secret
     data = None
