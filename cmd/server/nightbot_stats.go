@@ -31,6 +31,7 @@ func registerNightbotStats(mux *http.ServeMux,app *App){
   var platform rlapi.Platform
   switch req.Platform {case "epic":platform=rlapi.PlatformEpic;case "steam":platform=rlapi.PlatformSteam;default:http.Error(w,"unsupported platform",400);return}
   if (req.Platform=="epic"&&!nbStatsEpicID.MatchString(req.ID))||(req.Platform=="steam"&&!nbStatsSteamID.MatchString(req.ID)) {http.Error(w,"invalid ID",400);return}
+  release,ok:=acquireNightbotBudget(w);if !ok{return};defer release()
   app.mu.Lock()
   if err:=app.ensureAuthLocked();err!=nil {app.mu.Unlock();http.Error(w,"stats unavailable",503);return}
   ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
