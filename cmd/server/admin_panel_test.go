@@ -25,7 +25,7 @@ func TestAdminControlCenterRequiresOwnerPassword(t *testing.T) {
    if w.Code!=tc.status{t.Fatalf("status = %d, want %d",w.Code,tc.status)}
    if tc.status==http.StatusOK{
     body:=w.Body.String()
-    for _,needle:=range []string{"Control Center","/auth/status","/health","Nightbot","/debug"}{
+    for _,needle:=range []string{"Control Center","/auth/status","/health","Nightbot","/debug","start-auth","complete-auth","/auth/start","/auth/complete"}{
      if !strings.Contains(body,needle){t.Errorf("admin page missing %q",needle)}
     }
     if !strings.Contains(w.Header().Get("Cache-Control"),"no-store"){t.Error("admin page must not be cached")}
