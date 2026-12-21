@@ -66,6 +66,14 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "invalid ID", 400)
 			return
 		}
+		// Until a dedicated authenticated RPC client exists, never allow optional
+		// Nightbot traffic to borrow the live website connection by default.
+		// Explicit opt-in is only for isolated development environments.
+		if os.Getenv("NIGHTBOT_ALLOW_SHARED_RPC") != "true" {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "isolated Nightbot RPC not configured", http.StatusServiceUnavailable)
+			return
+		}
 		// The main website's refresh takes precedence over optional Nightbot traffic.
 		// This is a nonblocking check; never wait on the shared stats cache mutex.
 		if !app.stats.mu.TryLock() {
