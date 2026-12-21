@@ -91,6 +91,22 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
 			return
 		}
+		// Recheck after acquiring the application lock: a primary refresh
+		// may have started between the first admission check and now.
+		if !app.stats.mu.TryLock() {
+			app.mu.Unlock()
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
+		mainRefreshNow := app.stats.inFlight != nil
+		app.stats.mu.Unlock()
+		if mainRefreshNow {
+			app.mu.Unlock()
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
 		if err := app.ensureAuthLocked(); err != nil {
 			app.mu.Unlock()
 			http.Error(w, "stats unavailable", 503)
