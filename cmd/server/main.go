@@ -2195,17 +2195,8 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
   ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
   defer cancel()
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
-  // Do not block termination on a slow remote dependency.
-  if app.mu.TryLock(){
-   if app.persistPending {
-    app.persistRetry=time.Time{}
-    saveCtx,saveCancel:=context.WithTimeout(context.Background(),5*time.Second)
-    app.persistLockedContext(saveCtx)
-    saveCancel()
-   }
-   if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
-   app.releaseSessionLocked()
-   app.mu.Unlock()
+  if err := app.drainAuth(ctx); err != nil {
+   log.Printf("Authentication shutdown incomplete: %v", err)
   }
  }()
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
