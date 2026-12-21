@@ -714,14 +714,19 @@ export default {
       return json({error:"Method not allowed"},405);
     }
     if(url.pathname==="/internal/backup-receipt"){
-      if(!env.BACKUP_RECEIPT_SECRET||request.headers.get("Authorization")!=="Bearer "+env.BACKUP_RECEIPT_SECRET)return json({error:"Unauthorized"},401);
-      if(request.method!=="POST")return json({error:"Method not allowed"},405);
+      const receipt=(body,status)=>{
+        const response=json(body,status);
+        response.headers.set("X-RLAPI-Receipt","v1");
+        return response;
+      };
+      if(!env.BACKUP_RECEIPT_SECRET||request.headers.get("Authorization")!=="Bearer "+env.BACKUP_RECEIPT_SECRET)return receipt({error:"Unauthorized"},401);
+      if(request.method!=="POST")return receipt({error:"Method not allowed"},405);
       try{
         const {status}=await request.json();
-        if(!["ok","failed"].includes(status))return json({error:"Invalid status"},400);
+        if(!["ok","failed"].includes(status))return receipt({error:"Invalid status"},400);
         await recordCollectorHealth(env.DB,"backup",Math.floor(Date.now()/1000),status);
-        return json({success:true});
-      }catch{return json({error:"Receipt unavailable"},503);}
+        return receipt({success:true});
+      }catch{return receipt({error:"Receipt unavailable"},503);}
     }
     if(url.pathname==="/internal/collector-health"||url.pathname==="/internal/monitor"){
       const probe=url.pathname==="/internal/monitor";
