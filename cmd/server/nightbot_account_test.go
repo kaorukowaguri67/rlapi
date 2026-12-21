@@ -8,13 +8,13 @@ import (
 func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
 	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "")
 	t.Setenv("NIGHTBOT_EPIC_ACCESS_TOKEN", "")
-	if _, err := loadNightbotAccountConfig("primary"); !errors.Is(err, errNightbotAccountNotConfigured) {
+	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountNotConfigured) {
 		t.Fatalf("missing credentials: got %v", err)
 	}
 
-	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "PRIMARY")
+	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "0123456789ABCDEF0123456789ABCDEF")
 	t.Setenv("NIGHTBOT_EPIC_ACCESS_TOKEN", "dedicated-test-token")
-	if _, err := loadNightbotAccountConfig("primary"); !errors.Is(err, errNightbotAccountConflict) {
+	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountConflict) {
 		t.Fatalf("same account: got %v", err)
 	}
 
@@ -22,12 +22,17 @@ func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
 		t.Fatalf("unknown primary account must fail closed: %v", err)
 	}
 
-	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "nightbot-secondary")
-	cfg, err := loadNightbotAccountConfig("primary")
+	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "not-an-epic-id")
+	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountInvalid) {
+		t.Fatalf("invalid Epic account ID accepted: %v", err)
+	}
+
+	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "fedcba9876543210fedcba9876543210")
+	cfg, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatalf("separate account rejected: %v", err)
 	}
-	if cfg.AccountID != "nightbot-secondary" || cfg.AccessToken != "dedicated-test-token" {
+	if cfg.AccountID != "fedcba9876543210fedcba9876543210" || cfg.AccessToken != "dedicated-test-token" {
 		t.Fatal("dedicated credentials not returned")
 	}
 }
