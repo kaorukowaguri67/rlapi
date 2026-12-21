@@ -1,0 +1,47 @@
+package main
+
+import (
+ "net/http"
+ "net/http/httptest"
+ "strings"
+ "testing"
+)
+
+func TestAdminControlCenterRequiresOwnerPassword(t *testing.T) {
+ t.Setenv("WEBADMIN_PASSWORD","admin-test-secret")
+ mux:=http.NewServeMux()
+ registerAdminControlCenter(mux)
+ for _,tc:=range []struct{name,method,user,pass string;status int}{
+  {"no credentials","GET","","",http.StatusUnauthorized},
+  {"wrong password","GET","owner","wrong",http.StatusUnauthorized},
+  {"valid credentials","GET","owner","admin-test-secret",http.StatusOK},
+  {"post not allowed","POST","owner","admin-test-secret",http.StatusMethodNotAllowed},
+ } {
+  t.Run(tc.name,func(t *testing.T){
+   req:=httptest.NewRequest(tc.method,"https://example.test/admin",nil)
+   if tc.user!=""{req.SetBasicAuth(tc.user,tc.pass)}
+   w:=httptest.NewRecorder()
+   mux.ServeHTTP(w,req)
+   if w.Code!=tc.status{t.Fatalf("status = %d, want %d",w.Code,tc.status)}
+   if tc.status==http.StatusOK{
+    body:=w.Body.String()
+    for _,needle:=range []string{"Control Center","/auth/status","/health","Nightbot","/debug"}{
+     if !strings.Contains(body,needle){t.Errorf("admin page missing %q",needle)}
+    }
+    if !strings.Contains(w.Header().Get("Cache-Control"),"no-store"){t.Error("admin page must not be cached")}
+   }
+  })
+ }
+}
+
+func TestAdminControlCenterRejectsCrossSiteRequest(t *testing.T) {
+ t.Setenv("WEBADMIN_PASSWORD","admin-test-secret")
+ mux:=http.NewServeMux()
+ registerAdminControlCenter(mux)
+ req:=httptest.NewRequest("GET","https://example.test/admin",nil)
+ req.SetBasicAuth("owner","admin-test-secret")
+ req.Header.Set("Sec-Fetch-Site","cross-site")
+ w:=httptest.NewRecorder()
+ mux.ServeHTTP(w,req)
+ if w.Code!=http.StatusForbidden{t.Fatalf("status = %d, want 403",w.Code)}
+}
