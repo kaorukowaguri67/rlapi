@@ -71,7 +71,12 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			return
 		}
 		defer release()
-		app.mu.Lock()
+		// Nightbot is low priority: never queue behind the main API's mutex.
+		if !app.mu.TryLock() {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
 		if err := app.ensureAuthLocked(); err != nil {
 			app.mu.Unlock()
 			http.Error(w, "stats unavailable", 503)
