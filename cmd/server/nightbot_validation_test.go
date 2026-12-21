@@ -18,6 +18,10 @@ func TestNightbotRejectsInvalidIdentityBeforeRPC(t *testing.T) {
 		want       int
 	}{
 		{"malformed json", "{", 400},
+		{"oversized request", `{"kind":"epic_id","value":"` + strings.Repeat("a", 1100) + `"}`, 400},
+		{"null body", "null", 400},
+		{"empty body", "", 400},
+
 		{"unknown field", `{"kind":"epic_id","value":"abc","extra":true}`, 400},
 		{"multiple objects", `{"kind":"epic_id","value":"abc"}{}`, 400},
 		{"bad epic id", `{"kind":"epic_id","value":"not-an-id"}`, 400},
@@ -50,6 +54,10 @@ func TestNightbotRejectsInvalidStatsBeforeRPC(t *testing.T) {
 		want       int
 	}{
 		{"malformed json", "{", 400},
+		{"oversized request", `{"platform":"epic","id":"` + strings.Repeat("a", 1100) + `"}`, 400},
+		{"null body", "null", 400},
+		{"empty body", "", 400},
+
 		{"unknown field", `{"platform":"epic","id":"abc","extra":true}`, 400},
 		{"multiple objects", `{"platform":"epic","id":"abc"}{}`, 400},
 		{"bad epic id", `{"platform":"epic","id":"abc"}`, 400},
