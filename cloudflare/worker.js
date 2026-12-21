@@ -156,10 +156,11 @@ async function historyRange(db,player,from,to,cursor){
 async function ensureAuthLease(db) {
   await db.prepare("CREATE TABLE IF NOT EXISTS auth_refresh_lock (id INTEGER PRIMARY KEY, locked_until INTEGER NOT NULL, lock_token TEXT NOT NULL)").run();
 }
-async function acquireAuthLease(db) {
+async function acquireAuthLease(db,session="") {
+  if (!validAuthString(session,true) || session.length>100) return null;
   await ensureAuthLease(db);
   const id = crypto.randomUUID();
-  const row = await db.prepare("INSERT INTO auth_refresh_lock (id,locked_until,lock_token) VALUES (1,unixepoch()+120,?) ON CONFLICT(id) DO UPDATE SET locked_until=excluded.locked_until, lock_token=excluded.lock_token WHERE auth_refresh_lock.locked_until <= unixepoch() RETURNING lock_token").bind(id).first();
+  const row = await db.prepare("INSERT INTO auth_refresh_lock (id,locked_until,lock_token) SELECT 1,unixepoch()+120,? WHERE COALESCE((SELECT lock_token FROM auth_refresh_lock WHERE id=2 AND locked_until>unixepoch()),'')=? ON CONFLICT(id) DO UPDATE SET locked_until=excluded.locked_until, lock_token=excluded.lock_token WHERE auth_refresh_lock.locked_until <= unixepoch() RETURNING lock_token").bind(id,session).first();
   return row ? id : null;
 }
 async function releaseAuthLease(db,id) {
@@ -168,8 +169,23 @@ async function releaseAuthLease(db,id) {
 const validAuthString = (v,empty=false) => typeof v==="string" && v.length<=8192 && (empty ? v==="" || !!v.trim() : !!v.trim());
 async function handleAuthLease(db, body) {
   if (!body || typeof body !== "object") return {status:400,error:"Invalid request"};
+  // Row 2 owns the live connection independently of short rotations in row 1.
+  if (body.action==="session-acquire") {
+    await ensureAuthLease(db);
+    const id=crypto.randomUUID();
+    const row=await db.prepare("INSERT INTO auth_refresh_lock (id,locked_until,lock_token) SELECT 2,unixepoch()+120,? WHERE NOT EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id=1 AND locked_until>unixepoch()) ON CONFLICT(id) DO UPDATE SET locked_until=excluded.locked_until, lock_token=excluded.lock_token WHERE auth_refresh_lock.locked_until<=unixepoch() RETURNING lock_token").bind(id).first();
+    return row ? {success:true,lease:id} : {status:409,error:"Session owned"};
+  }
+  if (body.action==="session-renew" || body.action==="session-release") {
+    if (!validAuthString(body.lease) || body.lease.length>100) return {status:400,error:"Invalid session"};
+    const sql=body.action==="session-renew"
+      ? "UPDATE auth_refresh_lock SET locked_until=unixepoch()+120 WHERE id=2 AND lock_token=? AND locked_until>unixepoch()"
+      : "DELETE FROM auth_refresh_lock WHERE id=2 AND lock_token=?";
+    const result=await db.prepare(sql).bind(body.lease).run();
+    return result.meta?.changes===1 ? {success:true} : {status:409,error:"Session lost"};
+  }
   if (body.action==="acquire") {
-    const lease=await acquireAuthLease(db);
+    const lease=await acquireAuthLease(db,body.session);
     if (!lease) return {status:409,error:"Credential rotation in progress"};
     try {
       const saved=await db.prepare("SELECT account_id, refresh_token, eos_refresh_token FROM service_auth WHERE id=1").first();
@@ -656,7 +672,7 @@ export default {
         if (!fields.some(field => typeof body?.[field] === "string" && body[field].length > 0)) return json({error:"No authentication credentials provided"},400);
         try {
           await ensureAuthLease(env.DB);
-          const saved=await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) SELECT 1, ?, ?, ?, ?, ?, ?, unixepoch() WHERE NOT EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id=1 AND locked_until>unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
+          const saved=await env.DB.prepare("INSERT INTO service_auth (id, account_id, device_id, device_secret, epic_refresh_token, eos_refresh_token, refresh_token, updated_at) SELECT 1, ?, ?, ?, ?, ?, ?, unixepoch() WHERE NOT EXISTS (SELECT 1 FROM auth_refresh_lock WHERE id IN (1,2) AND locked_until>unixepoch()) ON CONFLICT(id) DO UPDATE SET account_id = COALESCE(excluded.account_id, service_auth.account_id), device_id = COALESCE(excluded.device_id, service_auth.device_id), device_secret = COALESCE(excluded.device_secret, service_auth.device_secret), epic_refresh_token = COALESCE(excluded.epic_refresh_token, service_auth.epic_refresh_token), eos_refresh_token = COALESCE(excluded.eos_refresh_token, service_auth.eos_refresh_token), refresh_token = COALESCE(NULLIF(excluded.refresh_token, ''), service_auth.refresh_token), updated_at = unixepoch()").bind(body.account_id ?? null,body.device_id ?? null,body.device_secret ?? null,body.epic_refresh_token ?? null,body.eos_refresh_token ?? null,body.refresh_token ?? "").run();
           if(!saved.success||saved.meta?.changes!==1)return json({error:"Storage unconfirmed"},503);
           return json({success:true,message:"Authentication credentials saved"});
         } catch(error) {return json({success:false,error:"Storage unavailable"},500);}
