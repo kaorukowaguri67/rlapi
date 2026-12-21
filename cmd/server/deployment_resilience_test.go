@@ -53,3 +53,33 @@ func TestDisconnectedStatsRetainsLastVerifiedSnapshotDuringCooldown(t *testing.T
   t.Fatal("cached fallback must not change upstream failure count")
  }
 }
+
+func TestStatsRefreshFailurePreservesVerifiedSnapshotAndBacksOff(t *testing.T) {
+ previousPlayerID := rankPlayerID
+ rankPlayerID = "invalid-player-id"
+ defer func() { rankPlayerID = previousPlayerID }()
+
+ previous := &statsSnapshot{fetchedAt: time.Now().Add(-time.Hour)}
+ a := &App{}
+ a.stats.snapshot = previous
+
+ got, stale, err := a.sharedStats(context.Background())
+ if err != nil || got != previous || !stale {
+  t.Fatalf("expected last verified stats after refresh failure: stale=%v err=%v", stale, err)
+ }
+ a.stats.mu.Lock()
+ retryAt, failures := a.stats.retryAt, a.stats.failures
+ a.stats.mu.Unlock()
+ if failures != 1 || !retryAt.After(time.Now()) {
+  t.Fatalf("expected first refresh failure to schedule a retry: failures=%d retry=%v", failures, retryAt)
+ }
+ got, stale, err = a.sharedStats(context.Background())
+ if err != nil || got != previous || !stale {
+  t.Fatalf("expected stale fallback during cooldown: stale=%v err=%v", stale, err)
+ }
+ a.stats.mu.Lock()
+ defer a.stats.mu.Unlock()
+ if a.stats.failures != failures || !a.stats.retryAt.Equal(retryAt) {
+  t.Fatal("repeated requests during cooldown must not trigger additional refreshes")
+ }
+}
