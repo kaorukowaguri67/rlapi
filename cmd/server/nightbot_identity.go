@@ -73,6 +73,14 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 			http.Error(w, "unsupported identity type", 400)
 			return
 		}
+		// Until a dedicated authenticated RPC client exists, never allow optional
+		// Nightbot traffic to borrow the live website connection by default.
+		// Explicit opt-in is only for isolated development environments.
+		if os.Getenv("NIGHTBOT_ALLOW_SHARED_RPC") != "true" {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "isolated Nightbot RPC not configured", http.StatusServiceUnavailable)
+			return
+		}
 		// Identity verification is also low priority: do not contend with an
 		// in-flight main-site stats refresh.
 		if !app.stats.mu.TryLock() {
