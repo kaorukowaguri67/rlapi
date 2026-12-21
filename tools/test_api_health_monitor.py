@@ -53,6 +53,16 @@ class ApiHealthMonitorTests(unittest.TestCase):
         self.assertFalse(valid_rank("Rank unavailable"))
         self.assertFalse(valid_rank("1s: C I | 994 MMR | WS: -3"))
 
+    def test_rank_payload_integrity(self):
+        valid = "1s: C I Div IV | 994 MMR | WS: +3 | 2s: GC II Div I | 1599 MMR | WS: -4"
+        self.assertTrue(valid_rank(valid))
+        self.assertTrue(valid_rank("1s: U | 0 MMR | WS: +0 | 2s: SSL | 2000 MMR | WS: +1"))
+        for before, after in (("994", "-1"), ("1599", "10001"), ("Div IV", "Div V"),
+                              ("C I Div IV", "Unknown"), ("+3", "bad"),
+                              (" | 2s: ", " | 2s: 2s: "), ("-4", "-4 truncated")):
+            with self.subTest(after=after):
+                self.assertFalse(valid_rank(valid.replace(before, after)))
+
     def test_board_validation(self):
         self.assertTrue(valid_board(self.board(),11,self.now))
         self.assertFalse(valid_board(self.board(),10,self.now))

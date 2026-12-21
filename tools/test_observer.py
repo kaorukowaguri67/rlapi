@@ -56,7 +56,11 @@ class ReceiptClassification(unittest.TestCase):
         headers = Message()
         headers["Content-Type"] = "application/json; charset=utf-8"
         error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
-        self.assertEqual(receipt_error_class(error), "worker-json")
+        self.assertEqual(receipt_error_class(error), "unmarked-json")
+        headers["X-RLAPI-Receipt"] = "v1"
+        self.assertEqual(receipt_error_class(error), "receipt-route-marked")
+        headers["cf-mitigated"] = "challenge"
+        self.assertEqual(receipt_error_class(error), "challenge-marked")
 
     def test_edge_response_class(self):
         for content_type in ("text/html", "text/plain", ""):
@@ -65,4 +69,4 @@ class ReceiptClassification(unittest.TestCase):
                 if content_type:
                     headers["Content-Type"] = content_type
                 error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
-                self.assertEqual(receipt_error_class(error), "non-json-edge-or-proxy")
+                self.assertEqual(receipt_error_class(error), "unmarked-other")
