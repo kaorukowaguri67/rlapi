@@ -8,11 +8,37 @@ import (
  "net/http"
  "os"
  "regexp"
- "strings"
  "time"
  "github.com/dank/rlapi"
 )
-var nbStatsID=regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var nbStatsEpicID=regexp.MustCompile(`^[a-fA-F0-9]{32}package main
+import (
+ "context"
+ "crypto/subtle"
+ "encoding/json"
+ "io"
+ "math"
+ "net/http"
+ "os"
+ "regexp"
+ "time"
+ "github.com/dank/rlapi"
+)
+)
+var nbStatsSteamID=regexp.MustCompile(`^7656119[0-9]{10}package main
+import (
+ "context"
+ "crypto/subtle"
+ "encoding/json"
+ "io"
+ "math"
+ "net/http"
+ "os"
+ "regexp"
+ "time"
+ "github.com/dank/rlapi"
+)
+)
 type nbStatsRequest struct{Platform string `json:"platform"`; ID string `json:"id"`}
 func registerNightbotStats(mux *http.ServeMux,app *App){
  if os.Getenv("NIGHTBOT_ENABLED")!="true" {return}
@@ -30,7 +56,7 @@ func registerNightbotStats(mux *http.ServeMux,app *App){
   if dec.Decode(&extra)!=io.EOF {http.Error(w,"invalid request",400);return}
   var platform rlapi.Platform
   switch req.Platform {case "epic":platform=rlapi.PlatformEpic;case "steam":platform=rlapi.PlatformSteam;default:http.Error(w,"unsupported platform",400);return}
-  if !nbStatsID.MatchString(req.ID) {http.Error(w,"invalid ID",400);return}
+  if (req.Platform=="epic"&&!nbStatsEpicID.MatchString(req.ID))||(req.Platform=="steam"&&!nbStatsSteamID.MatchString(req.ID)) {http.Error(w,"invalid ID",400);return}
   app.mu.Lock()
   if err:=app.ensureAuthLocked();err!=nil {app.mu.Unlock();http.Error(w,"stats unavailable",503);return}
   ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
@@ -42,7 +68,7 @@ func registerNightbotStats(mux *http.ServeMux,app *App){
    var prefix string
    switch s.Playlist {case 10:prefix="1v1";case 11:prefix="2v2";case 13:prefix="3v3";default:continue}
    if math.IsNaN(s.MMR)||math.IsInf(s.MMR,0)||s.MMR<0 {continue}
-   mmr:=int(math.Round(s.MMR*20+100))
+   mmr:=int(math.Round(s.MMR))
    if mmr<0||mmr>100000 {continue}
    out[prefix+"_mmr"]=mmr
    if s.Tier>=0&&s.Tier<len(shortRankNames) {
