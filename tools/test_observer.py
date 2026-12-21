@@ -70,3 +70,21 @@ class ReceiptClassification(unittest.TestCase):
                     headers["Content-Type"] = content_type
                 error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
                 self.assertEqual(receipt_error_class(error), "unmarked-other")
+
+
+class ObserverIdentity(unittest.TestCase):
+    @patch("observer.build_opener")
+    def test_receipt_identifies_service_and_preserves_auth(self, opener):
+        from observer import NoRedirect, request
+        response = opener.return_value.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b'{"success":true}'
+        result = request("https://fixture.invalid/internal/backup-receipt",
+                         "fixture", {"status": "ok"})
+        self.assertTrue(result["success"])
+        opener.assert_called_once_with(NoRedirect)
+        sent = opener.return_value.open.call_args.args[0]
+        self.assertEqual(sent.get_method(), "POST")
+        self.assertEqual(sent.get_header("User-agent"),
+                         "RLAPI-Observer/1.0 (+https://github.com/kaorukowaguri67/rlapi)")
+        self.assertEqual(sent.get_header("Authorization"), "Bearer fixture")
