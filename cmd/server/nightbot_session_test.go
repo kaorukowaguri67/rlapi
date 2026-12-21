@@ -12,7 +12,7 @@ func TestNightbotSessionRejectsMissingOrExpiredCredentials(t *testing.T) {
 		t.Fatalf("missing credentials: %v", err)
 	}
 	cfg := nightbotAccountConfig{
-		AccountID: "fedcba9876543210fedcba9876543210",
+		AccountID:   "fedcba9876543210fedcba9876543210",
 		AccessToken: "test-token",
 	}
 	if err := s.connect(cfg, time.Now().Add(-time.Minute)); !errors.Is(err, errNightbotSessionExpired) {
