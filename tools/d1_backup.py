@@ -48,6 +48,19 @@ def preflight():
     recipient = Path(os.environ["BACKUP_PUBLIC_KEY_FILE"])
     if not recipient.is_file() or not recipient.read_bytes().strip():
         raise ValueError("missing backup recipient")
+    # Validate the recipient before exporting sensitive data. A nonempty but
+    # malformed or expired key must not cause a late failure after D1 export.
+    try:
+        inspected = subprocess.run(
+            ["gpg", "--batch", "--with-colons", "--show-keys", str(recipient)],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("invalid backup recipient") from exc
+    if not any(line.startswith(("pub:", "sub:")) and
+               len(line.split(":")) > 11 and "e" in line.split(":")[11]
+               for line in inspected.stdout.splitlines()):
+        raise ValueError("backup recipient has no encryption-capable key")
 
 
 def export(path):
