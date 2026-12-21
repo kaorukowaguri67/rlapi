@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
@@ -28,6 +29,14 @@ func TestNightbotDedicatedAccountConfiguration(t *testing.T) {
 	}
 
 	t.Setenv("NIGHTBOT_EPIC_ACCOUNT_ID", "fedcba9876543210fedcba9876543210")
+	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountExpiry) {
+		t.Fatalf("missing expiry accepted: %v", err)
+	}
+	t.Setenv("NIGHTBOT_EPIC_ACCESS_EXPIRES_AT", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339))
+	if _, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountExpiry) {
+		t.Fatalf("expired token accepted: %v", err)
+	}
+	t.Setenv("NIGHTBOT_EPIC_ACCESS_EXPIRES_AT", time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 	cfg, err := loadNightbotAccountConfig("0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatalf("separate account rejected: %v", err)
