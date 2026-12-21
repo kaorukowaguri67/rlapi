@@ -124,3 +124,23 @@ func TestNightbotDoesNotWaitForPrimaryAPILock(t *testing.T) {
 		})
 	}
 }
+
+func TestNightbotStatsYieldsToMainStatsRefresh(t *testing.T) {
+	t.Setenv("NIGHTBOT_ENABLED", "true")
+	key := "stats-very-long-secret-test-12345678"
+	t.Setenv("NIGHTBOT_STATS_KEY", key)
+	app := &App{}
+	app.stats.inFlight = make(chan struct{})
+	mux := http.NewServeMux()
+	registerNightbotStats(mux, app)
+	req := httptest.NewRequest(http.MethodPost, "/internal/nightbot/stats", strings.NewReader(`{"platform":"epic","id":"0123456789abcdef0123456789abcdef"}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("got %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") != "2" {
+		t.Fatal("missing Retry-After")
+	}
+}
