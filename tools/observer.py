@@ -53,6 +53,12 @@ def valid_report(report, now):
     return True
 
 
+def receipt_error_class(error):
+    """Classify without inspecting the response body or leaking headers."""
+    content_type = error.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    return "worker-json" if content_type == "application/json" else "non-json-edge-or-proxy"
+
+
 def check(name, test):
     start = time.monotonic()
     try:
@@ -88,9 +94,7 @@ if __name__ == "__main__":
                 print("Backup receipt HTTP status", error.code)
                 # The Worker route returns JSON with 401/400/405/503, never 403.
                 # Distinguish a non-Worker edge response without reading its body.
-                content_type = error.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                print("Backup receipt response class",
-                      "worker-json" if content_type == "application/json" else "non-json-edge-or-proxy")
+                print("Backup receipt response class", receipt_error_class(error))
                 return False
         ok = check("Backup receipt", report_receipt)
     else:
