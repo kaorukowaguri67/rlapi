@@ -8,10 +8,12 @@
 
 ## Release sequence
 
-1. Deploy the Worker first. Confirm the production lock table permits id 2. Row 1 still protects token rotation. With no live owner, legacy calls continue to work.
-2. Ship Render with PSYNET_SESSION_LEASE unset. Verify the authenticated health response and a fresh stats sample. Before enabling, arrange a controlled cutover with no legacy processes able to log in. An older binary can ignore the session lock. Keep secondary services suspended.
-3. Enable PSYNET_SESSION_LEASE=1 on all participants in the same credential store. Each store represents a single account. Verify one session, successful renewals and unchanged duplicate-login counts. During shutdown, drain requests, flush pending credentials, close the socket and then release. A crash can delay takeover by 120 seconds. An interrupted Epic rotation before durable commit can still require manual recovery.
-4. Roll back by draining enabled owners first and allowing leases to expire before restoring one legacy process. Leave the Worker compatible. Never delete a live lock. If manual recovery is necessary, use the protected /auth/manage page with the original account and check /health after completion.
+Use docs/mission-progress.md for current blockers and known-good versions. Never trigger an unfenced rolling deployment as a rehearsal.
+
+1. Verify isolated account separation, actual socket transfer, backup recovery and rollback access. Record the current Worker version, bindings, cron triggers, D1 identity and Render deployment. Stop on drift or if a secondary service could use the account.
+2. Release the compatible Worker first. Keep existing secrets and bindings. Verify legacy health, fresh data and scheduled collection before advancing. If these regress, revert to the recorded Worker version while all clients are still legacy.
+3. Before switching Render, prove a drain path that prevents legacy login overlap and keeps live traffic served. If unavailable, hold. Only after rehearsal, use PSYNET_SESSION_LEASE=1 on participating new processes. Verify a single owner through multiple renewals, no replacements, authenticated health, fresh skills, all three leaderboards and advancing D1 confirmations. Use the public monitor and read-only collector checks. A crash may delay takeover by 120 seconds. A crash between Epic rotation and durable commit may still require manual recovery.
+4. If a fenced client has started, keep the compatible Worker while draining enabled processes. Confirm sockets closed and both lease rows released or expired before restoring one known-good legacy process. Never delete locks. Revert the Worker only after all fenced clients are gone. Verify the same health checks. Never restore old credentials from a historical backup as a handoff mechanism.
 
 ## Other evidence
 
