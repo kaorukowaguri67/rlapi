@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNightbotRejectsInvalidIdentityBeforeRPC(t *testing.T) {
@@ -72,6 +73,53 @@ func TestNightbotRejectsInvalidStatsBeforeRPC(t *testing.T) {
 			mux.ServeHTTP(rec, req)
 			if rec.Code != tc.want {
 				t.Fatalf("got %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestNightbotDoesNotWaitForPrimaryAPILock(t *testing.T) {
+	t.Setenv("NIGHTBOT_ENABLED", "true")
+	identityKey := "identity-very-long-secret-test-123456"
+	statsKey := "stats-very-long-secret-test-12345678"
+	t.Setenv("NIGHTBOT_IDENTITY_KEY", identityKey)
+	t.Setenv("NIGHTBOT_STATS_KEY", statsKey)
+	nightbotBudget.Lock()
+	nightbotBudget.window = time.Now()
+	nightbotBudget.used = 0
+	nightbotBudget.Unlock()
+	app := &App{}
+	mux := http.NewServeMux()
+	registerNightbotIdentity(mux, app)
+	registerNightbotStats(mux, app)
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	cases := []struct {
+		path, key, payload string
+	}{
+		{"/internal/nightbot/identity", identityKey, `{"kind":"epic_id","value":"0123456789abcdef0123456789abcdef"}`},
+		{"/internal/nightbot/stats", statsKey, `{"platform":"epic","id":"0123456789abcdef0123456789abcdef"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.payload))
+			req.Header.Set("Authorization", "Bearer "+tc.key)
+			rec := httptest.NewRecorder()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				mux.ServeHTTP(rec, req)
+			}()
+			select {
+			case <-done:
+				if rec.Code != http.StatusTooManyRequests {
+					t.Fatalf("got %d, want 429", rec.Code)
+				}
+				if rec.Header().Get("Retry-After") != "2" {
+					t.Fatalf("missing Retry-After")
+				}
+			case <-time.After(time.Second):
+				t.Fatal("Nightbot waited on the primary API mutex")
 			}
 		})
 	}
