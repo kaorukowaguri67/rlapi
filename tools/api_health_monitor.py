@@ -1,5 +1,6 @@
 """Public read-only API check; no credentials or remote response bodies in logs."""
 import json
+import math
 import re
 import sys
 import time
@@ -12,6 +13,9 @@ def valid_live(health, data, now):
     try:
         for playlist in (10, 11, 13):
             row = next(r for r in data["Skills"] if r["Playlist"] == playlist)
+            mmr = row["MMR"]
+            if type(mmr) not in (int, float) or not math.isfinite(mmr) or not 0 <= mmr <= 10000:
+                return False
             for field, low, high in (("Tier", 0, 22), ("Division", 0, 3), ("MatchesPlayed", 0, None)):
                 value = row[field]
                 if type(value) is not int or value < low or (high is not None and value > high):
