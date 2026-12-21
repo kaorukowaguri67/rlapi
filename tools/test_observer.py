@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import patch
-from observer import valid_report, check, render
+from urllib.error import HTTPError
+from email.message import Message
+from observer import valid_report, check, render, receipt_error_class
 
 
 class Observer(unittest.TestCase):
@@ -47,3 +49,20 @@ class ObserverRender(unittest.TestCase):
             self.assertFalse(render())
             request.assert_called_once()
         sleep.assert_not_called()
+
+
+class ReceiptClassification(unittest.TestCase):
+    def test_json_response_class(self):
+        headers = Message()
+        headers["Content-Type"] = "application/json; charset=utf-8"
+        error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
+        self.assertEqual(receipt_error_class(error), "worker-json")
+
+    def test_edge_response_class(self):
+        for content_type in ("text/html", "text/plain", ""):
+            with self.subTest(content_type=content_type):
+                headers = Message()
+                if content_type:
+                    headers["Content-Type"] = content_type
+                error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
+                self.assertEqual(receipt_error_class(error), "non-json-edge-or-proxy")
