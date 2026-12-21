@@ -75,11 +75,11 @@ class Backup(unittest.TestCase):
             with patch.dict(os.environ, env, clear=True):
                 for name, records in cases:
                     with self.subTest(name=name), patch("d1_backup.subprocess.run") as run:
-                        run.return_value.stdout = "\\n".join(records)
+                        run.return_value.stdout = "\n".join(records)
                         with self.assertRaises(ValueError):
                             preflight()
                 with patch("d1_backup.subprocess.run") as run:
-                    run.return_value.stdout = "\\n".join([
+                    run.return_value.stdout = "\n".join([
                         record("pub", "", now + 86400, "sc"),
                         record("sub", "", now + 86400, "e")])
                     preflight()
