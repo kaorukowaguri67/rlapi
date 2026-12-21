@@ -174,3 +174,23 @@ func TestNightbotStatsDoesNotWaitForStatsCacheLock(t *testing.T) {
 		t.Fatal("Nightbot waited for the main stats cache mutex")
 	}
 }
+
+func TestNightbotIdentityYieldsToMainStatsRefresh(t *testing.T) {
+	t.Setenv("NIGHTBOT_ENABLED", "true")
+	key := "identity-very-long-secret-test-123456"
+	t.Setenv("NIGHTBOT_IDENTITY_KEY", key)
+	app := &App{}
+	app.stats.inFlight = make(chan struct{})
+	mux := http.NewServeMux()
+	registerNightbotIdentity(mux, app)
+	req := httptest.NewRequest(http.MethodPost, "/internal/nightbot/identity", strings.NewReader(`{"kind":"epic_id","value":"0123456789abcdef0123456789abcdef"}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("got %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") != "2" {
+		t.Fatal("missing Retry-After")
+	}
+}
