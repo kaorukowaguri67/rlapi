@@ -47,13 +47,14 @@ def valid_board(data, playlist, now):
     try:
         observed = datetime.fromisoformat(data["fetched_at"].replace("Z", "+00:00"))
         age = (now - observed).total_seconds()
-        return (data["playlist"] == playlist and data["stale"] is False and
+        return (type(data["playlist"]) is int and data["playlist"] == playlist and data["stale"] is False and
                 -30 <= age <= 180 and
                 isinstance(data["groups"], list) and len(data["groups"]) > 0 and
-                all(isinstance(group.get("players"), list) and len(group["players"]) > 0
+                all(isinstance(group, dict) and isinstance(group.get("players"), list) and len(group["players"]) > 0
                     and all(type(player.get("position")) is int and player["position"] > 0
                             and type(player.get("mmr")) is int and 0 <= player["mmr"] <= 10000
-                            for player in group["players"])
+                            for player in group["players"]) and
+                    len({player["position"] for player in group["players"]}) == len(group["players"])
                     for group in data["groups"]))
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
