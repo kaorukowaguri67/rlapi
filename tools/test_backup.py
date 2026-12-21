@@ -49,6 +49,41 @@ class Backup(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             preflight()
 
+    def test_preflight_rejects_expired_and_revoked_encryption_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recipient = Path(directory) / "recipient.asc"
+            recipient.write_text("mock key")
+            env = dict(CLOUDFLARE_ACCOUNT_ID="a" * 32,
+                       D1_DATABASE_ID="b" * 36,
+                       D1_EXPORT_TOKEN="fixture",
+                       BACKUP_PUBLIC_KEY_FILE=str(recipient))
+            def record(kind, validity, expiry, caps):
+                fields = [""] * 12
+                fields[0], fields[1], fields[6], fields[11] = kind, validity, str(expiry), caps
+                return ":".join(fields)
+            now = int(__import__("time").time())
+            cases = [
+                ("expired primary", [record("pub", "e", now - 1, "e")]),
+                ("revoked primary with active subkey", [
+                    record("pub", "r", "", "sc"),
+                    record("sub", "", now + 86400, "e")]),
+                ("expired encryption subkey", [
+                    record("pub", "", now + 86400, "sc"),
+                    record("sub", "e", now - 1, "e")]),
+                ("signing-only key", [record("pub", "", now + 86400, "sc")]),
+            ]
+            with patch.dict(os.environ, env, clear=True):
+                for name, records in cases:
+                    with self.subTest(name=name), patch("d1_backup.subprocess.run") as run:
+                        run.return_value.stdout = "\n".join(records)
+                        with self.assertRaises(ValueError):
+                            preflight()
+                with patch("d1_backup.subprocess.run") as run:
+                    run.return_value.stdout = "\n".join([
+                        record("pub", "", now + 86400, "sc"),
+                        record("sub", "", now + 86400, "e")])
+                    preflight()
+
     def test_restore(self):
         def run(*args):
             subprocess.run(args, check=True, capture_output=True)

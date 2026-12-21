@@ -57,10 +57,27 @@ def preflight():
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise ValueError("invalid backup recipient") from exc
-    if not any(line.startswith(("pub:", "sub:")) and
-               len(line.split(":")) > 11 and "e" in line.split(":")[11]
-               for line in inspected.stdout.splitlines()):
-        raise ValueError("backup recipient has no encryption-capable key")
+    # A usable encryption subkey does not make a revoked or expired primary
+    # key usable. GPG --with-colons fields: validity=1, expiry=6, caps=11.
+    now = int(time.time())
+    primary_valid = False
+    usable = False
+    for line in inspected.stdout.splitlines():
+        fields = line.split(":")
+        if len(fields) <= 11:
+            continue
+        kind, validity, expiry, capabilities = fields[0], fields[1], fields[6], fields[11]
+        if kind not in ("pub", "sub"):
+            continue
+        active = validity not in ("e", "r", "d", "i") and (
+            not expiry or (expiry.isdigit() and int(expiry) > now)
+        )
+        if kind == "pub":
+            primary_valid = active
+        if primary_valid and active and "e" in capabilities:
+            usable = True
+    if not usable:
+        raise ValueError("backup recipient has no usable encryption key")
 
 
 def export(path):
