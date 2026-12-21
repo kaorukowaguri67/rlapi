@@ -164,3 +164,34 @@ func TestStatsRecoveryCancelledWaiterDoesNotAbortSharedRefresh(t *testing.T) {
  }
  if calls.Load() != 1 { t.Fatalf("expected one upstream refresh, got %d", calls.Load()) }
 }
+
+// Reconnecting to PsyNet must permit an immediate retry without discarding
+// the last verified competitive snapshot or its diagnostic failure.
+func TestPsyNetReconnectClearsStatsRetryWithoutLosingSnapshot(t *testing.T) {
+ old := &statsSnapshot{fetchedAt: time.Now().Add(-time.Hour)}
+ priorErr := errors.New("PsyNet temporarily unavailable")
+ a := &App{}
+ a.stats.snapshot = old
+ a.stats.retryAt = time.Now().Add(time.Hour)
+ a.stats.failures = 3
+ a.stats.lastErr = priorErr
+ a.clearStatsRetryAfterReconnect()
+ if !a.stats.retryAt.IsZero() || a.stats.failures != 0 {
+  t.Fatal("reconnect did not release statistics retry cooldown")
+ }
+ if a.stats.snapshot != old || a.stats.lastErr != priorErr {
+  t.Fatal("reconnect discarded last verified snapshot or diagnostics")
+ }
+ fresh := &statsSnapshot{fetchedAt: time.Now()}
+ calls := 0
+ got, stale, err := a.sharedStatsWithFetcher(context.Background(), func() (*statsSnapshot, error) {
+  calls++
+  return fresh, nil
+ })
+ if err != nil || stale || got != fresh || calls != 1 {
+  t.Fatalf("fresh stats not published after reconnect: calls=%d stale=%v err=%v", calls, stale, err)
+ }
+ if a.stats.lastErr != nil || a.stats.snapshot != fresh {
+  t.Fatal("successful refresh did not replace stale snapshot and clear error")
+ }
+}

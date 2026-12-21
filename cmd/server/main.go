@@ -857,6 +857,15 @@ func (a *App) rejectedRefreshLocked(load func() (string, error)) error {
 	return a.authFailureLocked("Epic refresh", fmt.Errorf("credential reconciliation pending"))
 }
 
+// Clear only the retry barrier: keep the last verified snapshot until fresh
+// competitive data has been fetched and validated.
+func (a *App) clearStatsRetryAfterReconnect() {
+ a.stats.mu.Lock()
+ a.stats.retryAt = time.Time{}
+ a.stats.failures = 0
+ a.stats.mu.Unlock()
+}
+
 func (a *App) ensureAuthLocked() error {
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	// Manual device authorization owns the token lifecycle until it finishes.
@@ -956,12 +965,8 @@ func (a *App) ensureAuthLocked() error {
 			a.psyStatus = "disconnected"
 			return a.authFailureLocked("PsyNet", err)
 		}
-		// A recovered connection should not wait out a statistics cooldown
-		// that was imposed while authentication was unavailable.
-		a.stats.mu.Lock()
-		a.stats.retryAt = time.Time{}
-		a.stats.failures = 0
-		a.stats.mu.Unlock()
+		// A recovered connection should not wait out an old statistics cooldown.
+		a.clearStatsRetryAfterReconnect()
 	}
 	a.psyStatus = "connected"
 	a.authState = "authenticated"
