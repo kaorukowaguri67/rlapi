@@ -73,6 +73,20 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 			http.Error(w, "unsupported identity type", 400)
 			return
 		}
+		// Identity verification is also low priority: do not contend with an
+		// in-flight main-site stats refresh.
+		if !app.stats.mu.TryLock() {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
+		mainRefreshActive := app.stats.inFlight != nil
+		app.stats.mu.Unlock()
+		if mainRefreshActive {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
 		id := rlapi.NewPlayerID(platform, req.Value)
 		release, ok := acquireNightbotBudget(w)
 		if !ok {
