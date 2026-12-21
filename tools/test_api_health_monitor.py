@@ -17,6 +17,14 @@ class ApiHealthMonitorTests(unittest.TestCase):
         self.stats["Skills"][0]["Tier"] = -1
         self.assertFalse(valid_live(self.health,self.stats,self.now))
 
+    def test_live_rejects_invalid_mmr(self):
+        for bad in (None, True, "1700", float("nan"), float("inf"), -1, 10001):
+            with self.subTest(mmr=bad):
+                stats = dict(self.stats, Skills=[dict(row) for row in self.stats["Skills"]])
+                stats["Skills"][1]["MMR"] = bad
+                self.assertFalse(valid_live(self.health, stats, self.now))
+        self.assertTrue(valid_live(self.health, self.stats, self.now))
+
     def test_retries_and_busy(self):
         calls = []
         def fetch(url):
