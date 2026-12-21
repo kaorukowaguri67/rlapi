@@ -26,6 +26,23 @@ class Backup(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preflight()
                 Path(valid["BACKUP_PUBLIC_KEY_FILE"]).write_text("fixture")
+                with self.assertRaises(ValueError):
+                    preflight()
+                subprocess.run(
+                    ["gpg", "--batch", "--pinentry-mode", "loopback",
+                     "--passphrase", "", "--quick-generate-key",
+                     "Preflight Fixture <preflight@example.invalid>",
+                     "rsa2048", "encr", "1d"],
+                    check=True, capture_output=True,
+                    env={**os.environ, "GNUPGHOME": directory},
+                )
+                with open(valid["BACKUP_PUBLIC_KEY_FILE"], "wb") as recipient:
+                    subprocess.run(
+                        ["gpg", "--batch", "--armor", "--export",
+                         "preflight@example.invalid"],
+                        check=True, stdout=recipient, stderr=subprocess.PIPE,
+                        env={**os.environ, "GNUPGHOME": directory},
+                    )
                 preflight()
                 for key in valid:
                     with self.subTest(missing=key), patch.dict(os.environ, {key: ""}):
