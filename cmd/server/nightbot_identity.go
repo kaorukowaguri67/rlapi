@@ -39,6 +39,7 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
   default:http.Error(w,"unsupported identity type",400);return
   }
   id:=rlapi.NewPlayerID(platform,req.Value)
+  release,ok:=acquireNightbotBudget(w);if !ok{return};defer release()
   app.mu.Lock()
   if err:=app.ensureAuthLocked();err!=nil {app.mu.Unlock();http.Error(w,"identity unavailable",503);return}
   ctx,cancel:=context.WithTimeout(r.Context(),4*time.Second);defer cancel()
