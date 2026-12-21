@@ -48,3 +48,26 @@ func TestAdminControlCenterRejectsCrossSiteRequest(t *testing.T) {
  mux.ServeHTTP(w,req)
  if w.Code!=http.StatusForbidden{t.Fatalf("status = %d, want 403",w.Code)}
 }
+
+func TestAdminControlCenterRejectsSameSiteRequest(t *testing.T) {
+ t.Setenv("WEBADMIN_PASSWORD","admin-test-secret")
+ mux:=http.NewServeMux()
+ registerAdminControlCenter(mux)
+ req:=httptest.NewRequest("GET","https://example.test/admin",nil)
+ req.SetBasicAuth("owner","admin-test-secret")
+ req.Header.Set("Sec-Fetch-Site","same-site")
+ w:=httptest.NewRecorder()
+ mux.ServeHTTP(w,req)
+ if w.Code!=http.StatusForbidden{t.Fatalf("status = %d, want 403",w.Code)}
+}
+
+func TestAdminControlCenterFailsClosedWithoutPassword(t *testing.T) {
+ t.Setenv("WEBADMIN_PASSWORD","")
+ mux:=http.NewServeMux()
+ registerAdminControlCenter(mux)
+ req:=httptest.NewRequest("GET","https://example.test/admin",nil)
+ req.SetBasicAuth("owner","")
+ w:=httptest.NewRecorder()
+ mux.ServeHTTP(w,req)
+ if w.Code!=http.StatusUnauthorized{t.Fatalf("status = %d, want 401",w.Code)}
+}
