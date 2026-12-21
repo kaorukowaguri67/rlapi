@@ -61,3 +61,17 @@ func TestSessionStandbyAndRenewalOutage(t *testing.T) {
 		t.Fatal("shutdown retained ownership")
 	}
 }
+
+func TestSessionLossInvalidatesDeviceFlow(t *testing.T) {
+	for _, state := range []string{"starting", "awaiting_authorization", "processing"} {
+		t.Run(state, func(t *testing.T) {
+			a := &App{authState: state, session: sessionOwnership{enabled: true, id: "old", until: time.Now().Add(-time.Second), retry: time.Now().Add(time.Minute)}}
+			if a.ownSessionLocked(0) != errStandby {
+				t.Fatal("lost owner must stand by")
+			}
+			if a.authState != "recovering" || a.deviceAuthResult != "session_lost" {
+				t.Fatal("device authorization survived a session change")
+			}
+		})
+	}
+}

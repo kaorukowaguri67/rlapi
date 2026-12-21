@@ -235,6 +235,7 @@ type App struct {
 	rotationLease string
 	pendingPrevious string
 	deviceDeadline time.Time
+	deviceCancel   context.CancelFunc
 	bridgeStatus string
 	epicStatus string
 	psyStatus string
@@ -1933,12 +1934,18 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Authorization already in progress"})
 			return
 		}
+		owner := app.session.id
 		app.authState = "starting"
 		app.deviceAuthResult = "starting"
 		app.device = nil
 		app.mu.Unlock()
 		device, err := app.egs.AuthenticateWithDevice()
 		app.mu.Lock()
+		if !app.currentDeviceOwnerLocked(owner) {
+			app.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Authorization owner changed"})
+			return
+		}
 		if err != nil {
 			app.authState = "failed"
 			app.authError = "Could not start device authorization"
@@ -1975,15 +1982,20 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 		}
 		app.authState = "processing"
 		app.deviceAuthResult = "processing"
-		deadline := app.deviceDeadline
+		owner := app.session.id
+		ctx, cancel := context.WithDeadline(lifecycle, app.deviceDeadline)
+		app.deviceCancel = cancel
 		app.mu.Unlock()
 
 		go func() {
-			ctx,cancel := context.WithDeadline(context.Background(),deadline)
 			defer cancel()
 			token, err := app.egs.WaitForDeviceAuthorizationContext(ctx,device)
 			app.mu.Lock()
 			defer app.mu.Unlock()
+			if !app.currentDeviceOwnerLocked(owner) || app.device != device {
+				return
+			}
+			app.deviceCancel = nil
 			app.device = nil
 			if err != nil {
     app.deviceAuthResult=rlapi.DeviceAuthorizationFailureCode(err)
@@ -1998,7 +2010,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
     app.authError="Authorize the existing Epic account"
     return
    }
-   if app.ownSessionLocked(45*time.Second) != nil {
+   if app.ownSessionLocked(45*time.Second) != nil || app.session.id != owner {
     app.deviceAuthResult="session_lost"
     app.authState="recovering"
     return

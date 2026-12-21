@@ -28,6 +28,34 @@ func (a *App) armSessionLocked() {
 	}
 }
 
+// A device grant is valid only for the owner that started it. Never
+// reacquire a session on behalf of a delayed OAuth response.
+func (a *App) invalidateDeviceLocked() {
+	if a.deviceCancel != nil {
+		a.deviceCancel()
+		a.deviceCancel = nil
+	}
+	switch a.authState {
+	case "starting", "awaiting_authorization", "processing":
+		a.device = nil
+		a.deviceDeadline = time.Time{}
+		a.deviceAuthResult = "session_lost"
+		a.authState = "recovering"
+		a.authError = "Session ownership changed. Check authentication before retrying."
+	}
+}
+
+func (a *App) currentDeviceOwnerLocked(owner string) bool {
+	if a.session.id != owner {
+		return false
+	}
+	if a.stopping.Load() || (a.session.enabled && (owner == "" || !time.Now().Before(a.session.until))) {
+		a.invalidateDeviceLocked()
+		return false
+	}
+	return true
+}
+
 func (a *App) ownSessionLocked(minimum time.Duration) error {
 	s := &a.session
 	if a.stopping.Load() {
@@ -38,6 +66,9 @@ func (a *App) ownSessionLocked(minimum time.Duration) error {
 	}
 	now := time.Now()
 	if !now.Before(s.until) {
+		if s.id != "" {
+			a.invalidateDeviceLocked()
+		}
 		if a.rpc != nil {
 			_ = a.rpc.Close()
 			a.rpc = nil
@@ -58,6 +89,7 @@ func (a *App) ownSessionLocked(minimum time.Duration) error {
 		result, err := credentialLeaseRequestContext(ctx, map[string]string{"action": action, "lease": s.id})
 		s.retry = time.Now().Add(5 * time.Second)
 		if errors.Is(err, errStandby) {
+			a.invalidateDeviceLocked()
 			s.until = time.Time{}
 			s.id = ""
 			if a.rpc != nil {
@@ -86,6 +118,7 @@ func (a *App) releaseSessionLocked() {
 	if s.id == "" {
 		return
 	}
+	a.invalidateDeviceLocked()
 	a.armSessionLocked() // shutdown already detached the socket
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
