@@ -1,54 +1,70 @@
 package main
 
 import (
- "net/http"
- "net/http/httptest"
- "strings"
- "testing"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
 )
 
 func TestNightbotRejectsInvalidIdentityBeforeRPC(t *testing.T) {
- t.Setenv("NIGHTBOT_ENABLED", "true")
- key := "identity-very-long-secret-test-123456"
- t.Setenv("NIGHTBOT_IDENTITY_KEY", key)
- mux := http.NewServeMux()
- registerNightbotIdentity(mux, nil)
- cases := []struct{name, body string; want int}{
-  {"malformed json", "{", 400},
-  {"unknown field", `{"kind":"epic_id","value":"abc","extra":true}`, 400},
-  {"multiple objects", `{"kind":"epic_id","value":"abc"}{}`, 400},
-  {"bad epic id", `{"kind":"epic_id","value":"not-an-id"}`, 400},
-  {"bad steam id", `{"kind":"steam_id","value":"123"}`, 400},
-  {"unsupported kind", `{"kind":"x","value":"abc"}`, 400},
-  {"unverified epic name", `{"kind":"epic_name","value":"Player"}`, 503},
-  {"unverified steam vanity", `{"kind":"steam_vanity","value":"Player"}`, 503},
- }
- for _,tc := range cases {t.Run(tc.name,func(t *testing.T){
-  req:=httptest.NewRequest(http.MethodPost,"/internal/nightbot/identity",strings.NewReader(tc.body))
-  req.Header.Set("Authorization","Bearer "+key)
-  rec:=httptest.NewRecorder();mux.ServeHTTP(rec,req)
-  if rec.Code!=tc.want {t.Fatalf("got %d, want %d: %s",rec.Code,tc.want,rec.Body.String())}
- })}
+	t.Setenv("NIGHTBOT_ENABLED", "true")
+	key := "identity-very-long-secret-test-123456"
+	t.Setenv("NIGHTBOT_IDENTITY_KEY", key)
+	mux := http.NewServeMux()
+	registerNightbotIdentity(mux, nil)
+	cases := []struct {
+		name, body string
+		want       int
+	}{
+		{"malformed json", "{", 400},
+		{"unknown field", `{"kind":"epic_id","value":"abc","extra":true}`, 400},
+		{"multiple objects", `{"kind":"epic_id","value":"abc"}{}`, 400},
+		{"bad epic id", `{"kind":"epic_id","value":"not-an-id"}`, 400},
+		{"bad steam id", `{"kind":"steam_id","value":"123"}`, 400},
+		{"unsupported kind", `{"kind":"x","value":"abc"}`, 400},
+		{"unverified epic name", `{"kind":"epic_name","value":"Player"}`, 503},
+		{"unverified steam vanity", `{"kind":"steam_vanity","value":"Player"}`, 503},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/internal/nightbot/identity", strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+key)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
 }
 
 func TestNightbotRejectsInvalidStatsBeforeRPC(t *testing.T) {
- t.Setenv("NIGHTBOT_ENABLED", "true")
- key := "stats-very-long-secret-test-12345678"
- t.Setenv("NIGHTBOT_STATS_KEY", key)
- mux := http.NewServeMux()
- registerNightbotStats(mux, nil)
- cases := []struct{name, body string; want int}{
-  {"malformed json", "{", 400},
-  {"unknown field", `{"platform":"epic","id":"abc","extra":true}`, 400},
-  {"multiple objects", `{"platform":"epic","id":"abc"}{}`, 400},
-  {"bad epic id", `{"platform":"epic","id":"abc"}`, 400},
-  {"bad steam id", `{"platform":"steam","id":"123"}`, 400},
-  {"unsupported platform", `{"platform":"other","id":"abc"}`, 400},
- }
- for _,tc := range cases {t.Run(tc.name,func(t *testing.T){
-  req:=httptest.NewRequest(http.MethodPost,"/internal/nightbot/stats",strings.NewReader(tc.body))
-  req.Header.Set("Authorization","Bearer "+key)
-  rec:=httptest.NewRecorder();mux.ServeHTTP(rec,req)
-  if rec.Code!=tc.want {t.Fatalf("got %d, want %d: %s",rec.Code,tc.want,rec.Body.String())}
- })}
+	t.Setenv("NIGHTBOT_ENABLED", "true")
+	key := "stats-very-long-secret-test-12345678"
+	t.Setenv("NIGHTBOT_STATS_KEY", key)
+	mux := http.NewServeMux()
+	registerNightbotStats(mux, nil)
+	cases := []struct {
+		name, body string
+		want       int
+	}{
+		{"malformed json", "{", 400},
+		{"unknown field", `{"platform":"epic","id":"abc","extra":true}`, 400},
+		{"multiple objects", `{"platform":"epic","id":"abc"}{}`, 400},
+		{"bad epic id", `{"platform":"epic","id":"abc"}`, 400},
+		{"bad steam id", `{"platform":"steam","id":"123"}`, 400},
+		{"unsupported platform", `{"platform":"other","id":"abc"}`, 400},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/internal/nightbot/stats", strings.NewReader(tc.body))
+			req.Header.Set("Authorization", "Bearer "+key)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
 }
