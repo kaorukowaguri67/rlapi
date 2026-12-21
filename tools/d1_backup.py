@@ -149,18 +149,25 @@ def seal(path):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    stage = "invocation"
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "--verify":
+            stage = "isolated_restore"
             verify(Path(sys.argv[2]))
         elif len(sys.argv) == 1:
             with tempfile.TemporaryDirectory() as temp:
                 dump = Path(temp) / "history.sql"
+                stage = "preflight"
                 preflight()
+                stage = "cloudflare_export"
                 expected = export(dump)
+                stage = "isolated_restore"
                 verify(dump, expected)
+                stage = "encryption"
                 seal(dump)
         else:
             raise ValueError("invalid invocation")
     except Exception as error:
-        # Exception strings may include signed URLs or SQL fragments.
-        sys.exit("Backup failed: " + type(error).__name__)
+        # Only static stage names and exception classes are safe for CI logs.
+        # Never print exception messages: they may include signed URLs or SQL.
+        sys.exit("Backup failed at " + stage + ": " + type(error).__name__)
