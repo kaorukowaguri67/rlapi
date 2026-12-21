@@ -20,18 +20,29 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Format changed Go files
+      - name: Prevent new Go formatting debt
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          git diff --name-only -z --diff-filter=ACMR "origin/$BASE_REF"...HEAD -- '*.go' |
-            xargs -0 -r gofmt -l > /tmp/unformatted-go.txt
-          if [ -s /tmp/unformatted-go.txt ]; then
-            echo "Changed Go files requiring gofmt:"
-            cat /tmp/unformatted-go.txt
-            exit 1
-          fi
+          failed=0
+          while IFS= read -r -d '' file; do
+            if [ -z "$(gofmt -l "$file")" ]; then
+              continue
+            fi
+            # Legacy unformatted files are tracked separately. New files
+            # and files that were formatted at the merge base must stay clean.
+            if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null; then
+              echo "::error file=$file::New Go file must be gofmt-clean"
+              failed=1
+            elif [ -z "$(git show "origin/$BASE_REF:$file" | gofmt -d)" ]; then
+              echo "::error file=$file::Previously formatted Go file regressed"
+              failed=1
+            else
+              echo "::warning file=$file::Pre-existing gofmt debt; cleanup pending"
+            fi
+          done < <(git diff --name-only -z --diff-filter=ACMR "origin/$BASE_REF"...HEAD -- '*.go')
+          exit "$failed"
       - name: Report legacy Go formatting debt
         if: github.event_name != 'pull_request'
         run: |
