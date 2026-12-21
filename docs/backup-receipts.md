@@ -10,3 +10,17 @@ Check the encrypted artifact step, checksum verification and receipt step separa
 - [ ] Confirm the next successful receipt advances collector health. Verify decryption in isolation with the authorized recipient before claiming a production restore.
 
 Rollback can revert either component independently. Older responses will be reported as unmarked. Never send a synthetic success to production or disable access controls for a probe.
+
+## Recipient verification
+
+On a trusted recipient machine with Python 3.11+, GitHub CLI authenticated for Actions read access, and the recipient key already available to GPG, run the following from the repository root.
+
+```sh
+python3 -B tools/verify_d1_artifact.py 17431973270 --restore
+```
+
+Omit the final flag for checksum checks only. If a storage redirect is blocked, download the original ZIP from the GitHub run page and insert `--zip /path/to/original.zip` before `--restore`. Both modes check the GitHub digest and encrypted payload checksum. Avoid direct CLI redirect output. Keep the private key and decrypted data out of GitHub, logs and shared machines.
+
+For artifact 17431973270, expect 155 MMR rows, 12 ranking snapshots, 3 peaks and 5 health rows. The isolated SQLite test checks integrity and foreign keys. Compare counts with the original workflow before confirming recovery. The upload expires January 18, 2027. A missing private key requires recovery from the original recipient's secure storage. A replacement key cannot decrypt earlier artifacts.
+
+The default Python HTTP identity received Cloudflare 1010 on the public receipt route. The explicit RLAPI-Observer identity reached the Worker and received the expected 401 without credentials. Check the next real upload and receipt before declaring the Actions 403 resolved.
