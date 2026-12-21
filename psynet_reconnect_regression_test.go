@@ -46,6 +46,12 @@ func TestDuplicateLoginAllowsFreshWebSocketSession(t *testing.T) {
  if !second.IsConnected() || second.WasDuplicateLogin() {
   t.Fatal("duplicate-login state leaked into the replacement session")
  }
+ // The WebSocket dial can return before the server handler increments its
+ // counter. Wait for the fixture to observe the replacement connection.
+ deadline := time.Now().Add(2 * time.Second)
+ for connections.Load() < 2 && time.Now().Before(deadline) {
+  time.Sleep(time.Millisecond)
+ }
  if got := connections.Load(); got != 2 {
   t.Fatalf("expected two distinct websocket connections, got %d", got)
  }
