@@ -37,6 +37,7 @@ jobs:
           if-no-files-found: error
 
       - name: Report upload outcome to owner panel
+        id: receipt
         continue-on-error: true
         if: always() && vars.BACKUP_RECEIPTS_ENABLED == 'true'
         env:
@@ -44,3 +45,10 @@ jobs:
           WORKER_ORIGIN: ${{ vars.WORKER_ORIGIN }}
           BACKUP_RECEIPT_SECRET: ${{ secrets.BACKUP_RECEIPT_SECRET }}
         run: python3 tools/observer.py receipt
+
+      - name: Flag failed optional receipt reporting
+        if: always() && steps.receipt.outcome == 'failure'
+        run: |
+          echo '::warning::Encrypted backup receipt reporting failed; inspect the receipt step HTTP status. This does not invalidate an uploaded encrypted backup.'
+          echo '### Backup receipt reporting: failed' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The optional dashboard receipt was not confirmed. Check the receipt step HTTP status; the encrypted artifact outcome is independent.' >> "$GITHUB_STEP_SUMMARY"
