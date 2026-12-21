@@ -187,7 +187,7 @@ func (p *PsyNetRPC) schedulePing() {
 func (p *PsyNetRPC) sendPing() {
 	pingMessage, err := p.buildMessage(map[string]string{"PsyPing": ""}, nil)
 	if err != nil {
-		p.logger.Error("failed to build ping message", slog.Any("err", err))
+		p.logger.Error("failed to build ping message", slog.String("cause", PsyNetFailureCode(err)))
 		return
 	}
 
@@ -198,7 +198,7 @@ func (p *PsyNetRPC) sendPing() {
 		return
 	}
 	if err := p.writeTextLocked([]byte(pingMessage), time.Now().Add(5*time.Second)); err != nil {
-		p.logger.Error("failed to send ping", slog.Any("err", err))
+		p.logger.Error("failed to send ping", slog.String("cause", PsyNetFailureCode(err)))
 		closed, _ := p.closeLocked(false)
 		p.mu.Unlock()
 		if closed {
@@ -240,9 +240,9 @@ func (p *PsyNetRPC) readMessages() {
     return
    }
 			if errors.Is(err, net.ErrClosed) {
-				p.logger.Debug("websocket closed", slog.Any("err", err))
+				p.logger.Debug("websocket closed", slog.String("cause", PsyNetFailureCode(err)))
 			} else {
-				p.logger.Error("failed to read websocket message", slog.Any("err", err))
+				p.logger.Error("failed to read websocket message", slog.String("cause", PsyNetFailureCode(err)))
 			}
 			break
 		}
@@ -259,7 +259,7 @@ func (p *PsyNetRPC) readMessages() {
 
 		response, err := p.parseMessage(string(message))
 		if err != nil {
-			p.logger.Error("failed to parse psynet message", slog.Any("err", err))
+			p.logger.Error("failed to parse psynet message", slog.String("cause", PsyNetFailureCode(err)))
 			p.sendEvent(EventTypeMessage, string(message))
 			continue
 		}
@@ -298,7 +298,7 @@ func (p *PsyNetRPC) sendRequestAsync(ctx context.Context, service string, data i
 	}
 
 	requestID := p.requestID.getID()
-	p.logger.Debug("sending websocket request", slog.String("requestID", requestID), slog.String("service", service))
+	p.logger.Debug("sending websocket request", slog.String("requestID", requestID))
 
 	respCh := make(chan *PsyResponse, 1)
 
@@ -399,7 +399,6 @@ func (p *PsyNetRPC) sendEvent(eventType EventType, content string) {
 	}:
 	default:
 		p.logger.Warn("event channel is full, dropping event",
-			slog.String("type", fmt.Sprintf("%d", eventType)),
-			slog.String("content", content))
+			slog.String("type", fmt.Sprintf("%d", eventType)))
 	}
 }

@@ -205,7 +205,7 @@ func currentSeason(now time.Time) string {
   seasonLookup.checkedAt=time.Now()
   number,err:=detectOfficialSeason(now)
   if number>0{seasonLookup.candidate=number}
-  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %v",err);seasonLookup.confirmedAt=time.Time{}}
+  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %s", rlapi.PsyNetFailureCode(err));seasonLookup.confirmedAt=time.Time{}}
  }
  if seasonLookup.number>0&&!seasonLookup.confirmedAt.IsZero()&&!now.Before(seasonLookup.confirmedAt){return fmt.Sprintf("Season %d",seasonLookup.number)}
  return "Season unknown"
@@ -372,12 +372,12 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 				c.peaks = peaks
 				c.mu.Unlock()
 			} else {
-				log.Printf("Could not load historical peaks: %v", err)
+				log.Printf("Could not load historical peaks: %s", rlapi.PsyNetFailureCode(err))
 			}
 			// Season lookup must never delay publication of already saved records.
 			saved, saveErr := saveHistoricalPeaks(rankPlayerID, snapshot.skills, snapshot.fetchedAt)
 			if saveErr != nil {
-				log.Printf("Could not save historical peaks: %v", saveErr)
+				log.Printf("Could not save historical peaks: %s", rlapi.PsyNetFailureCode(saveErr))
 			}
 			if saved {
 				updated, readErr := loadHistoricalPeaks(rankPlayerID)
@@ -385,7 +385,7 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 					peaks, err = updated, nil
 				} else {
 					err = readErr
-					log.Printf("Could not reload historical peaks: %v", readErr)
+					log.Printf("Could not reload historical peaks: %s", rlapi.PsyNetFailureCode(readErr))
 				}
 			}
 			c.mu.Lock()
@@ -1150,7 +1150,7 @@ func themeResetBridge(method, theme string) ([]byte,error) {
 func themeResetResponse(w http.ResponseWriter,method,theme string){
  w.Header().Set("Cache-Control","no-store")
  data,err:=themeResetBridge(method,theme)
- if err!=nil{log.Printf("Theme reset bridge failed: %v",err);message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
+ if err!=nil{log.Printf("Theme reset bridge failed: %s", rlapi.PsyNetFailureCode(err));message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
  w.Header().Set("Content-Type","application/json");_,_=w.Write(data)
 }
 
@@ -1277,7 +1277,7 @@ func playerProfileHandler(w http.ResponseWriter, r *http.Request) {
 			profileCache = info
 			profileFetched = time.Now()
 		} else {
-			log.Printf("Could not refresh Steam profile: %v", err)
+			log.Printf("Could not refresh Steam profile: %s", rlapi.PsyNetFailureCode(err))
 			profileFetched = time.Now().Add(-25 * time.Minute) // retry in ~5 minutes
 		}
 	}
@@ -1631,7 +1631,7 @@ func main() {
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
 	if err := registerBeta(mux); err != nil {
-		log.Printf("Dark Crimson beta unavailable: %v", err)
+		log.Printf("Dark Crimson beta unavailable: %s", rlapi.PsyNetFailureCode(err))
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "Beta temporarily unavailable", http.StatusServiceUnavailable)
 		}
@@ -1895,11 +1895,11 @@ func main() {
 	mux.HandleFunc("GET /auth/manage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Epic authentication recovery</title><style>body{font:16px system-ui;background:#10131b;color:#f5f5f5;max-width:560px;margin:40px auto;padding:20px}button{padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#a6c8ff}</style><h1>Epic authentication recovery</h1><p>Use the same Epic account as the existing API. Keep this page open until authorization completes.</p><button id="start">1. Start authorization</button><div id="verification"></div><button id="complete" disabled>2. Complete authorization</button><button id="status">Check status</button><pre id="result" role="status"></pre><script>
 const result=document.getElementById('result'),complete=document.getElementById('complete'),verification=document.getElementById('verification');
 async function request(path,method='GET'){try{const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||('HTTP '+r.status));return data}catch(e){result.textContent=String(e);return null}}
-document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const d=await request('/auth/start');if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
+document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const start=document.getElementById('start');start.disabled=true;const d=await request('/auth/start');start.disabled=false;if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
 complete.onclick=async()=>{complete.disabled=true;const d=await request('/auth/complete','POST');if(d)result.textContent=JSON.stringify(d,null,2)+'\\nTap Check status after a few seconds.'};
 document.getElementById('status').onclick=async()=>{const d=await request('/auth/status');if(d)result.textContent=JSON.stringify(d,null,2)};
 </script></html>`)
@@ -2152,16 +2152,8 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
   ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
   defer cancel()
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
-  // Do not block termination on a slow remote dependency.
-  if app.mu.TryLock(){
-   if app.persistPending {
-    app.persistRetry=time.Time{}
-    saveCtx,saveCancel:=context.WithTimeout(context.Background(),5*time.Second)
-    app.persistLockedContext(saveCtx)
-    saveCancel()
-   }
-   if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
-   app.mu.Unlock()
+  if err := app.drainAuth(ctx); err != nil {
+   log.Print("Authentication shutdown incomplete")
   }
  }()
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{

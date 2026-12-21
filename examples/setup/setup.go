@@ -21,32 +21,32 @@ func RPC() (*rlapi.PsyNetRPC, rlapi.PlayerID) {
 		refreshToken := strings.TrimSpace(string(refreshTokenData))
 		auth, err = egs.AuthenticateWithRefreshToken(refreshToken)
 		if err != nil {
-			slog.Error("Failed to authenticate with refresh token", slog.Any("err", err))
+			slog.Error("Failed to authenticate with refresh token", slog.String("cause", rlapi.PsyNetFailureCode(err)))
 			auth = authenticateWithCode(egs)
 		}
 	} else {
 		auth = authenticateWithCode(egs)
 	}
 
-	err := os.WriteFile(".rlshops", []byte(auth.RefreshToken), 0644)
+	err := os.WriteFile(".rlshops", []byte(auth.RefreshToken), 0600)
 	if err != nil {
-		slog.Error("Failed to save refresh token", slog.Any("err", err))
+		slog.Error("Failed to save refresh token", slog.String("cause", rlapi.PsyNetFailureCode(err)))
 	}
 
 	code, err := egs.GetExchangeCode(auth.AccessToken)
 	if err != nil {
-		log.Fatalf("Failed to get exchange code: %v", err)
+		log.Fatalf("Failed to get exchange code: %s", rlapi.PsyNetFailureCode(err))
 	}
 
 	authToken, err = egs.ExchangeEOSToken(code)
 	if err != nil {
-		log.Fatalf("Failed to exchange EOS token: %v", err)
+		log.Fatalf("Failed to exchange EOS token: %s", rlapi.PsyNetFailureCode(err))
 	}
 
 	psyNet := rlapi.NewPsyNet()
 	rpc, err := psyNet.AuthPlayer(authToken.AccessToken, authToken.AccountID, auth.DisplayName)
 	if err != nil {
-		log.Fatalf("Failed to authenticate player: %v", err)
+		log.Fatalf("Failed to authenticate player: %s", rlapi.PsyNetFailureCode(err))
 	}
 
 	return rpc, rlapi.NewPlayerID(rlapi.PlatformEpic, authToken.AccountID)
@@ -63,7 +63,7 @@ func authenticateWithCode(egs *rlapi.EGS) *rlapi.TokenResponse {
 
 	auth, err := egs.AuthenticateWithCode(authCode)
 	if err != nil {
-		log.Fatalf("Failed to authenticate with code: %v", err)
+		log.Fatalf("Failed to authenticate with code: %s", rlapi.PsyNetFailureCode(err))
 	}
 
 	return auth

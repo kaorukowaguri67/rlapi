@@ -4,7 +4,7 @@ A local man-in-the-middle (MITM) proxy for intercepting Rocket League traffic. I
 
 **Features:**
 - Intercepts authentication requests to rewrite responses and redirect WebSocket connections through a local proxy.
-- Logs all requests and responses and forwards them while acting as a seamless proxy.
+- Logs only direction, HTTP status and byte counts for traffic diagnostics.
 - Properly re-signs HMAC-SHA256 signatures for modified responses.
 - Optionally routes traffic through a Fiddler proxy (http://127.0.0.1:8888) to intercept and inspect it in a familiar interface.
 

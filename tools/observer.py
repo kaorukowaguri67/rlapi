@@ -14,7 +14,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def request(url, secret=None, payload=None, timeout=55):
-    headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+    # Identify this service explicitly. The default urllib identity receives
+    # Cloudflare 1010 before the receipt handler sees the request.
+    headers = {
+        "User-Agent": "RLAPI-Observer/1.0 (+https://github.com/kaorukowaguri67/rlapi)",
+        "Accept": "application/json",
+        "Cache-Control": "no-cache",
+    }
     if secret:
         headers["Authorization"] = "Bearer " + secret
     data = None
@@ -56,7 +62,13 @@ def valid_report(report, now):
 def receipt_error_class(error):
     """Classify without inspecting the response body or leaking headers."""
     content_type = error.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-    return "worker-json" if content_type == "application/json" else "non-json-edge-or-proxy"
+    # JSON alone cannot identify the source. These markers are diagnostic
+    # only and never affect authentication, retry policy or success.
+    if error.headers.get("cf-mitigated") == "challenge":
+        return "challenge-marked"
+    if error.headers.get("X-RLAPI-Receipt") == "v1":
+        return "receipt-route-marked"
+    return "unmarked-json" if content_type == "application/json" else "unmarked-other"
 
 
 def check(name, test):

@@ -118,7 +118,7 @@ func (p *PsyNet) GetBuildSecret() string {
 }
 
 func (p *PsyNet) establishSocket(url string, playerID PlayerID, psyToken string, sessionID string) (*PsyNetRPC, error) {
-	p.logger.Debug("establishing websocket connection", slog.String("url", url))
+	p.logger.Debug("establishing websocket connection")
 
 	dialer := websocket.Dialer{
 		HandshakeTimeout: websocketTimeout,
@@ -146,7 +146,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 		return fmt.Errorf("failed to marshal params: %w", err)
 	}
 
-	p.logger.Debug("sending http request", slog.String("url", url))
+	p.logger.Debug("sending http request")
 
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -179,7 +179,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 		return fmt.Errorf("PsyNet response exceeds size limit")
 	}
 
-	p.logger.Debug("received http response", slog.String("status", resp.Status))
+	p.logger.Debug("received http response", slog.Int("status", resp.StatusCode))
 
 	var wrapper struct {
 		Result json.RawMessage `json:"Result"`
