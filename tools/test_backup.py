@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from d1_backup import seal, verify
+from d1_backup import seal, verify, preflight
 
 SQL = """CREATE TABLE mmr_history(id INTEGER PRIMARY KEY,playlist_id,observed_at,mmr);
 INSERT INTO mmr_history VALUES(1,11,100,1400),(2,11,101,1500),(3,11,102,1600);
@@ -16,6 +16,22 @@ EXPECTED = [dict(playlist_id=11,n=2,first_at=100,last_at=101,peak=1500,total=290
 
 
 class Backup(unittest.TestCase):
+    def test_preflight_rejects_missing_configuration_and_recipient(self):
+        with tempfile.TemporaryDirectory() as directory:
+            valid = dict(CLOUDFLARE_ACCOUNT_ID="a" * 32,
+                         D1_DATABASE_ID="b" * 36,
+                         D1_EXPORT_TOKEN="fixture",
+                         BACKUP_PUBLIC_KEY_FILE=str(Path(directory) / "recipient.asc"))
+            with patch.dict(os.environ, valid, clear=True):
+                with self.assertRaises(ValueError):
+                    preflight()
+                Path(valid["BACKUP_PUBLIC_KEY_FILE"]).write_text("fixture")
+                preflight()
+                for key in valid:
+                    with self.subTest(missing=key), patch.dict(os.environ, {key: ""}):
+                        with self.assertRaises(ValueError):
+                            preflight()
+
     def test_restore(self):
         def run(*args):
             subprocess.run(args, check=True, capture_output=True)

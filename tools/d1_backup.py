@@ -40,6 +40,16 @@ def baseline(endpoint, headers):
     return rows
 
 
+def preflight():
+    """Fail before contacting D1 if required backup configuration is absent."""
+    for key in ("CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "D1_EXPORT_TOKEN", "BACKUP_PUBLIC_KEY_FILE"):
+        if not os.environ.get(key, "").strip():
+            raise ValueError("missing backup configuration")
+    recipient = Path(os.environ["BACKUP_PUBLIC_KEY_FILE"])
+    if not recipient.is_file() or not recipient.read_bytes().strip():
+        raise ValueError("missing backup recipient")
+
+
 def export(path):
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     database = os.environ["D1_DATABASE_ID"]
@@ -115,6 +125,7 @@ if __name__ == "__main__":
         elif len(sys.argv) == 1:
             with tempfile.TemporaryDirectory() as temp:
                 dump = Path(temp) / "history.sql"
+                preflight()
                 expected = export(dump)
                 verify(dump, expected)
                 seal(dump)
