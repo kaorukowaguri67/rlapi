@@ -14,26 +14,29 @@ import (
 // Device authorization flow for EGS. For durability save the refresh token in a persistent store, and restart with egs.AuthenticateWithRefreshToken.
 // See examples/setup/setup.go for an example on persistent recovery.
 func main() {
+	if info, err := os.Stdout.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		log.Fatal("Device authorization requires an interactive terminal")
+	}
 	slog.SetLogLoggerLevel(slog.LevelDebug)
 
 	egs := rlapi.NewEGS()
 
 	device, err := egs.AuthenticateWithDevice()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 
 	fmt.Printf("Visit %s and enter code: %s\n", device.VerificationURI, device.UserCode)
 
 	token, err := egs.WaitForDeviceAuthorization(device)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 
 	psyNet := rlapi.NewPsyNet()
 	rpc, err := psyNet.AuthPlayer(token.AccessToken, token.AccountID, "")
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 	defer rpc.Close()
 

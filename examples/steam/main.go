@@ -40,13 +40,13 @@ func main() {
 
 	authToken, err := egs.ExchangeEOSTokenFromSteam(ticket)
 	if err != nil {
-		log.Fatalf("Failed to exchange Steam ticket: %v", err)
+		log.Fatalf("Failed to exchange Steam ticket: %s", rlapi.PsyNetFailureCode(err))
 	}
 
 	psyNet := rlapi.NewPsyNet()
 	rpc, err := psyNet.AuthPlayerSteam(authToken.AccessToken, authToken.AccountID, steamID64, "")
 	if err != nil {
-		log.Fatalf("Failed to authenticate player: %v", err)
+		log.Fatalf("Failed to authenticate player: %s", rlapi.PsyNetFailureCode(err))
 	}
 	defer rpc.Close()
 

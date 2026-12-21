@@ -205,7 +205,7 @@ func currentSeason(now time.Time) string {
   seasonLookup.checkedAt=time.Now()
   number,err:=detectOfficialSeason(now)
   if number>0{seasonLookup.candidate=number}
-  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %v",err);seasonLookup.confirmedAt=time.Time{}}
+  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %s", rlapi.PsyNetFailureCode(err));seasonLookup.confirmedAt=time.Time{}}
  }
  if seasonLookup.number>0&&!seasonLookup.confirmedAt.IsZero()&&!now.Before(seasonLookup.confirmedAt){return fmt.Sprintf("Season %d",seasonLookup.number)}
  return "Season unknown"
@@ -372,12 +372,12 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 				c.peaks = peaks
 				c.mu.Unlock()
 			} else {
-				log.Printf("Could not load historical peaks: %v", err)
+				log.Printf("Could not load historical peaks: %s", rlapi.PsyNetFailureCode(err))
 			}
 			// Season lookup must never delay publication of already saved records.
 			saved, saveErr := saveHistoricalPeaks(rankPlayerID, snapshot.skills, snapshot.fetchedAt)
 			if saveErr != nil {
-				log.Printf("Could not save historical peaks: %v", saveErr)
+				log.Printf("Could not save historical peaks: %s", rlapi.PsyNetFailureCode(saveErr))
 			}
 			if saved {
 				updated, readErr := loadHistoricalPeaks(rankPlayerID)
@@ -385,7 +385,7 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 					peaks, err = updated, nil
 				} else {
 					err = readErr
-					log.Printf("Could not reload historical peaks: %v", readErr)
+					log.Printf("Could not reload historical peaks: %s", rlapi.PsyNetFailureCode(readErr))
 				}
 			}
 			c.mu.Lock()
@@ -1150,7 +1150,7 @@ func themeResetBridge(method, theme string) ([]byte,error) {
 func themeResetResponse(w http.ResponseWriter,method,theme string){
  w.Header().Set("Cache-Control","no-store")
  data,err:=themeResetBridge(method,theme)
- if err!=nil{log.Printf("Theme reset bridge failed: %v",err);message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
+ if err!=nil{log.Printf("Theme reset bridge failed: %s", rlapi.PsyNetFailureCode(err));message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
  w.Header().Set("Content-Type","application/json");_,_=w.Write(data)
 }
 
@@ -1277,7 +1277,7 @@ func playerProfileHandler(w http.ResponseWriter, r *http.Request) {
 			profileCache = info
 			profileFetched = time.Now()
 		} else {
-			log.Printf("Could not refresh Steam profile: %v", err)
+			log.Printf("Could not refresh Steam profile: %s", rlapi.PsyNetFailureCode(err))
 			profileFetched = time.Now().Add(-25 * time.Minute) // retry in ~5 minutes
 		}
 	}
@@ -1631,7 +1631,7 @@ func main() {
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
 	if err := registerBeta(mux); err != nil {
-		log.Printf("Dark Crimson beta unavailable: %v", err)
+		log.Printf("Dark Crimson beta unavailable: %s", rlapi.PsyNetFailureCode(err))
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "Beta temporarily unavailable", http.StatusServiceUnavailable)
 		}
