@@ -34,13 +34,13 @@ func (s *nightbotSession) close() {
 
 // connect requires a separately authorized, still-valid access token.
 // Token renewal is intentionally out of scope: expired sessions fail closed.
-func (s *nightbotSession) connect(cfg nightbotAccountConfig, expiresAt time.Time) error {
+func (s *nightbotSession) connect(cfg nightbotAccountConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !nightbotAccountIDPattern.MatchString(cfg.AccountID) || strings.TrimSpace(cfg.AccessToken) == "" {
 		return errNightbotAccountNotConfigured
 	}
-	if !time.Now().Add(30*time.Second).Before(expiresAt) {
+	if !time.Now().Add(30*time.Second).Before(cfg.ExpiresAt) {
 		return errNightbotSessionExpired
 	}
 	if s.rpc != nil {
@@ -66,6 +66,6 @@ func (s *nightbotSession) connect(cfg nightbotAccountConfig, expiresAt time.Time
 	}
 	s.rpc = rpc
 	s.accountID = cfg.AccountID
-	s.expiresAt = expiresAt
+	s.expiresAt = cfg.ExpiresAt
 	return nil
 }
