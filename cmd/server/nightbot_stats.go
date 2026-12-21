@@ -66,6 +66,20 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "invalid ID", 400)
 			return
 		}
+		// The main website's refresh takes precedence over optional Nightbot traffic.
+		// This is a nonblocking check; never wait on the shared stats cache mutex.
+		if !app.stats.mu.TryLock() {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
+		mainRefreshActive := app.stats.inFlight != nil
+		app.stats.mu.Unlock()
+		if mainRefreshActive {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
+			return
+		}
 		release, ok := acquireNightbotBudget(w)
 		if !ok {
 			return
