@@ -212,6 +212,7 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
+	session sessionOwnership
 	stopping atomic.Bool
  deviceAuthResult string
 	stats statsCache
@@ -509,7 +510,10 @@ func credentialLeaseRequestContext(ctx context.Context,payload map[string]string
 	if err != nil { return result, err }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("credential lease HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusConflict && payload["action"] == "session-renew" {
+   return result, errStandby
+  }
+  return result, fmt.Errorf("credential lease HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 131073))
 	if err != nil || len(data)>131072 || json.Unmarshal(data,&result)!=nil || !result.Success {
@@ -517,12 +521,12 @@ func credentialLeaseRequestContext(ctx context.Context,payload map[string]string
 	}
 	return result,nil
 }
-func acquireCredentialLease() (credentialLease,error) {
-	return acquireCredentialLeaseContext(context.Background())
-}
-func acquireCredentialLeaseContext(ctx context.Context) (credentialLease,error) {
-	result,err:=credentialLeaseRequestContext(ctx,map[string]string{"action":"acquire"})
-	if err==nil && result.Lease=="" {err=fmt.Errorf("missing credential lease")}
+func (a *App) acquireCredentialLeaseContext(ctx context.Context) (credentialLease,error) {
+ if a.session.enabled && (a.session.id=="" || !time.Now().Before(a.session.until)) {
+  return credentialLease{},errStandby
+ }
+ result,err:=credentialLeaseRequestContext(ctx,map[string]string{"action":"acquire","session":a.session.id})
+ if err==nil && result.Lease=="" {err=fmt.Errorf("missing credential lease")}
 	return result,err
 }
 func releaseCredentialLease(id string) {
@@ -537,7 +541,7 @@ func (a *App) releaseRotationLockedContext(ctx context.Context) {
 	if id!="" {_,_=credentialLeaseRequestContext(ctx,map[string]string{"action":"release","lease":id})}
 }
 func (a *App) acquireRotationLocked() error {
-	lease,err:=acquireCredentialLease()
+	lease,err:=a.acquireCredentialLeaseContext(context.Background())
 	if err!=nil {return err}
 	if lease.AccountID!="" && a.accountID!="" && lease.AccountID!=a.accountID {
 		releaseCredentialLease(lease.Lease)
@@ -679,13 +683,19 @@ func (a *App) connectLocked() error {
 		psynet.SetBuildSecret(secret)
 	}
 
+	if err := a.ownSessionLocked(75*time.Second); err != nil { return err }
 	started:=time.Now()
 	rpc, err := psynet.AuthPlayer(a.accessToken, a.accountID, "")
 	dependencyResult("PsyNet login",started,err)
 	if err != nil {
 		return err
 	}
+	if a.stopping.Load() || (a.session.enabled && !time.Now().Before(a.session.until)) {
+		_ = rpc.Close()
+		return errStandby
+	}
 	a.rpc = rpc
+	a.armSessionLocked()
 	return nil
 }
 
@@ -732,7 +742,7 @@ func (a *App) persistLockedContext(ctx context.Context) {
 	// it. If an acknowledgment was lost, a later lease can observe the exact
 	// saved value and acknowledge it without repeating Epic rotation.
 	if a.rotationLease=="" {
-		lease,err:=acquireCredentialLeaseContext(ctx)
+		lease,err:=a.acquireCredentialLeaseContext(ctx)
 		if err!=nil {a.deferPersistenceLocked();return}
 		a.rotationLease=lease.Lease
 		if lease.AccountID!="" && lease.AccountID!=a.accountID {
@@ -868,6 +878,7 @@ func (a *App) clearStatsRetryAfterReconnect() {
 
 func (a *App) ensureAuthLocked() error {
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
+	if err := a.ownSessionLocked(0); err != nil { return err }
 	// Manual device authorization owns the token lifecycle until it finishes.
 	if a.authState == "awaiting_authorization" && time.Now().After(a.deviceDeadline) {
 		a.device = nil
@@ -941,7 +952,11 @@ func (a *App) ensureAuthLocked() error {
 			return fmt.Errorf("manual Epic authorization required")
 		}
 		started:=time.Now()
-		token, err := a.egs.RefreshEOSToken(a.refreshToken)
+		if err := a.ownSessionLocked(45*time.Second); err != nil {
+			a.releaseRotationLocked()
+		return err
+		}
+	token, err := a.egs.RefreshEOSToken(a.refreshToken)
 		dependencyResult("Epic token refresh",started,err)
 		if err != nil {
 			a.releaseRotationLocked()
@@ -1626,6 +1641,7 @@ func main() {
 		egs:       rlapi.NewEGS(),
 		authState: "not_authenticated",
 	}
+	app.session.enabled = os.Getenv("PSYNET_SESSION_LEASE") == "1"
 	go app.maintainAuth(lifecycle)
 
 	limiter := newUnlockLimiter()
@@ -1907,7 +1923,12 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 
 	mux.HandleFunc("GET /auth/start", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
-		if app.authState == "processing" || app.authState == "starting" {
+		if app.ownSessionLocked(45*time.Second) != nil {
+   app.mu.Unlock()
+   writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Session owner unavailable"})
+   return
+  }
+  if app.authState == "processing" || app.authState == "starting" {
 			app.mu.Unlock()
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Authorization already in progress"})
 			return
@@ -1941,7 +1962,12 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 
 	mux.HandleFunc("POST /auth/complete", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
-		device := app.device
+		if app.ownSessionLocked(45*time.Second) != nil {
+   app.mu.Unlock()
+   writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Session owner unavailable"})
+   return
+  }
+  device := app.device
 		if device == nil || app.authState != "awaiting_authorization" || time.Now().After(app.deviceDeadline) {
 			app.mu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Start authentication first"})
@@ -1970,6 +1996,11 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
     app.deviceAuthResult="account_mismatch"
     app.authState="recovering"
     app.authError="Authorize the existing Epic account"
+    return
+   }
+   if app.ownSessionLocked(45*time.Second) != nil {
+    app.deviceAuthResult="session_lost"
+    app.authState="recovering"
     return
    }
    app.persistLocked()
@@ -2161,6 +2192,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
     saveCancel()
    }
    if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
+   app.releaseSessionLocked()
    app.mu.Unlock()
   }
  }()
