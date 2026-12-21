@@ -44,10 +44,10 @@ def preflight():
     """Fail before contacting D1 if required backup configuration is absent."""
     for key in ("CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "D1_EXPORT_TOKEN", "BACKUP_PUBLIC_KEY_FILE"):
         if not os.environ.get(key, "").strip():
-            raise ValueError("missing backup configuration")
+            raise ValueError("missing_" + key.lower())
     recipient = Path(os.environ["BACKUP_PUBLIC_KEY_FILE"])
     if not recipient.is_file() or not recipient.read_bytes().strip():
-        raise ValueError("missing backup recipient")
+        raise ValueError("missing_backup_recipient")
     # Validate the recipient before exporting sensitive data. A nonempty but
     # malformed or expired key must not cause a late failure after D1 export.
     try:
@@ -56,7 +56,7 @@ def preflight():
             check=True, capture_output=True, text=True, timeout=15,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        raise ValueError("invalid backup recipient") from exc
+        raise ValueError("invalid_backup_recipient") from exc
     # A usable encryption subkey does not make a revoked or expired primary
     # key usable. GPG --with-colons fields: validity=1, expiry=6, caps=11.
     now = int(time.time())
@@ -77,7 +77,7 @@ def preflight():
         if primary_valid and active and "e" in capabilities:
             usable = True
     if not usable:
-        raise ValueError("backup recipient has no usable encryption key")
+        raise ValueError("unusable_encryption_key")
 
 
 def export(path):
@@ -170,4 +170,9 @@ if __name__ == "__main__":
     except Exception as error:
         # Only static stage names and exception classes are safe for CI logs.
         # Never print exception messages: they may include signed URLs or SQL.
-        sys.exit("Backup failed at " + stage + ": " + type(error).__name__)
+        safe_reasons = {"missing_cloudflare_account_id", "missing_d1_database_id",
+                        "missing_d1_export_token", "missing_backup_public_key_file",
+                        "missing_backup_recipient", "invalid_backup_recipient",
+                        "unusable_encryption_key"}
+        reason = str(error) if stage == "preflight" and str(error) in safe_reasons else type(error).__name__
+        sys.exit("Backup failed at " + stage + ": " + reason)
