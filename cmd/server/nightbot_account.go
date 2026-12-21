@@ -22,7 +22,7 @@ func loadNightbotAccountConfig(primaryAccountID string) (nightbotAccountConfig, 
 	if accountID == "" || accessToken == "" {
 		return nightbotAccountConfig{}, errNightbotAccountNotConfigured
 	}
-	if strings.EqualFold(accountID, strings.TrimSpace(primaryAccountID)) {
+	if strings.TrimSpace(primaryAccountID) == "" || strings.EqualFold(accountID, strings.TrimSpace(primaryAccountID)) {
 		return nightbotAccountConfig{}, errNightbotAccountConflict
 	}
 	// An access token is intentionally short-lived. The eventual dedicated
