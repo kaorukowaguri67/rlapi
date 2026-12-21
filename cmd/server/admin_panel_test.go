@@ -29,6 +29,9 @@ func TestAdminControlCenterRequiresOwnerPassword(t *testing.T) {
      if !strings.Contains(body,needle){t.Errorf("admin page missing %q",needle)}
     }
     if !strings.Contains(w.Header().Get("Cache-Control"),"no-store"){t.Error("admin page must not be cached")}
+    if w.Header().Get("Referrer-Policy")!="no-referrer"{t.Error("admin page must not leak referrer")}
+    if w.Header().Get("X-Frame-Options")!="DENY"{t.Error("admin page must not be framed")}
+    if !strings.Contains(w.Header().Get("Content-Security-Policy"),"frame-ancestors 'none'"){t.Error("admin page must forbid framing via CSP")}
    }
   })
  }
