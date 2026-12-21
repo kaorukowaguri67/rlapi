@@ -22,7 +22,8 @@ func acquireNightbotBudget(w http.ResponseWriter) (func(), bool) {
   http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
   return nil, false
  }
- release := func() { <-nightbotSlots }
+ var releaseOnce sync.Once
+ release := func() { releaseOnce.Do(func() { <-nightbotSlots }) }
  nightbotBudget.Lock()
  now := time.Now()
  if now.Sub(nightbotBudget.window) >= time.Minute {
