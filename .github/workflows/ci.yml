@@ -21,9 +21,11 @@ jobs:
           go-version-file: go.mod
       - name: Format
         run: |
-          gofmt -w .
-          git diff -- '*.go'
-          test -z "$(gofmt -l .)"
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf 'Unformatted Go files:\\n%s\\n' "$unformatted"
+            exit 1
+          fi
       - name: Vet
         run: go vet ./...
       - name: Build
