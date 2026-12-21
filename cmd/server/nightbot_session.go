@@ -15,8 +15,8 @@ var errNightbotSessionExpired = errors.New("dedicated Nightbot session expired")
 // nightbotSession owns a separate PsyNet connection. It must never reference
 // App.rpc, App.mu, or the website's refresh credentials.
 type nightbotSession struct {
-	mu sync.Mutex
-	rpc *rlapi.PsyNetRPC
+	mu        sync.Mutex
+	rpc       *rlapi.PsyNetRPC
 	accountID string
 	expiresAt time.Time
 }
