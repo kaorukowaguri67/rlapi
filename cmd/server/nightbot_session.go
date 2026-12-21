@@ -32,8 +32,8 @@ func (s *nightbotSession) close() {
 	s.expiresAt = time.Time{}
 }
 
-// connect requires a separately authorized, still-valid access token.
-// Token renewal is intentionally out of scope: expired sessions fail closed.
+// validateNightbotSessionCredentials checks dedicated credentials without
+// accessing the primary website connection or its refresh credentials.
 func validateNightbotSessionCredentials(cfg nightbotAccountConfig, primaryAccountID string) error {
 	if !nightbotAccountIDPattern.MatchString(cfg.AccountID) || strings.TrimSpace(cfg.AccessToken) == "" {
 		return errNightbotAccountNotConfigured
@@ -80,4 +80,24 @@ func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID st
 	s.accountID = cfg.AccountID
 	s.expiresAt = cfg.ExpiresAt
 	return nil
+}
+
+// usable reports whether the dedicated connection is valid for a new request.
+// An expired connection is closed immediately and must not be reused.
+func (s *nightbotSession) usable(primaryAccountID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rpc == nil {
+		return false
+	}
+	if !nightbotAccountIDPattern.MatchString(strings.TrimSpace(primaryAccountID)) ||
+		strings.EqualFold(s.accountID, strings.TrimSpace(primaryAccountID)) ||
+		!time.Now().Add(30 * time.Second).Before(s.expiresAt) {
+		_ = s.rpc.Close()
+		s.rpc = nil
+		s.accountID = ""
+		s.expiresAt = time.Time{}
+		return false
+	}
+	return true
 }
