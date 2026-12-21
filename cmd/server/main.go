@@ -305,7 +305,13 @@ func (a *App) fetchStatsSnapshot() (*statsSnapshot, error) {
 }
 
 func (a *App) sharedStats(ctx context.Context) (*statsSnapshot, bool, error) {
-	c := &a.stats
+ return a.sharedStatsWithFetcher(ctx, a.fetchStatsSnapshot)
+}
+
+// Keep the production fetch path unchanged while allowing recovery transitions
+// to be tested without credentials or a live PsyNet session.
+func (a *App) sharedStatsWithFetcher(ctx context.Context, fetch func() (*statsSnapshot, error)) (*statsSnapshot, bool, error) {
+ c := &a.stats
 	for {
 		c.mu.Lock()
 		now := time.Now()
@@ -325,7 +331,7 @@ func (a *App) sharedStats(ctx context.Context) (*statsSnapshot, bool, error) {
 			wait = make(chan struct{})
 			c.inFlight = wait
 			go func(done chan struct{}) {
-				snapshot, err := a.fetchStatsSnapshot()
+				snapshot, err := fetch()
 				c.mu.Lock()
 				if err == nil {
 					c.snapshot = snapshot
