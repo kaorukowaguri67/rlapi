@@ -86,6 +86,11 @@ if __name__ == "__main__":
             except HTTPError as error:
                 # Only an HTTP status code: never log headers, URL, or response bodies.
                 print("Backup receipt HTTP status", error.code)
+                # The Worker route returns JSON with 401/400/405/503, never 403.
+                # Distinguish a non-Worker edge response without reading its body.
+                content_type = error.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                print("Backup receipt response class",
+                      "worker-json" if content_type == "application/json" else "non-json-edge-or-proxy")
                 return False
         ok = check("Backup receipt", report_receipt)
     else:
