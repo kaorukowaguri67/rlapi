@@ -154,17 +154,12 @@ func (e *EGS) CreateDeviceAuth(
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf(
-			"device auth creation failed: %s: %s",
-			resp.Status,
-			string(body),
-		)
+		return nil, fmt.Errorf("device auth creation failed: HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
+	if err != nil || len(body) > 128*1024 {
+		return nil, fmt.Errorf("invalid device auth creation response")
 	}
 
 	var result struct {
@@ -308,16 +303,12 @@ func (e *EGS) GetExchangeCode(accessToken string) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf(
-			"exchange code request failed: %s",
-			string(body),
-		)
+		return "", fmt.Errorf("exchange code request failed: HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
+	if err != nil || len(body) > 128*1024 {
+		return "", fmt.Errorf("invalid exchange code request response")
 	}
 
 	var result struct {
@@ -438,16 +429,12 @@ func (e *EGS) AuthenticateWithDevice() (*DeviceAuthResponse, error) {
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf(
-			"device authorization failed: %s",
-			string(body),
-		)
+		return nil, fmt.Errorf("device authorization failed: HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
+	if err != nil || len(body) > 128*1024 {
+		return nil, fmt.Errorf("invalid device authorization response")
 	}
 
 	var result DeviceAuthResponse
@@ -456,6 +443,21 @@ func (e *EGS) AuthenticateWithDevice() (*DeviceAuthResponse, error) {
 		return nil, err
 	}
 
+	verification, err := url.Parse(result.VerificationURI)
+	if err != nil || verification.Scheme != "https" || verification.User != nil || verification.Port() != "" {
+		return nil, fmt.Errorf("invalid Epic verification URL")
+	}
+	host := strings.ToLower(verification.Hostname())
+	if host != "epicgames.com" && !strings.HasSuffix(host, ".epicgames.com") {
+		return nil, fmt.Errorf("invalid Epic verification host")
+	}
+	// RFC 8628 section 3.5 defaults an omitted polling interval to five seconds.
+	if result.Interval == 0 {
+		result.Interval = 5
+	}
+	if result.UserCode == "" || result.DeviceCode == "" || result.ExpiresIn <= 0 || result.ExpiresIn > 86400 || result.Interval < 0 || result.Interval > 86400 {
+		return nil, fmt.Errorf("incomplete Epic device response")
+	}
 	return &result, nil
 }
 
