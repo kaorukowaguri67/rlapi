@@ -1630,6 +1630,7 @@ func main() {
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
+	registerAdminControlCenter(mux)
 	if err := registerBeta(mux); err != nil {
 		log.Printf("Dark Crimson beta unavailable: %v", err)
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
