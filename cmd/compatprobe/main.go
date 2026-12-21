@@ -37,18 +37,28 @@ func run() error {
  if ticket == "" || id == "" || strings.TrimSpace(name) == "" {
   return errors.New("authorized probe account credentials are not configured")
  }
+ if err:=checkConfiguredIdentity();err!=nil{return err}
  client := rlapi.NewPsyNet()
  client.SetVersion(c.version, c.feature)
  client.SetBuildSecret(c.secret)
  // Avoid printing upstream error details: they can include sensitive request metadata.
- _, err := client.AuthPlayer(ticket, id, name)
+ rpc, err := client.AuthPlayer(ticket, id, name)
  if err != nil { return errors.New("candidate authentication failed") }
+ defer rpc.Close()
  fmt.Printf("Candidate authenticated successfully with isolated account: %s\n", c.version)
  return nil
 }
 
+func dispatch(args []string) error {
+ if len(args)==0{return run()}
+ if len(args)!=1 || args[0]!="--check-identity" {return errors.New("invalid probe arguments")}
+ if err:=checkConfiguredIdentity();err!=nil{return err}
+ fmt.Println("Configured staging ID matches the approved fingerprint and differs from production. No login attempted.")
+ return nil
+}
+
 func main() {
- if err := run(); err != nil {
+ if err := dispatch(os.Args[1:]); err != nil {
   fmt.Fprintln(os.Stderr, "Isolated PsyNet probe:", err.Error())
   os.Exit(1)
  }
