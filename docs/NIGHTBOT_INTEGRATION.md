@@ -32,3 +32,7 @@ This document describes the optional Nightbot bridge on `feature/optional-nightb
 - A suspended token resumes after its configured expiry; a revoked token never resumes.
 - Owner actions require owner authentication. Client-reported channel headers cannot grant privileges.
 - All token secrets remain out of logs, public APIs, and browser bundles.
+
+## Shared PsyNet connection safety gate
+
+Both `/internal/nightbot/identity` and `/internal/nightbot/stats` return HTTP 503 by default even if `NIGHTBOT_ENABLED=true`, because their current implementation uses the main website's authenticated `App.rpc` and mutex. This protects live traffic from optional Nightbot RPC calls. `NIGHTBOT_ALLOW_SHARED_RPC=true` is an explicit **development-only** escape hatch for isolated test environments; do not set it in production. A separately authenticated Nightbot RPC client/account or a verified cache-only adapter must replace the shared implementation before enabling the feature in production. This gate is not a completed isolation implementation.
