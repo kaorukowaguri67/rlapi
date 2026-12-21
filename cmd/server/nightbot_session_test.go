@@ -41,3 +41,15 @@ func TestNightbotSessionRejectsPrimaryAccountReuse(t *testing.T) {
 		}
 	}
 }
+
+func TestNightbotSessionInvalidatesStaleStateOnRejectedRotation(t *testing.T) {
+	var s nightbotSession
+	s.accountID = "fedcba9876543210fedcba9876543210"
+	s.expiresAt = time.Now().Add(time.Hour)
+	if err := s.connect(nightbotAccountConfig{}, "0123456789abcdef0123456789abcdef"); !errors.Is(err, errNightbotAccountNotConfigured) {
+		t.Fatalf("expected missing credentials, got %v", err)
+	}
+	if s.accountID != "" || !s.expiresAt.IsZero() || s.rpc != nil {
+		t.Fatal("rejected rotation retained stale session state")
+	}
+}
