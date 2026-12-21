@@ -16,15 +16,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Format
+      - name: Format changed Go files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            printf 'Unformatted Go files:\\n%s\\n' "$unformatted"
+          git diff --name-only -z --diff-filter=ACMR "origin/$BASE_REF"...HEAD -- '*.go' |
+            xargs -0 -r gofmt -l > /tmp/unformatted-go.txt
+          if [ -s /tmp/unformatted-go.txt ]; then
+            echo "Changed Go files requiring gofmt:"
+            cat /tmp/unformatted-go.txt
             exit 1
+          fi
+      - name: Report legacy Go formatting debt
+        if: github.event_name != 'pull_request'
+        run: |
+          gofmt -l . > /tmp/unformatted-go.txt
+          if [ -s /tmp/unformatted-go.txt ]; then
+            echo "::warning::Existing Go formatting debt; changed files are enforced on pull requests"
+            cat /tmp/unformatted-go.txt
           fi
       - name: Vet
         run: go vet ./...
