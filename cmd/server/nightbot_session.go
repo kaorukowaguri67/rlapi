@@ -34,9 +34,7 @@ func (s *nightbotSession) close() {
 
 // connect requires a separately authorized, still-valid access token.
 // Token renewal is intentionally out of scope: expired sessions fail closed.
-func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func validateNightbotSessionCredentials(cfg nightbotAccountConfig, primaryAccountID string) error {
 	if !nightbotAccountIDPattern.MatchString(cfg.AccountID) || strings.TrimSpace(cfg.AccessToken) == "" {
 		return errNightbotAccountNotConfigured
 	}
@@ -46,12 +44,23 @@ func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID st
 	if !time.Now().Add(30 * time.Second).Before(cfg.ExpiresAt) {
 		return errNightbotSessionExpired
 	}
+	return nil
+}
+
+func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Invalidate the old session before checking replacement credentials.
+	// A rejected rotation must never leave an earlier connection usable.
 	if s.rpc != nil {
 		_ = s.rpc.Close()
 		s.rpc = nil
 	}
 	s.accountID = ""
 	s.expiresAt = time.Time{}
+	if err := validateNightbotSessionCredentials(cfg, primaryAccountID); err != nil {
+		return err
+	}
 	psynet := rlapi.NewPsyNet()
 	version := os.Getenv("RL_GAME_VERSION")
 	feature := os.Getenv("RL_FEATURE_SET")
