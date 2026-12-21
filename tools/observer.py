@@ -5,6 +5,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -79,8 +80,14 @@ def render():
 if __name__ == "__main__":
     if sys.argv[1:] == ["receipt"]:
         status = "ok" if os.environ.get("JOB_RESULT") == "success" else "failed"
-        ok = check("Backup receipt", lambda: worker("backup-receipt", "BACKUP_RECEIPT_SECRET",
-                   {"status":status}).get("success"))
+        def report_receipt():
+            try:
+                return worker("backup-receipt", "BACKUP_RECEIPT_SECRET", {"status":status}).get("success")
+            except HTTPError as error:
+                # Only an HTTP status code: never log headers, URL, or response bodies.
+                print("Backup receipt HTTP status", error.code)
+                return False
+        ok = check("Backup receipt", report_receipt)
     else:
         ok = check("Render and Epic", render)
         ok &= check("Worker, D1 and jobs", lambda: valid_report(
