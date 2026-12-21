@@ -53,3 +53,12 @@ func TestNightbotSessionInvalidatesStaleStateOnRejectedRotation(t *testing.T) {
 		t.Fatal("rejected rotation retained stale session state")
 	}
 }
+
+func TestNightbotSessionUsableFailsClosedWithoutRPC(t *testing.T) {
+	var s nightbotSession
+	s.accountID = "fedcba9876543210fedcba9876543210"
+	s.expiresAt = time.Now().Add(time.Hour)
+	if s.usable("0123456789abcdef0123456789abcdef") {
+		t.Fatal("session without RPC must not be usable")
+	}
+}
