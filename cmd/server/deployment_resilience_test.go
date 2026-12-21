@@ -1,6 +1,8 @@
 package main
 
 import (
+ "errors"
+ "sync/atomic"
  "context"
  "testing"
  "time"
@@ -120,4 +122,45 @@ func TestStatsRecoveryPublishesFreshSnapshotAfterFailure(t *testing.T) {
   t.Fatal("successful refresh must reset failure state and publish verified snapshot")
  }
  if attempts != 2 { t.Fatalf("expected two upstream fetch attempts, got %d", attempts) }
+}
+
+ 
+// A cancelled request must not cancel the shared upstream refresh or prevent
+// another request from receiving the newly verified snapshot.
+func TestStatsRecoveryCancelledWaiterDoesNotAbortSharedRefresh(t *testing.T) {
+ a := &App{}
+ fresh := &statsSnapshot{fetchedAt: time.Now().UTC()}
+ entered := make(chan struct{})
+ release := make(chan struct{})
+ var calls atomic.Int32
+ fetch := func() (*statsSnapshot, error) {
+  calls.Add(1)
+  close(entered)
+  <-release
+  return fresh, nil
+ }
+ ctx, cancel := context.WithCancel(context.Background())
+ result := make(chan error, 1)
+ go func() {
+  _, _, err := a.sharedStatsWithFetcher(ctx, fetch)
+  result <- err
+ }()
+ select {
+ case <-entered:
+ case <-time.After(3 * time.Second):
+  t.Fatal("upstream refresh did not begin")
+ }
+ cancel()
+ select {
+ case err := <-result:
+  if !errors.Is(err, context.Canceled) { t.Fatalf("expected cancellation, got %v", err) }
+ case <-time.After(3 * time.Second):
+  t.Fatal("cancelled waiter did not return")
+ }
+ close(release)
+ got, stale, err := a.sharedStatsWithFetcher(context.Background(), fetch)
+ if err != nil || stale || got != fresh {
+  t.Fatalf("shared refresh must publish fresh snapshot: stale=%v err=%v", stale, err)
+ }
+ if calls.Load() != 1 { t.Fatalf("expected one upstream refresh, got %d", calls.Load()) }
 }
