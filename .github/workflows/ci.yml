@@ -33,9 +33,11 @@ jobs:
             # Legacy unformatted files are tracked separately. New files
             # and files that were formatted at the merge base must stay clean.
             if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null; then
+              echo "Unformatted new Go file: $file"
               echo "::error file=$file::New Go file must be gofmt-clean"
               failed=1
             elif [ -z "$(git show "origin/$BASE_REF:$file" | gofmt -d)" ]; then
+              echo "Regressed Go formatting: $file"
               echo "::error file=$file::Previously formatted Go file regressed"
               failed=1
             else
