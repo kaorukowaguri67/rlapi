@@ -159,7 +159,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		app.mu.Lock()
-		primary := app.accountID
+		primary := app.nightbotPrimaryID()
 		app.mu.Unlock()
 		if !nbEpicID.MatchString(primary) {
 			http.Error(w, "Primary identity unavailable", 503)
@@ -176,7 +176,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		app.mu.Lock()
-		same := !nbEpicID.MatchString(app.accountID) || strings.EqualFold(app.accountID, device.AccountID) || !strings.EqualFold(app.accountID, primary)
+		same := !nbEpicID.MatchString(app.nightbotPrimaryID()) || strings.EqualFold(app.nightbotPrimaryID(), device.AccountID) || !strings.EqualFold(app.nightbotPrimaryID(), primary)
 		app.mu.Unlock()
 		if same {
 			http.Error(w, "Account conflict", 409)

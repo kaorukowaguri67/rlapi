@@ -2,8 +2,6 @@ import preview from "./preview.js";
 import {admit} from "./signing.js";
 
 const authRoutes = new Map([
-  ["/internal/auth", ["GET", "POST"]],
-  ["/internal/auth-lease", ["POST"]],
   ["/internal/adapter-nonce", ["POST"]],
   ["/internal/nightbot-credentials", ["GET", "POST", "PATCH", "DELETE"]],
   ["/nightbot/api/admin/controls", ["GET", "POST"]],
@@ -38,7 +36,7 @@ export default {
       (/^\/nightbot\/c\/[A-Za-z0-9_-]{1,128}$/.test(path) ? ["GET"] : []);
     let response;
     if (url.protocol !== "https:" || !methods.includes(request.method) ||
-        (env.NIGHTBOT_ENABLED !== "true" && !["/internal/auth", "/internal/auth-lease"].includes(path))) {
+        env.NIGHTBOT_ENABLED !== "true") {
       response = new Response("Not found", {status: 404});
     } else if (authRoutes.has(path)) {
       const secret = path.startsWith("/nightbot/") ? env.ADMIN_API_KEY :

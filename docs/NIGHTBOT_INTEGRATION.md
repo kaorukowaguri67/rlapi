@@ -97,12 +97,10 @@ Edit for infrastructure, plus the zone's Workers Routes Edit permission if
 assigning a zone route.
 
 - Set a new random `AUTH_BRIDGE_SECRET` on both staging services and set
-  Render `AUTH_BRIDGE_URL` to the staging Worker HTTPS origin plus
-  `/internal/auth`. Set a new Render `WEBADMIN_PASSWORD`.
-- Open the staging Render service's `/auth/manage`, authenticate via Basic
-  Auth with the staging password, and complete Epic authorization for a
-  staging API account distinct from production and the Nightbot device account.
-  Verify successful persistence and restart recovery before continuing.
+  Render `AUTH_BRIDGE_URL` to the staging Worker HTTPS origin for replay checks. Set a new Render `WEBADMIN_PASSWORD`.
+- Configure the website account’s public ID as `PRIMARY_EPIC_ACCOUNT_ID`.
+  Standalone staging uses no primary credentials, sessions or production stats
+  API calls. Test the website side with mocks.
 - Provision an authorized Epic device credential for the dedicated Nightbot
   account. Use the owner panel below. Static device variables are ignored.
   The credential must permit EGS device authentication, an EOS exchange and

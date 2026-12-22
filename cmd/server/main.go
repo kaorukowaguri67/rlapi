@@ -212,6 +212,7 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
+	standalone bool
 	stopping atomic.Bool
  deviceAuthResult string
 	stats statsCache
@@ -867,6 +868,9 @@ func (a *App) clearStatsRetryAfterReconnect() {
 }
 
 func (a *App) ensureAuthLocked() error {
+	if a.standalone {
+		return fmt.Errorf("primary authentication disabled in standalone mode")
+	}
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	// Manual device authorization owns the token lifecycle until it finishes.
 	if a.authState == "awaiting_authorization" && time.Now().After(a.deviceDeadline) {
@@ -1620,16 +1624,22 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 }
 
 func main() {
- if os.Getenv("RLAPI_STANDALONE")=="true" {
-  if err:=validateStandaloneConfig();err!=nil{log.Fatal(err)}
- }
+	standalone := os.Getenv("RLAPI_STANDALONE") == "true"
+	if standalone {
+		if err := validateStandaloneConfig(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	app := &App{
-		egs:       rlapi.NewEGS(),
+		standalone: standalone,
 		authState: "not_authenticated",
 	}
-	go app.maintainAuth(lifecycle)
+	if !standalone {
+		app.egs = rlapi.NewEGS()
+		go app.maintainAuth(lifecycle)
+	}
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
@@ -1899,6 +1909,7 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"online": true, "authenticated": connected, "game_build": healthGameBuild})
 	})
 
+	if !standalone {
 	mux.HandleFunc("GET /auth/manage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -2021,6 +2032,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 			"expires_at": app.expiresAt, "retry_at": app.authRetry,
 		})
 	}))
+	}
 
  mux.HandleFunc("POST /internal/collect-mmr", func(w http.ResponseWriter,r *http.Request) {
   secret := os.Getenv("AUTH_BRIDGE_SECRET")

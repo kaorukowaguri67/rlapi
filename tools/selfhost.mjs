@@ -8,11 +8,14 @@ import {spawnSync} from 'node:child_process';
 const args = process.argv.slice(2);
 const [name, renderOrigin, support] = args.filter(arg => arg !== "--local");
 const nightbot = Boolean(support);
+const primaryID = (process.env.PRIMARY_EPIC_ACCOUNT_ID || "").trim();
 const local = args.includes('--local');
 if (!/^rlapi-selfhost-[a-z0-9][a-z0-9-]{2,24}$/.test(name || '') ||
     !/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(renderOrigin || '') ||
+    (nightbot && !/^[a-f0-9]{32}$/i.test(primaryID)) ||
     (nightbot && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)) || args.length > 4 ||
     (args.length === 4 && !local)) {
+  console.error('For Nightbot, set PRIMARY_EPIC_ACCOUNT_ID to the website account ID.');
   console.error('Usage: node tools/selfhost.mjs rlapi-selfhost-NAME https://NAME.onrender.com [support-email] [--local]');
   process.exit(1);
 }
@@ -81,17 +84,20 @@ const deployed = local ? '' : wrangler('deploy','--secrets-file','worker-secrets
 const origin = local ? 'https://localhost:8787' : deployed.match(/https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/i)?.[0];
 if (!origin || (!local && !origin.startsWith('https://'+name+'.'))) throw new Error('Could not confirm the deployed Worker URL.');
 if (!local) {
-  const auth = new URL('/internal/auth', origin);
-  const headers = await signedHeaders('GET', auth, state.AUTH_BRIDGE_SECRET, '');
   const get = (url, options = {}) => fetch(url, {...options, redirect:'manual', signal:AbortSignal.timeout(10000)});
-  const unsigned = await get(auth);
-  const authorized = await get(auth, {headers});
-  const replay = await get(auth, {headers});
-  const blocked = await get(new URL('/internal/refresh',origin));
-  if (unsigned.status !== 401 || authorized.status !== 200 || replay.status !== 429 || blocked.status !== 404) {
-    throw new Error('The deployed Worker failed the security check. Check the Worker URL, secrets and migrations. Keep serving disabled.');
+  for (const path of ['/internal/auth','/internal/auth-lease','/internal/refresh']) {
+    if ((await get(new URL(path,origin))).status !== 404) throw new Error('A primary auth route is exposed.');
   }
   if (nightbot) {
+    const url = new URL('/internal/adapter-nonce', origin);
+    const body = JSON.stringify({nonce:randomBytes(16).toString('hex'),time:Math.floor(Date.now()/1000)});
+    const headers = await signedHeaders('POST', url, state.AUTH_BRIDGE_SECRET, body);
+    const unsigned = await get(url,{method:'POST',body});
+    const authorized = await get(url,{method:'POST',headers,body});
+    const replay = await get(url,{method:'POST',headers,body});
+    if (unsigned.status !== 401 || authorized.status !== 204 || replay.status !== 429) {
+      throw new Error('The deployed Worker failed the security check. Check the Worker URL, secrets and migrations.');
+    }
     const health = await get(new URL('/nightbot/health',origin));
     const report = await health.json();
     if (!health.ok || report.status !== 'configured' || report.serving !== 'disabled' || report.creation !== 'disabled') {
@@ -101,9 +107,9 @@ if (!local) {
 }
 const render = {
   RLAPI_STANDALONE:'true', WEBADMIN_PASSWORD:state.WEBADMIN_PASSWORD,
-  AUTH_BRIDGE_URL:origin+'/internal/auth', AUTH_BRIDGE_SECRET:state.AUTH_BRIDGE_SECRET,
+  AUTH_BRIDGE_URL:origin, AUTH_BRIDGE_SECRET:state.AUTH_BRIDGE_SECRET,
   NIGHTBOT_ENABLED:String(nightbot),
-  ...(nightbot ? {NIGHTBOT_ADMIN_ORIGIN:origin, NIGHTBOT_ADMIN_API_KEY:state.ADMIN_API_KEY,
+  ...(nightbot ? {PRIMARY_EPIC_ACCOUNT_ID:primaryID, NIGHTBOT_ADMIN_ORIGIN:origin, NIGHTBOT_ADMIN_API_KEY:state.ADMIN_API_KEY,
     NIGHTBOT_CREDENTIAL_STORE_KEY:state.NIGHTBOT_CREDENTIAL_STORE_KEY,
     NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY:state.NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY,
     NIGHTBOT_IDENTITY_KEY:state.IDENTITY_RESOLVER_KEY, NIGHTBOT_STATS_KEY:state.STATS_SERVICE_KEY} : {})

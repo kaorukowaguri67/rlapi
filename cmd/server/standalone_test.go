@@ -39,7 +39,11 @@ func TestStandaloneRoutesAndAdapterReplay(t *testing.T) {
 		}
 	}
 	check(httptest.NewRequest("GET", "https://render.example/debug", nil), 404)
-	check(httptest.NewRequest("POST", "https://render.example/auth/complete", nil), 403)
+	for _, route := range []string{"/auth/manage", "/auth/start", "/auth/status", "/auth/complete"} {
+		for _, method := range []string{"GET", "POST"} {
+			check(httptest.NewRequest(method, "https://render.example"+route, nil), 404)
+		}
+	}
 	url := "https://render.example/internal/nightbot/identity"
 	r := httptest.NewRequest("POST", url, strings.NewReader("{}"))
 	r.Header.Set("Authorization", "Bearer "+key)
@@ -73,5 +77,14 @@ func TestNightbotOwnerRoutesWithDashboard(t *testing.T) {
 				t.Fatalf("%s %s returned %d", method, path, out.Code)
 			}
 		}
+	}
+}
+
+func TestStandalonePrimaryAuthIsDisabled(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	t.Setenv("PRIMARY_EPIC_ACCOUNT_ID", id)
+	app := &App{standalone: true, accountID: strings.Repeat("b", 32)}
+	if app.nightbotPrimaryID() != id || app.ensureAuthLocked() == nil || app.rpc != nil {
+		t.Fatal("standalone consulted stored primary credentials")
 	}
 }

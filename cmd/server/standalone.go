@@ -79,16 +79,6 @@ func standaloneHandler(next http.Handler) http.Handler {
 		}
 		var key string
 		switch path {
-		case "/auth/manage", "/auth/start", "/auth/status":
-			if r.Method != "GET" {
-				http.NotFound(w, r)
-				return
-			}
-		case "/auth/complete":
-			if r.Method != "POST" {
-				http.NotFound(w, r)
-				return
-			}
 		case "/auth/nightbot", "/auth/nightbot/egs":
 			if os.Getenv("NIGHTBOT_ENABLED") != "true" || (r.Method != "GET" && r.Method != "POST") {
 				http.NotFound(w, r)
@@ -186,6 +176,9 @@ func validateStandaloneConfig() error {
 	}
 	keys := []string{"AUTH_BRIDGE_SECRET", "WEBADMIN_PASSWORD"}
 	if os.Getenv("NIGHTBOT_ENABLED") == "true" {
+		if !nbEpicID.MatchString(strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID"))) {
+			return fmt.Errorf("configure PRIMARY_EPIC_ACCOUNT_ID for Nightbot account exclusion")
+		}
 		if _, err := bridgeOrigin(os.Getenv("NIGHTBOT_ADMIN_ORIGIN")); err != nil {
 			return fmt.Errorf("configure the HTTPS NIGHTBOT_ADMIN_ORIGIN")
 		}
@@ -206,4 +199,12 @@ func validateStandaloneConfig() error {
 		return fmt.Errorf("configure both optional Cloudflare Access values")
 	}
 	return nil
+}
+
+// Call under the app lock. Standalone needs only the public account identifier.
+func (a *App) nightbotPrimaryID() string {
+	if a.standalone {
+		return strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID"))
+	}
+	return a.accountID
 }

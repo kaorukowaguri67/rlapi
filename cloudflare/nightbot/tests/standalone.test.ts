@@ -19,22 +19,23 @@ test('clean standalone install authorizes signed requests without Access', async
    async batch(stmts){return stmts.map(stmt=>stmt.run());}
  };
  const secret = 'a'.repeat(64);
- const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,NIGHTBOT_ENABLED:'false'};
- const url = new URL('https://new-install.example/internal/auth');
+ const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,NIGHTBOT_ENABLED:'true'};
+ const url = new URL('https://new-install.example/internal/adapter-nonce');
  const call = (method, headers, body, target=url) => standalone.fetch(new Request(target,{method,headers,body}),env);
  try {
-   for (const path of ['/','/internal/refresh','/internal/history','/nightbot/health','/nightbot/api/admin/channels']) {
-     assert.equal((await call('GET',{},undefined,new URL(path,url))).status,404);
+   const body = JSON.stringify({nonce:'b'.repeat(32),time:Math.floor(Date.now()/1000)});
+   for (const path of ['/','/internal/auth','/internal/auth-lease','/internal/refresh','/internal/history','/nightbot/api/admin/channels']) {
+     const target = new URL(path,url);
+     assert.equal((await call('GET',await signedHeaders('GET',target,secret,''),undefined,target)).status,404);
+     assert.equal((await call('POST',await signedHeaders('POST',target,secret,body),body,target)).status,404);
    }
-   assert.equal((await call('GET',{Authorization:'Bearer '+secret})).status,401);
-   const body = JSON.stringify({account_id:'a'.repeat(32),refresh_token:'fixture'});
+   assert.equal((await call('POST',{Authorization:'Bearer '+secret},body)).status,401);
    const headers = await signedHeaders('POST',url,secret,body);
    assert.equal((await call('POST',headers,body+' ')).status,401);
-   assert.equal((await call('POST',headers,body)).status,200);
+   assert.equal((await call('POST',headers,body)).status,204);
    assert.equal((await call('POST',headers,body)).status,429);
-   const read = await signedHeaders('GET',url,secret,'');
-   assert.equal((await (await call('GET',read)).json()).refresh_token,'fixture');
+   assert.equal((await call('POST',await signedHeaders('POST',url,secret,body),body)).status,429);
    sql.exec('DROP TABLE nightbot_request_nonces');
-   assert.equal((await call('GET',await signedHeaders('GET',url,secret,''))).status,503);
+   assert.equal((await call('POST',await signedHeaders('POST',url,secret,body),body)).status,503);
  } finally {sql.close();}
 });

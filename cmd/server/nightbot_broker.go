@@ -157,7 +157,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 	if active || !a.mu.TryLock() {
 		return busy()
 	}
-	primary := a.accountID
+	primary := a.nightbotPrimaryID()
 	a.mu.Unlock()
 	if !bot.TryLock() {
 		return busy()
@@ -185,7 +185,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 		done()
 		return busy()
 	}
-	currentPrimary := a.accountID
+	currentPrimary := a.nightbotPrimaryID()
 	a.mu.Unlock()
 	if a.stopping.Load() || bot.lease.ctx.Err() != nil || !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
 		bot.invalidate()
