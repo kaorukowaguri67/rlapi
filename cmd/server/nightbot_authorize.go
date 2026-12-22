@@ -15,10 +15,106 @@ import (
 	"github.com/dank/rlapi"
 )
 
-var nightbotAuthorization struct {
+type nightbotAuthorizationState struct {
 	sync.Mutex
-	nonce   string
-	expires time.Time
+	nonce      string
+	expires    time.Time
+	generation uint64
+	pending    *nightbotAccountPreview
+}
+
+type nightbotAccountPreview struct {
+	token   rlapi.TokenResponse
+	primary string
+	expiry  time.Time
+}
+
+var nightbotAuthorization nightbotAuthorizationState
+
+func newNightbotNonce() (string, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(nonce[:]), nil
+}
+
+func (s *nightbotAuthorizationState) reset(nonce string) {
+	s.Lock()
+	defer s.Unlock()
+	s.generation++
+	s.pending = nil
+	s.nonce = nonce
+	s.expires = time.Now().Add(5 * time.Minute)
+}
+
+func (s *nightbotAuthorizationState) consume(nonce, action string) (uint64, *nightbotAccountPreview, bool) {
+	s.Lock()
+	defer s.Unlock()
+	if s.nonce == "" || !time.Now().Before(s.expires) || subtle.ConstantTimeCompare([]byte(nonce), []byte(s.nonce)) != 1 {
+		return 0, nil, false
+	}
+	if (s.pending != nil && action != "confirm" && action != "cancel") ||
+		(s.pending == nil && (action == "confirm" || action == "cancel")) {
+		return 0, nil, false
+	}
+	s.generation++
+	pending := s.pending
+	s.pending = nil
+	s.nonce = ""
+	return s.generation, pending, true
+}
+
+func (s *nightbotAuthorizationState) preview(generation uint64, nonce string, pending *nightbotAccountPreview, expiry time.Time) bool {
+	s.Lock()
+	defer s.Unlock()
+	if s.generation != generation || !time.Now().Before(expiry) {
+		return false
+	}
+	s.pending = pending
+	s.nonce = nonce
+	s.expires = expiry
+	time.AfterFunc(time.Until(expiry), func() {
+		s.Lock()
+		defer s.Unlock()
+		if s.generation == generation && s.pending != nil {
+			s.pending = nil
+			s.nonce = ""
+		}
+	})
+	return true
+}
+
+func verifiedNightbotPreview(token *rlapi.TokenResponse, primary string, now time.Time) (*nightbotAccountPreview, time.Time, int) {
+	if !nbEpicID.MatchString(primary) {
+		return nil, now, 503
+	}
+	if token == nil || !nbEpicID.MatchString(token.AccountID) || token.AccessToken == "" {
+		return nil, now, 422
+	}
+	if strings.EqualFold(primary, token.AccountID) {
+		return nil, now, 409
+	}
+	expiry := now.Add(2 * time.Minute)
+	if token.ExpiresAt != "" {
+		end, err := time.Parse(time.RFC3339, token.ExpiresAt)
+		if err != nil || !now.Before(end) {
+			return nil, now, 422
+		}
+		if end.Before(expiry) {
+			expiry = end
+		}
+	} else if token.ExpiresIn <= 0 {
+		return nil, now, 422
+	} else if token.ExpiresIn < 120 {
+		expiry = now.Add(time.Duration(token.ExpiresIn) * time.Second)
+	}
+	// Retain only the short-lived access token, never the code or refresh token.
+	return &nightbotAccountPreview{
+		token:   rlapi.TokenResponse{AccountID: token.AccountID, AccessToken: token.AccessToken, DisplayName: token.DisplayName},
+		primary: primary,
+		expiry:  expiry,
+	}, expiry, 200
 }
 
 type nightbotProvisioner interface {
@@ -57,21 +153,15 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-			nightbotAuthorization.Lock()
-			nonce := make([]byte, 32)
-			if _, err := rand.Read(nonce); err != nil {
-				nightbotAuthorization.Unlock()
+			value, err := newNightbotNonce()
+			if err != nil {
 				http.Error(w, "Unavailable", 503)
 				return
 			}
-			nightbotAuthorization.nonce = base64.RawURLEncoding.EncodeToString(nonce)
-			nightbotAuthorization.expires = time.Now().Add(5 * time.Minute)
-			value := nightbotAuthorization.nonce
-			nightbotAuthorization.Unlock()
+			nightbotAuthorization.reset(value)
 			bot.Lock()
 			l := bot.lease
 			connected := l != nil
-			var err error
 			if connected {
 				if !l.check("renew") || !bot.session.rpc.IsConnected() {
 					err = unavailable
@@ -102,7 +192,11 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			if connected {
 				status = "connected"
 			}
-			json.NewEncoder(w).Encode(map[string]string{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL()})
+			data := map[string]string{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL()}
+			if device != nil {
+				data["account_id"] = device.AccountID
+			}
+			json.NewEncoder(w).Encode(data)
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -130,21 +224,33 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Invalid request", 400)
 			return
 		}
-		nightbotAuthorization.Lock()
-		valid := nightbotAuthorization.nonce != "" && time.Now().Before(nightbotAuthorization.expires) && subtle.ConstantTimeCompare([]byte(input.Nonce), []byte(nightbotAuthorization.nonce)) == 1
-		nightbotAuthorization.nonce = ""
-		nightbotAuthorization.Unlock()
+		switch input.Action {
+		case "preview":
+			if len(input.Code) < 8 || len(input.Code) > 512 || strings.ContainsAny(input.Code, "\r\n") {
+				http.Error(w, "Invalid request", 400)
+				return
+			}
+		case "confirm", "cancel", "disconnect":
+			if input.Code != "" {
+				http.Error(w, "Invalid request", 400)
+				return
+			}
+		default:
+			http.Error(w, "Invalid request", 400)
+			return
+		}
+		generation, pending, valid := nightbotAuthorization.consume(input.Nonce, input.Action)
 		if !valid || app.stopping.Load() {
 			http.Error(w, "Authorization expired", 403)
 			return
 		}
-		if input.Action != "disconnect" && (input.Action != "link" || len(input.Code) < 8 || len(input.Code) > 512 || strings.ContainsAny(input.Code, "\r\n")) {
-			http.Error(w, "Invalid request", 400)
+		if input.Action == "cancel" {
+			json.NewEncoder(w).Encode(map[string]string{"status": "cancelled"})
 			return
 		}
 		var token *rlapi.TokenResponse
 		var primary string
-		if input.Action == "link" {
+		if input.Action == "preview" || input.Action == "confirm" {
 			app.mu.Lock()
 			primary = app.nightbotPrimaryID()
 			app.mu.Unlock()
@@ -152,18 +258,49 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Primary identity unavailable", 503)
 				return
 			}
+		}
+		if input.Action == "preview" {
 			token, err = rlapi.NewSessionEGS(r.Context()).AuthenticateWithCode(input.Code)
-			if err != nil || token == nil || !nbEpicID.MatchString(token.AccountID) || token.AccessToken == "" {
+			if err != nil {
 				http.Error(w, "Authorization failed", 422)
 				return
 			}
-			if strings.EqualFold(primary, token.AccountID) {
-				http.Error(w, "Primary account cannot be linked to Nightbot", 409)
+			candidate, expiry, code := verifiedNightbotPreview(token, primary, time.Now())
+			if code != 200 {
+				http.Error(w, "Account verification failed", code)
 				return
 			}
+			nonce, err := newNightbotNonce()
+			if err != nil || !nightbotAuthorization.preview(generation, nonce, candidate, expiry) {
+				http.Error(w, "Authorization expired", 403)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{
+				"status":       "confirmation_required",
+				"nonce":        nonce,
+				"account_id":   candidate.token.AccountID,
+				"display_name": candidate.token.DisplayName,
+			})
+			return
+		}
+		if input.Action == "confirm" {
+			if pending == nil || !time.Now().Before(pending.expiry) || !strings.EqualFold(pending.primary, primary) || strings.EqualFold(pending.token.AccountID, primary) {
+				http.Error(w, "Account conflict", 409)
+				return
+			}
+			token = &pending.token
 		}
 		bot.Lock()
 		defer bot.Unlock()
+		if input.Action == "confirm" {
+			app.mu.Lock()
+			unchanged := strings.EqualFold(app.nightbotPrimaryID(), primary)
+			app.mu.Unlock()
+			if !unchanged || !time.Now().Before(pending.expiry) {
+				http.Error(w, "Account conflict", 409)
+				return
+			}
+		}
 		// Close the old connection before any rotation or disconnect attempt.
 		bot.invalidate()
 		l, err := acquireBotLease()

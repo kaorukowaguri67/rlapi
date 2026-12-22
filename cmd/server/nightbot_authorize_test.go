@@ -177,3 +177,75 @@ func TestNightbotAuthorizationRequiresOwnerAndNonce(t *testing.T) {
 	}
 
 }
+
+func TestNightbotAccountPreviewDoesNotMutateAndIsSingleUse(t *testing.T) {
+	primary := strings.Repeat("1", 32)
+	dedicated := strings.Repeat("2", 32)
+	now := time.Now()
+	token := &rlapi.TokenResponse{
+		AccountID: dedicated, AccessToken: "access", RefreshToken: "refresh",
+		DisplayName: "Dedicated player", ExpiresIn: 3600,
+	}
+	candidate, expiry, code := verifiedNightbotPreview(token, primary, now)
+	if code != 200 || candidate.token.AccountID != dedicated || candidate.token.DisplayName != token.DisplayName ||
+		candidate.token.RefreshToken != "" || !expiry.Equal(now.Add(2*time.Minute)) {
+		t.Fatal("preview failed or retained unnecessary credentials")
+	}
+	for _, tc := range []struct {
+		primary string
+		token   *rlapi.TokenResponse
+		code    int
+	}{
+		{dedicated, token, 409},
+		{"invalid", token, 503},
+		{primary, nil, 422},
+		{primary, &rlapi.TokenResponse{AccountID: dedicated, AccessToken: "access"}, 422},
+		{primary, &rlapi.TokenResponse{AccountID: dedicated, AccessToken: "access", ExpiresAt: now.Add(-time.Minute).Format(time.RFC3339)}, 422},
+	} {
+		if got, _, status := verifiedNightbotPreview(tc.token, tc.primary, now); got != nil || status != tc.code {
+			t.Fatalf("unexpected preview result: %d, want %d", status, tc.code)
+		}
+	}
+	var state nightbotAuthorizationState
+	state.reset("initial")
+	if _, _, ok := state.consume("initial", "confirm"); ok {
+		t.Fatal("confirmed without preview")
+	}
+	generation, _, ok := state.consume("initial", "preview")
+	if !ok || !state.preview(generation, "confirm", candidate, expiry) {
+		t.Fatal("could not stage preview")
+	}
+	if _, _, ok = state.consume("wrong", "confirm"); ok {
+		t.Fatal("wrong nonce accepted")
+	}
+	if _, _, ok = state.consume("confirm", "disconnect"); ok {
+		t.Fatal("preview nonce usable for disconnect")
+	}
+	if _, pending, ok := state.consume("confirm", "cancel"); !ok || pending != candidate {
+		t.Fatal("cancel failed")
+	}
+	if _, _, ok = state.consume("confirm", "confirm"); ok {
+		t.Fatal("cancelled preview could be confirmed")
+	}
+	state.reset("next")
+	generation, _, ok = state.consume("next", "preview")
+	if !ok || !state.preview(generation, "second", candidate, expiry) {
+		t.Fatal("could not stage second preview")
+	}
+	if _, pending, ok := state.consume("second", "confirm"); !ok || pending != candidate {
+		t.Fatal("confirmation failed")
+	}
+	if _, _, ok = state.consume("second", "confirm"); ok {
+		t.Fatal("confirmation replay accepted")
+	}
+	state.reset("old")
+	generation, _, _ = state.consume("old", "preview")
+	state.reset("new")
+	if state.preview(generation, "stale", candidate, expiry) {
+		t.Fatal("stale exchange overwrote newer attempt")
+	}
+	generation, _, _ = state.consume("new", "preview")
+	if state.preview(generation, "expired", candidate, now.Add(-time.Second)) {
+		t.Fatal("expired preview installed")
+	}
+}

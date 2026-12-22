@@ -69,7 +69,11 @@ const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <a id="egs-link" target="_blank" rel="noopener noreferrer">3. Open Epic authorization</a></p>
 <p>If you are already signed in to the correct account, skip steps 1 and 2. Verify your Epic account before copying the one-time code. Do not use your primary website account. You can also use a private browser session.</p>
 <form id="egs"><label>One-time authorization code <input id="egs-code" autocomplete="off" required></label>
-<button>Link or relink</button></form><button id="egs-disconnect" type="button">Disconnect</button></section>
+<button id="egs-review">Review account</button></form>
+<div id="egs-confirmation" hidden><p id="egs-preview"></p>
+<p>Confirm only if this is your dedicated Nightbot account. This replaces the currently linked Nightbot account.</p>
+<button id="egs-confirm" type="button">Confirm and link</button> <button id="egs-cancel" type="button">Cancel</button></div>
+<button id="egs-disconnect" type="button">Disconnect</button></section>
 <form id="controls"><fieldset disabled><legend>Service switches</legend>
 <label><input type="checkbox" name="generator"> Public command generator</label><br>
 <label><input type="checkbox" name="personal"> Personal Nightbot service</label><br>
@@ -87,21 +91,58 @@ async function request(path, payload) {
  if(!response.ok)throw Error('Nightbot controls unavailable ('+response.status+')');
  return response.json();
 }
-let egsNonce='';
+let egsNonce='', egsBusy=false, egsPending=false;
+const egsForm=document.querySelector('#egs'), egsCode=document.querySelector('#egs-code');
+const egsReview=document.querySelector('#egs-review'), egsConfirm=document.querySelector('#egs-confirm');
+const egsCancel=document.querySelector('#egs-cancel'), egsDisconnect=document.querySelector('#egs-disconnect');
+const egsConfirmation=document.querySelector('#egs-confirmation'), egsPreview=document.querySelector('#egs-preview');
+function updateEgsControls(){
+ egsForm.hidden=egsPending;
+ egsConfirmation.hidden=!egsPending;
+ egsReview.disabled=egsBusy;
+ egsCode.disabled=egsBusy;
+ egsConfirm.disabled=egsBusy;
+ egsCancel.disabled=egsBusy;
+ egsDisconnect.disabled=egsBusy||egsPending;
+}
 async function loadEgs(){
  const data=await request('/auth/nightbot/egs');
  egsNonce=data.nonce;
- document.querySelector('#egs-status').textContent='Status: '+data.status;
+ document.querySelector('#egs-status').textContent='Status: '+data.status+(data.account_id?' — Account ID: '+data.account_id:'');
  document.querySelector('#egs-link').href=data.authorization_url;
 }
-loadEgs().catch(error=>document.querySelector('#egs-status').textContent=error.message);
+egsBusy=true;updateEgsControls();
+loadEgs().catch(error=>document.querySelector('#egs-status').textContent=error.message).finally(()=>{egsBusy=false;updateEgsControls();});
 async function submitEgs(action,code=''){
- try{await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});}
- catch(error){status.textContent=error.message;}
- finally{document.querySelector('#egs-code').value='';await loadEgs().catch(error=>status.textContent=error.message);}
+ if(egsBusy)return;
+ egsBusy=true;updateEgsControls();
+ try{
+  if(action==='preview'||action==='disconnect')await loadEgs();
+  const data=await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});
+  if(action==='preview'){
+   egsNonce=data.nonce;
+   egsPending=true;
+   egsPreview.textContent='Epic account: '+(data.display_name||'Display name unavailable')+' — Account ID: '+data.account_id;
+   status.textContent='Account verified. Confirm within two minutes or cancel.';
+   return;
+  }
+  egsPending=false;
+  egsPreview.textContent='';
+  status.textContent=action==='cancel'?'Cancelled. Existing account unchanged.':action==='confirm'?'Account linked.':'Account disconnected.';
+  await loadEgs();
+ }catch(error){
+  egsPending=false;
+  egsPreview.textContent='';
+  status.textContent=error.message.includes('(409)')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message.includes('(422)')?'Epic authorization failed. Open Epic again and copy a fresh code.':error.message;
+  await loadEgs().catch(()=>{});
+ }finally{
+  egsCode.value='';egsBusy=false;updateEgsControls();
+ }
 }
-document.querySelector('#egs').onsubmit=event=>{event.preventDefault();submitEgs('link',document.querySelector('#egs-code').value);};
-document.querySelector('#egs-disconnect').onclick=()=>submitEgs('disconnect');
+egsForm.onsubmit=event=>{event.preventDefault();submitEgs('preview',egsCode.value.trim());};
+egsConfirm.onclick=()=>submitEgs('confirm');
+egsCancel.onclick=()=>submitEgs('cancel');
+egsDisconnect.onclick=()=>{if(window.confirm('Disconnect the dedicated Nightbot Epic account?'))submitEgs('disconnect');};
 request('/auth/nightbot').then(data=>{
  for(const field of fields)field.checked=!!data[field.name];
  fieldset.disabled=false;
