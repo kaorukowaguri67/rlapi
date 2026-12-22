@@ -2,6 +2,11 @@
 import worker from '../worker.js';
 export default {
   fetch(request, env) {
+    const path = new URL(request.url).pathname;
+    if (path === "/internal/auth" || path === "/internal/auth-lease") {
+      if (!env.AUTH_BRIDGE_SECRET || !env.NIGHTBOT_DB) return new Response("Unavailable", {status:503});
+      return worker.fetch(request, {...env, DB: env.NIGHTBOT_DB});
+    }
     if (!/^\/nightbot(?:\/|$)/.test(new URL(request.url).pathname)) {
       return new Response('Not found', {status:404});
     }

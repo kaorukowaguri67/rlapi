@@ -9,10 +9,15 @@
     "ENABLE_CREATION": "false",
     "COMMAND_SERVING_ENABLED": "false"
   },
-  "d1_databases": [{
-    "binding": "NIGHTBOT_DB",
-    "database_name": "rlapi-nightbot-preview",
-    "database_id": "REPLACE_WITH_STAGING_D1_ID",
-    "migrations_dir": "migrations"
-  }]
+  "d1_databases": [
+    {
+      "binding": "NIGHTBOT_DB",
+      "database_name": "rlapi-nightbot-preview",
+      "database_id": "47a55afe-480a-4b5a-89ed-9257c6c30866",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
 }
