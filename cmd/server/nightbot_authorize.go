@@ -131,6 +131,10 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Authorization expired", 403)
 			return
 		}
+		if input.Action != "disconnect" && (input.Action != "link" || len(input.Code) < 8 || len(input.Code) > 512 || strings.ContainsAny(input.Code, "\r\n")) {
+			http.Error(w, "Invalid request", 400)
+			return
+		}
 		bot.Lock()
 		defer bot.Unlock()
 		// Close the old connection before any rotation or disconnect attempt.
@@ -152,10 +156,6 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]string{"status": "unlinked"})
-			return
-		}
-		if input.Action != "link" || len(input.Code) < 8 || len(input.Code) > 512 || strings.ContainsAny(input.Code, "\r\n") {
-			http.Error(w, "Invalid request", 400)
 			return
 		}
 		app.mu.Lock()
