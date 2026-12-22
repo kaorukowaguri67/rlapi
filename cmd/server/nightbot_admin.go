@@ -60,6 +60,10 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 
 const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
+<section><h2>Dedicated Epic account</h2><p id="egs-status">Checking authorization…</p>
+<a id="egs-link" target="_blank" rel="noopener noreferrer">Open Epic authorization</a>
+<form id="egs"><label>One-time authorization code <input id="egs-code" autocomplete="off" required></label>
+<button>Link or relink</button></form><button id="egs-disconnect" type="button">Disconnect</button></section>
 <form id="controls"><fieldset disabled><legend>Service switches</legend>
 <label><input type="checkbox" name="generator"> Public command generator</label><br>
 <label><input type="checkbox" name="personal"> Personal Nightbot service</label><br>
@@ -77,6 +81,21 @@ async function request(path, payload) {
  if(!response.ok)throw Error('Nightbot controls unavailable ('+response.status+')');
  return response.json();
 }
+let egsNonce='';
+async function loadEgs(){
+ const data=await request('/auth/nightbot/egs');
+ egsNonce=data.nonce;
+ document.querySelector('#egs-status').textContent='Status: '+data.status;
+ document.querySelector('#egs-link').href=data.authorization_url;
+}
+loadEgs().catch(error=>document.querySelector('#egs-status').textContent=error.message);
+async function submitEgs(action,code=''){
+ try{await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});}
+ catch(error){status.textContent=error.message;}
+ finally{document.querySelector('#egs-code').value='';await loadEgs().catch(error=>status.textContent=error.message);}
+}
+document.querySelector('#egs').onsubmit=event=>{event.preventDefault();submitEgs('link',document.querySelector('#egs-code').value);};
+document.querySelector('#egs-disconnect').onclick=()=>submitEgs('disconnect');
 request('/auth/nightbot').then(data=>{
  for(const field of fields)field.checked=!!data[field.name];
  fieldset.disabled=false;

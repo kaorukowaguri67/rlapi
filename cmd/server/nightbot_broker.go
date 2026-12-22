@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +21,7 @@ type nightbotBroker struct {
 	session        nightbotSession
 	retry          time.Time
 	directoryToken string
+	deviceHash     [32]byte
 }
 
 var bot nightbotBroker
@@ -68,24 +69,32 @@ func issueBotCredentials(e botIssuer, d rlapi.EpicDeviceAuth, primary string) (n
 func (b *nightbotBroker) invalidate() {
 	b.session.close()
 	b.directoryToken = ""
+	b.deviceHash = [32]byte{}
 	b.retry = time.Now().Add(time.Minute)
 }
 
 func (b *nightbotBroker) ready(primary string) bool {
-	id := os.Getenv("NIGHTBOT_EPIC_ACCOUNT_ID")
-	if b.session.usable(primary) && strings.EqualFold(id, b.session.accountID) {
+	device, err := nightbotStore(http.MethodGet, nil)
+	if err != nil || device == nil {
+		b.invalidate()
+		return false
+	}
+	id := device.AccountID
+	hash := sha256.Sum256([]byte(device.AccountID + "\x00" + device.DeviceID + "\x00" + device.DeviceSecret))
+	if b.session.usable(primary) && strings.EqualFold(id, b.session.accountID) && b.deviceHash == hash {
 		return true
 	}
 	if time.Now().Before(b.retry) {
 		return false
 	}
 	b.invalidate()
-	cfg, token, err := issueBotCredentials(rlapi.NewEGS(), rlapi.EpicDeviceAuth{AccountID: id, DeviceID: os.Getenv("NIGHTBOT_EPIC_DEVICE_ID"), DeviceSecret: os.Getenv("NIGHTBOT_EPIC_DEVICE_SECRET")}, primary)
+	cfg, token, err := issueBotCredentials(rlapi.NewEGS(), *device, primary)
 	if err != nil || b.session.connect(cfg, primary) != nil {
 		b.retry = time.Now().Add(time.Minute)
 		return false
 	}
 	b.directoryToken = token
+	b.deviceHash = hash
 	b.retry = time.Time{}
 	return true
 }
@@ -120,6 +129,20 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 	}
 	done := func() { release(); bot.Unlock() }
 	if !bot.ready(primary) {
+		done()
+		http.Error(w, "Nightbot unavailable", 503)
+		return nil, false
+	}
+	// Primary authentication can change while the separate connection is made.
+	if !a.mu.TryLock() {
+		bot.invalidate()
+		done()
+		return busy()
+	}
+	currentPrimary := a.accountID
+	a.mu.Unlock()
+	if !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
+		bot.invalidate()
 		done()
 		http.Error(w, "Nightbot unavailable", 503)
 		return nil, false

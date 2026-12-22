@@ -604,8 +604,12 @@ async function safeCollectorHealth(db,name,at,status){
 }
 
 import nightbot from "./nightbot/src/index.ts";
+import {handleNightbotCredentials} from "./nightbot/credentials.js";
 export default {
   async fetch(request,env,ctx) {
+    if (new URL(request.url).pathname === "/internal/nightbot-credentials") {
+      return handleNightbotCredentials(request, env);
+    }
     if (env.NIGHTBOT_ENABLED==="true" && /^\/nightbot(?:\/|$)/.test(new URL(request.url).pathname)) return nightbot.fetch(request,env,ctx);
     const url = new URL(request.url);
     const corsHeaders = url.pathname.startsWith("/internal/")||["/test-db","/add-player","/players"].includes(url.pathname)?{}:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};

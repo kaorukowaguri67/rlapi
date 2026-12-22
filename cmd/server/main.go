@@ -1633,6 +1633,7 @@ func main() {
 	registerNightbotIdentity(mux, app)
 	registerNightbotStats(mux, app)
  registerNightbotAdmin(mux)
+ registerNightbotAuthorization(mux, app)
 	if err := registerBeta(mux); err != nil {
 		log.Printf("Dark Crimson beta unavailable: %v", err)
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {

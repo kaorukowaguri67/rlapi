@@ -221,3 +221,40 @@ staging UI and secure persistent credential storage are still needed to use it
 without manually transferring device credentials. Confirm Epic permits the
 authorization-code client and device-auth creation for the dedicated account
 before relying on that workflow.
+
+
+## Owner EGS authorization
+
+Apply migration 9 only to the isolated Nightbot database. Set a new random
+`NIGHTBOT_CREDENTIAL_STORE_KEY` on both the Nightbot Worker and Render service.
+Use a different value from `AUTH_BRIDGE_SECRET` and `ADMIN_API_KEY`. Set
+`NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY` only on Render to a securely generated
+base64 encoding of 32 random bytes. Back up that key separately from D1.
+D1 stores only authenticated encrypted device credentials. Losing the key
+requires relinking. Do not log or expose either secret.
+
+From the owner-only `/auth/nightbot?view=1` panel, open the official Epic
+authorization page, sign in as the dedicated account, and paste its short-lived
+code. The server exchanges it with the EGS authorization-code endpoint, creates
+a device credential, verifies a device login and EOS exchange, then encrypts
+and persists the device credential. It rejects the primary account. The panel clears the code input after submission. The server does not persist
+the code, and permanent credentials are never returned to the browser or logged.
+Relink closes the local connection before rotating. Disconnect deletes the
+encrypted credential. A failed rotation closes the connection but preserves the
+last saved device credential.
+
+The encrypted store and broker support restart recovery and access-token renewal
+on demand. The broker serializes sessions within one process. It does not yet
+enforce a distributed singleton across overlapping Render processes. Keep
+Nightbot serving disabled until cross-instance exclusion and live provider
+compatibility are verified. The original static NIGHTBOT_EPIC_* environment
+credentials are no longer loaded by the broker. Enabling this branch requires
+migration 9 and the separate store and encryption keys.
+
+The Render connector cannot change the existing service branch or inspect
+linked environment groups. In Render select rlapi-nightbot → Environment and
+remove any production environment group. Under Settings → Build & Deploy,
+select feature/optional-nightbot-selfhost and leave auto-deploy off. Enable
+Cloudflare Zero Trust Access Free, protect the staging workers.dev hostname,
+and create an owner policy and a Service Auth policy. Install the resulting
+CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET on staging Render only.
