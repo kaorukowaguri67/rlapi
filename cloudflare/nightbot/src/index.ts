@@ -134,22 +134,13 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    if(!cmd) return plain('Nightbot command not found. Check the command URL.');
    if(cmd.state==='revoked') return plain('Nightbot command revoked'+(cmd.state_reason?': '+cmd.state_reason:'')+'. Create a new command.');
    if(cmd.state==='suspended' && (!cmd.suspended_until||cmd.suspended_until>n)) return plain('Nightbot command suspended'+(cmd.state_reason?': '+cmd.state_reason:'')+(cmd.suspended_until?'. Reactivates '+new Date(cmd.suspended_until*1000).toISOString():'.'));
-   // Reserve a conservative daily write allowance across all Worker instances.
-   // Exhausted budgets fail before per-command or channel writes.
-   const day=Math.floor(n/86400)*86400;
-   const reservation=await db.prepare(`INSERT INTO rate_limits(key,window_start,hits)
-    SELECT 'nightbot:commands:day',?,1 WHERE ?>0
-    ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,
-      hits=CASE WHEN window_start=excluded.window_start THEN hits+1 ELSE 1 END
-    WHERE window_start<excluded.window_start OR
-      (window_start=excluded.window_start AND hits<?)
-    RETURNING hits`).bind(day,commandBudget,commandBudget).first();
-   if(!reservation)return plain('Nightbot daily capacity reached.');
    // Update quota and usage atomically with a fresh policy and switch check.
    const minute=Math.floor(n/60);
    const channel=normalizeReportedChannel(request.headers.get('nightbot-channel'));
-   const admitted=await db.prepare(`UPDATE commands
-    SET use_count=use_count+1,last_used_at=?,last_channel=?,usage_minute=?,
+   let admitted;
+   try {
+   admitted=await db.prepare(`UPDATE commands
+    SET use_count=use_count+1,last_used_at=?,last_channel=?,usage_minute=?,daily_limit=?,
         minute_hits=CASE WHEN usage_minute=? THEN minute_hits+1 ELSE 1 END
     WHERE token_hash=? AND (state='active' OR (state='suspended' AND suspended_until<=?))
       AND (usage_minute IS NULL OR usage_minute<? OR (usage_minute=? AND minute_hits<
@@ -157,7 +148,8 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
       AND NOT EXISTS(SELECT 1 FROM account_policy WHERE platform=player_platform AND player_id=lower(commands.player_id) AND restricted=1)
       AND EXISTS(SELECT 1 FROM (SELECT * FROM nightbot_controls ORDER BY id DESC LIMIT 1)
        WHERE emergency=0 AND CASE WHEN owner_token=1 THEN personal ELSE public END=1)
-    RETURNING token_hash`).bind(n,channel,minute,minute,cmd.token_hash,n,minute,minute).first();
+    RETURNING token_hash`).bind(n,channel,minute,commandBudget,minute,cmd.token_hash,n,minute,minute).first();
+   } catch { return plain('Nightbot daily capacity reached or storage unavailable.'); }
    if(!admitted)return plain('Nightbot command temporarily busy or paused.');
    try { const stats=await getStats(env.NIGHTBOT_DB,cmd.player_platform,cmd.player_id,{url:env.STATS_SERVICE_URL,key:env.STATS_SERVICE_KEY,ttl:env.STATS_TTL_SECONDS,dailyBudget,waitUntil:ctx?.waitUntil.bind(ctx)}); return plain(render(cmd.template,cmd,stats.values)+(stats.stale?' [cached]':'')); }
    catch(e) {if(e instanceof StatsUnavailable) return plain('Rocket League stats are temporarily unavailable. Please try again later.');throw e;}

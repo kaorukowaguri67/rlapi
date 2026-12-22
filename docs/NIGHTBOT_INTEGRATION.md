@@ -174,11 +174,39 @@ Worker cannot interpret the persistent switches or the newer minute counters.
 Keep migration 7 and its policy history in D1.
 
 The distributed command admission cap defaults to 10,000 attempts per UTC day
-and can be lowered using `NIGHTBOT_DAILY_COMMAND_BUDGET` (0–10,000). Each
-reservation consumes a D1 write, including a reservation later denied by a
-switch or per-token limit. The cap bounds admitted command mutations but does
+and can be lowered using `NIGHTBOT_DAILY_COMMAND_BUDGET` (0–10,000). The reservation is recorded atomically with an admitted command. A switch or
+per-token rejection does not change the daily counter. Each admitted command
+still writes a separate daily counter row. The cap bounds admitted command mutations but does
 not measure account-wide D1 reads, other applications, or incoming Worker
 requests. Cloudflare request limits apply before the Worker can run. Configure
 account-level monitoring and an edge rate-limiting rule for the staging or
 production hostname before enabling public traffic. Monitor indexed D1 writes
 and lower the cap to reserve headroom for other workloads.
+
+
+## workers.dev access
+
+Cloudflare Access supports protecting a single workers.dev hostname. The account
+currently reports Access is not enabled. In Zero Trust, enable the Free plan and
+configure the organization and an identity provider. In Workers & Pages, select
+`rlapi-nightbot-preview`, then Settings → Domains & Routes → workers.dev →
+Enable Cloudflare Access. Restrict the policy to the owner and an Access service
+token for the Render bridge. The existing Go HTTP client does not yet send
+Access service-token headers, so configure and verify that integration before
+routing the authentication bridge through Access. Leave workers.dev disabled
+until an unauthenticated request is confirmed blocked and the authenticated
+service path is verified.
+
+D1 Metrics → Row Metrics and Workers Metrics show usage. The GraphQL Analytics
+API exposes D1 analytics, but the available data is not an atomic account-wide
+admission counter. Free D1 limits stop queries at the daily limit, potentially
+affecting every database in the account. Configure alerts and leave substantial
+headroom for the primary application. The Nightbot daily cap is a conservative
+local budget, not an account-wide guarantee.
+
+The existing browser device flow produces EOS credentials. The persistent
+Nightbot broker uses an EGS device credential and an EGS token for display-name
+lookup. `CreateDeviceAuth` requires an EGS account access token. No supported
+conversion from the existing EOS browser token to that EGS credential has been
+verified. Do not send EOS credentials to the EGS endpoint without verifying
+Epic support and the account boundary.
