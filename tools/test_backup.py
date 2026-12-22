@@ -104,6 +104,14 @@ class Backup(unittest.TestCase):
                 run("gpg","--batch","--output","copy.sql","--decrypt","history.sql.gpg")
                 verify(Path("copy.sql"), EXPECTED)
                 self.assertEqual(source.read_bytes(),Path("copy.sql").read_bytes())
+                sealed_new = Path("history.sql.gpg").read_bytes()
+                Path("history.sql.gpg").unlink()
+                seal(source, compression="ZIP")
+                run("gpg","--batch","--output","rollback.sql","--decrypt","history.sql.gpg")
+                self.assertEqual(source.read_bytes(),Path("rollback.sql").read_bytes())
+                verify(Path("rollback.sql"),EXPECTED)
+                Path("history.sql.gpg").write_bytes(sealed_new)
+
                 sealed = Path("history.sql.gpg")
                 self.assertFalse(sealed.stat().st_mode & 0o077)
                 with sealed.open("ab") as f:

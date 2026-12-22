@@ -42,6 +42,8 @@ def baseline(endpoint, headers):
 
 def preflight():
     """Fail before contacting D1 if required backup configuration is absent."""
+    if os.environ.get("D1_BACKUP_COMPRESSION", "BZIP2") not in {"ZIP", "BZIP2"}:
+        raise ValueError("invalid_backup_compression")
     for key in ("CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID", "D1_EXPORT_TOKEN", "BACKUP_PUBLIC_KEY_FILE"):
         if not os.environ.get(key, "").strip():
             raise ValueError("missing_" + key.lower())
@@ -137,9 +139,13 @@ def verify(path, expected=None):
             db.close()
 
 
-def seal(path):
+def seal(path, compression=None):
+    if compression is None:
+        compression = os.environ.get("D1_BACKUP_COMPRESSION", "BZIP2")
+    if compression not in {"ZIP", "BZIP2"}:
+        raise ValueError("invalid_backup_compression")
     dest = Path("history.sql.gpg")
-    subprocess.run(["gpg", "--batch", "--trust-model", "always", "--recipient-file",
+    subprocess.run(["gpg", "--batch", "--compress-algo", compression, "--trust-model", "always", "--recipient-file",
                     os.environ["BACKUP_PUBLIC_KEY_FILE"], "--output", str(dest),
                     "--encrypt", str(path)], check=True, stderr=subprocess.DEVNULL)
     with dest.open("rb") as encrypted:
