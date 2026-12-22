@@ -152,3 +152,24 @@ test('all switch combinations gate cache access and preserve token state',async(
  assert.equal(sql.prepare("SELECT count(*) AS n FROM commands WHERE state='active'").get().n,2);
  sql.close();
 });
+
+
+test('daily command budget is shared and fails closed',async()=>{
+ const {db,sql}=setup();
+ const env={NIGHTBOT_ENABLED:'true',NIGHTBOT_DB:db,COMMAND_SERVING_ENABLED:'true',
+ NIGHTBOT_DAILY_COMMAND_BUDGET:'2',NIGHTBOT_SUPPORT_EMAIL:'help@example.org',
+ IDENTITY_RESOLVER_KEY:'i'.repeat(32),STATS_SERVICE_URL:config.url,
+ STATS_SERVICE_KEY:config.key,ADMIN_API_KEY:'a'.repeat(32)};
+ sql.prepare("INSERT INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at) VALUES('t','m','epic','id','Test','{2v2_mmr}','active',1)").run();
+ sql.exec("INSERT INTO command_alias VALUES('t','test')");
+ sql.prepare("INSERT INTO stats_cache VALUES('epic','id',?,1,9999999999,9999999999)").run(JSON.stringify({'2v2_mmr':1234}));
+ const call=()=>worker.fetch(new Request('https://example.org/nightbot/c/test'),env);
+ const responses=await Promise.all(Array.from({length:10},call));
+ const bodies=await Promise.all(responses.map(r=>r.text()));
+ assert.equal(bodies.filter(x=>x==='1234').length,2);
+ assert.equal(bodies.filter(x=>x.includes('daily capacity')).length,8);
+ assert.equal(sql.prepare('SELECT use_count FROM commands').get().use_count,2);
+ env.NIGHTBOT_DAILY_COMMAND_BUDGET='0';
+ assert.match(await (await call()).text(),/daily capacity/);
+ sql.close();
+});

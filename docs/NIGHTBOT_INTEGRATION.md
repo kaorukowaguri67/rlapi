@@ -172,3 +172,13 @@ Before rolling back to a Worker that predates migration 7, set the persistent
 emergency switch and both environment serving/creation ceilings off. An older
 Worker cannot interpret the persistent switches or the newer minute counters.
 Keep migration 7 and its policy history in D1.
+
+The distributed command admission cap defaults to 10,000 attempts per UTC day
+and can be lowered using `NIGHTBOT_DAILY_COMMAND_BUDGET` (0–10,000). Each
+reservation consumes a D1 write, including a reservation later denied by a
+switch or per-token limit. The cap bounds admitted command mutations but does
+not measure account-wide D1 reads, other applications, or incoming Worker
+requests. Cloudflare request limits apply before the Worker can run. Configure
+account-level monitoring and an edge rate-limiting rule for the staging or
+production hostname before enabling public traffic. Monitor indexed D1 writes
+and lower the cap to reserve headroom for other workloads.

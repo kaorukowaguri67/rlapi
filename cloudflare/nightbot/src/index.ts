@@ -3,7 +3,7 @@ import generatorHTML from './generator.ts';
 import {resolvePlayer,ResolverUnavailable,ResolverRejected} from './resolver.ts';
 import {admitUpstreamBudget,acquireUpstreamSlot,releaseUpstreamSlot,getStats,StatsUnavailable} from './stats.ts';
 import {normalizeReportedChannel} from './channel.ts';
-interface Env { NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
+interface Env { NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; NIGHTBOT_DAILY_COMMAND_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
 type Command = { token_hash:string; player_platform:string; player_id:string; player_name:string; template:string; state:string; state_reason:string; suspended_until:number|null; created_at:number; last_used_at:number|null; use_count:number };
 const utf8 = new TextEncoder();
 const allowed = new Set(['player', ...['1v1','2v2','3v3'].flatMap(p => [p+'_rank',p+'_mmr'])]);
@@ -39,6 +39,7 @@ function render(template:string,cmd:Command,values:Record<string,string>) { retu
 export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Promise<Response> {
  const url=new URL(request.url),path=url.pathname.slice('/nightbot'.length)||'/',n=time();
  const dailyBudget=Number(env.NIGHTBOT_DAILY_UPSTREAM_BUDGET??'600');
+ const commandBudget=Number(env.NIGHTBOT_DAILY_COMMAND_BUDGET??'10000');
  const support=env.NIGHTBOT_SUPPORT_EMAIL;
  const configured=!!env.NIGHTBOT_DB && !!env.ADMIN_API_KEY && env.ADMIN_API_KEY.trim().length>=32 && ![env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY) && !!support && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)
   && (env.IDENTITY_RESOLVER_KEY?.trim().length??0)>=32 && (env.STATS_SERVICE_KEY?.trim().length??0)>=32
@@ -123,6 +124,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    // Global owner-operated kill switch. Fail closed before database access,
    // counters, or upstream stats calls when command serving is disabled.
    if(env.COMMAND_SERVING_ENABLED!=='true'||!configured) return plain('Rocket League commands are temporarily paused by the website owner.');
+   if(!Number.isInteger(commandBudget)||commandBudget<0||commandBudget>10000)return plain('Rocket League commands are temporarily paused.');
    const token=path.slice(3);
    if(!/^(?:[a-f0-9]{64}|[a-z0-9_-]{3,32})$/.test(token))return plain('Invalid command.');
    const cmd=await env.NIGHTBOT_DB.prepare(`SELECT c.*,p.vip,p.restricted FROM commands c LEFT JOIN account_policy p ON p.platform=c.player_platform AND p.player_id=lower(c.player_id)
@@ -132,6 +134,17 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    if(!cmd) return plain('Nightbot command not found. Check the command URL.');
    if(cmd.state==='revoked') return plain('Nightbot command revoked'+(cmd.state_reason?': '+cmd.state_reason:'')+'. Create a new command.');
    if(cmd.state==='suspended' && (!cmd.suspended_until||cmd.suspended_until>n)) return plain('Nightbot command suspended'+(cmd.state_reason?': '+cmd.state_reason:'')+(cmd.suspended_until?'. Reactivates '+new Date(cmd.suspended_until*1000).toISOString():'.'));
+   // Reserve a conservative daily write allowance across all Worker instances.
+   // Exhausted budgets fail before per-command or channel writes.
+   const day=Math.floor(n/86400)*86400;
+   const reservation=await db.prepare(`INSERT INTO rate_limits(key,window_start,hits)
+    SELECT 'nightbot:commands:day',?,1 WHERE ?>0
+    ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,
+      hits=CASE WHEN window_start=excluded.window_start THEN hits+1 ELSE 1 END
+    WHERE window_start<excluded.window_start OR
+      (window_start=excluded.window_start AND hits<?)
+    RETURNING hits`).bind(day,commandBudget,commandBudget).first();
+   if(!reservation)return plain('Nightbot daily capacity reached.');
    // Update quota and usage atomically with a fresh policy and switch check.
    const minute=Math.floor(n/60);
    const channel=normalizeReportedChannel(request.headers.get('nightbot-channel'));
