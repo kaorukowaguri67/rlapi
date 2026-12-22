@@ -32,7 +32,14 @@ func provisionNightbot(egs nightbotProvisioner, code, primary string) (*rlapi.Ep
 		return nil, unavailable
 	}
 	token, err := egs.AuthenticateWithCode(code)
-	if err != nil || token == nil || !nbEpicID.MatchString(token.AccountID) || token.AccessToken == "" || strings.EqualFold(primary, token.AccountID) {
+	if err != nil {
+		return nil, unavailable
+	}
+	return provisionVerifiedNightbot(egs, token, primary)
+}
+
+func provisionVerifiedNightbot(egs nightbotProvisioner, token *rlapi.TokenResponse, primary string) (*rlapi.EpicDeviceAuth, error) {
+	if !nbEpicID.MatchString(primary) || token == nil || !nbEpicID.MatchString(token.AccountID) || token.AccessToken == "" || strings.EqualFold(primary, token.AccountID) {
 		return nil, unavailable
 	}
 	device, err := egs.CreateDeviceAuth(token.AccessToken, token.AccountID)
@@ -135,6 +142,26 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Invalid request", 400)
 			return
 		}
+		var token *rlapi.TokenResponse
+		var primary string
+		if input.Action == "link" {
+			app.mu.Lock()
+			primary = app.nightbotPrimaryID()
+			app.mu.Unlock()
+			if !nbEpicID.MatchString(primary) {
+				http.Error(w, "Primary identity unavailable", 503)
+				return
+			}
+			token, err = rlapi.NewSessionEGS(r.Context()).AuthenticateWithCode(input.Code)
+			if err != nil || token == nil || !nbEpicID.MatchString(token.AccountID) || token.AccessToken == "" {
+				http.Error(w, "Authorization failed", 422)
+				return
+			}
+			if strings.EqualFold(primary, token.AccountID) {
+				http.Error(w, "Primary account cannot be linked to Nightbot", 409)
+				return
+			}
+		}
 		bot.Lock()
 		defer bot.Unlock()
 		// Close the old connection before any rotation or disconnect attempt.
@@ -158,19 +185,12 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			json.NewEncoder(w).Encode(map[string]string{"status": "unlinked"})
 			return
 		}
-		app.mu.Lock()
-		primary := app.nightbotPrimaryID()
-		app.mu.Unlock()
-		if !nbEpicID.MatchString(primary) {
-			http.Error(w, "Primary identity unavailable", 503)
-			return
-		}
 		if !l.check("arm") {
 			http.Error(w, "Nightbot lease unavailable", 503)
 			return
 		}
 		clean = false
-		device, err := provisionNightbot(rlapi.NewSessionEGS(l.ctx), input.Code, primary)
+		device, err := provisionVerifiedNightbot(rlapi.NewSessionEGS(l.ctx), token, primary)
 		if err != nil {
 			http.Error(w, "Authorization or device verification failed", 422)
 			return
