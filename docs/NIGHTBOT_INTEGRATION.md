@@ -12,11 +12,12 @@ required. A verified player ID confirms a profile exists, not who submitted it.
    primary Worker config binds production resources. Never run remote migrations
    or previews against that config. From `cloudflare/nightbot` use Wrangler 4
    with `-c wrangler.preview.jsonc`. The preview entry point excludes site routes,
-   scheduled handlers, production bindings and public preview URLs.
+   scheduled handlers, production bindings and public preview URLs. The two
+   bearer-protected auth bridge routes use the staging D1 database.
 2. Run `wrangler d1 migrations apply NIGHTBOT_DB --local -c wrangler.preview.jsonc`
    and `wrangler dev --local -c wrangler.preview.jsonc`. Open `/nightbot/`.
-   Remote staging requires an authorized staging D1 ID in a private config copy
-   and a private route. Back up any existing staging database first. Before
+   Remote staging uses the dedicated D1 ID in the preview config
+   and requires a protected route for external testing. Back up any existing staging database first. Before
    upgrading from migration 4, check for duplicate live rows with
    `SELECT player_platform,lower(player_id),count(*) FROM commands WHERE state!='revoked' GROUP BY 1,2 HAVING count(*)>1`.
    Resolve duplicates through owner review before migration 5.
@@ -84,3 +85,61 @@ Restore the previous Worker and Go revisions as needed. Retain the separate
 database and owner decisions. Never roll back to code that serves commands
 without checking restrictions. Restore backups only to an isolated database
 and reconcile revocations before reopening traffic.
+
+## Credentialed staging sequence
+
+The existing Free Render service is `rlapi-nightbot` (Singapore). In Settings,
+select branch `feature/optional-nightbot-selfhost`, Dockerfile `./Dockerfile`,
+and keep auto-deploy off. Use `/health` only if it is verified on the deployed
+revision. Confirm Environment has no linked production environment group.
+The staging Worker and D1 are both named `rlapi-nightbot-preview`. Publish
+through a protected staging hostname or enable its own workers.dev URL with
+serving and creation disabled. Use account-scoped Workers Scripts Edit and D1
+Edit for infrastructure, plus the zone's Workers Routes Edit permission if
+assigning a zone route.
+
+- Set a new random `AUTH_BRIDGE_SECRET` on both staging services and set
+  Render `AUTH_BRIDGE_URL` to the staging Worker HTTPS origin plus
+  `/internal/auth`. Set a new Render `WEBADMIN_PASSWORD`.
+- Open the staging Render service's `/auth/manage`, authenticate via Basic
+  Auth with the staging password, and complete Epic authorization for a
+  staging API account distinct from production and the Nightbot device account.
+  Verify successful persistence and restart recovery before continuing.
+- Provision an authorized Epic device credential for the dedicated Nightbot
+  account. Set the three `NIGHTBOT_EPIC_*` values directly in staging Render.
+  The credential must permit EGS device authentication, an EOS exchange and
+  Epic account display-name lookup. If PsyNet needs a build override, configure
+  `RL_GAME_VERSION`, `RL_FEATURE_SET` and `RL_BUILD_SECRET` together.
+- Install fresh bridge and admin keys using the mapping above. Set
+  `NIGHTBOT_ENABLED=true` on Render and the Worker, configure the two Render
+  endpoint URLs, a monitored support email, and the staging Worker HTTPS origin.
+  Keep both public switches off while testing via authenticated adapters.
+- Resolve a known display name, check the returned stable Epic ID, and get stats
+  for that ID. Repeat after Render restart and after actual token expiry. Check
+  an unknown name, rejected device, and an unauthorized bridge request. Compare
+  primary API success rates, auth state and latency before and throughout the
+  small staging run. Only enable staging serving and creation for the final
+  end-to-end smoke. Disable them again when finished.
+
+## Free-tier sizing
+
+The mock exercises caps and correctness with in-memory SQLite and batches of 50.
+It does not measure Worker CPU, provider latency or production throughput.
+Workers Free permits 100,000 requests/day and 10 ms CPU per invocation. D1 Free
+permits 5M rows read and 100K rows written per day, shared across the account.
+A successful warm command issues five SQL statements (two lookups, a quota
+write and two usage writes). Three mutated rows give a ceiling of roughly
+33,333 warm commands/day at zero other usage before index overhead. A rate-limited
+command still writes one row. Cold traffic adds lease, slot, budget, cache and
+cleanup mutations. Up to 28,800 upstream budget units/day can be admitted at
+20/minute, or 14,400 Epic-name lookups if every unit is spent on names. These are
+ceilings, not operating targets. At 10K warm commands/day reserve at least 30K
+D1 writes before cold traffic, index overhead or existing site usage. Check
+D1 row metrics and Worker CPU on staging before setting a launch volume.
+Render Free provides 750 instance hours/month per workspace and sleeps after
+15 idle minutes. One continuously active service consumes 720–744 hours in a
+30–31 day month. Use staging intermittently with the existing services.
+The 3.5-second stats and 4.5-second resolver deadlines can expire during a
+Render wake-up or the initial Epic handshake. Warm staging manually through
+a health check and avoid keep-alive traffic. Confirm free-tier egress and
+workspace usage in the Render dashboard before any public rollout.
