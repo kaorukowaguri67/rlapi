@@ -23,6 +23,12 @@ func bridgeOrigin(raw string) (*url.URL, error) {
 }
 
 func (t accessTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if os.Getenv("RLAPI_STANDALONE") == "true" {
+		req = req.Clone(req.Context())
+		if err := signStandalone(req); err != nil {
+			return nil, err
+		}
+	}
 	id, secret := os.Getenv("CF_ACCESS_CLIENT_ID"), os.Getenv("CF_ACCESS_CLIENT_SECRET")
 	if id == "" && secret == "" {
 		return t.next.RoundTrip(req)

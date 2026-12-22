@@ -3,7 +3,7 @@ import generatorHTML from './generator.ts';
 import {resolvePlayer,ResolverUnavailable,ResolverRejected} from './resolver.ts';
 import {admitUpstreamBudget,acquireUpstreamSlot,releaseUpstreamSlot,getStats,StatsUnavailable} from './stats.ts';
 import {normalizeReportedChannel} from './channel.ts';
-interface Env { NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; NIGHTBOT_DAILY_COMMAND_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
+interface Env { SIGNED_ADAPTERS?:string; NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; NIGHTBOT_DAILY_COMMAND_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
 type Command = { token_hash:string; player_platform:string; player_id:string; player_name:string; template:string; state:string; state_reason:string; suspended_until:number|null; created_at:number; last_used_at:number|null; use_count:number };
 const utf8 = new TextEncoder();
 const allowed = new Set(['player', ...['1v1','2v2','3v3'].flatMap(p => [p+'_rank',p+'_mmr'])]);
@@ -110,7 +110,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    let verified;
    try {
     if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1,dailyBudget))return json({error:'Busy'},429);
-   try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY); }
+   try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY,env.SIGNED_ADAPTERS==="true"); }
    catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
    } finally {await releaseUpstreamSlot(env.NIGHTBOT_DB,slot,owner);}
    const publicToken=secret(),tokenHash=await sha(publicToken),unusedLegacyManagerHash=await sha(secret());
@@ -151,7 +151,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
     RETURNING token_hash`).bind(n,channel,minute,commandBudget,minute,cmd.token_hash,n,minute,minute).first();
    } catch { return plain('Nightbot daily capacity reached or storage unavailable.'); }
    if(!admitted)return plain('Nightbot command temporarily busy or paused.');
-   try { const stats=await getStats(env.NIGHTBOT_DB,cmd.player_platform,cmd.player_id,{url:env.STATS_SERVICE_URL,key:env.STATS_SERVICE_KEY,ttl:env.STATS_TTL_SECONDS,dailyBudget,waitUntil:ctx?.waitUntil.bind(ctx)}); return plain(render(cmd.template,cmd,stats.values)+(stats.stale?' [cached]':'')); }
+   try { const stats=await getStats(env.NIGHTBOT_DB,cmd.player_platform,cmd.player_id,{url:env.STATS_SERVICE_URL,key:env.STATS_SERVICE_KEY,signed:env.SIGNED_ADAPTERS==="true",ttl:env.STATS_TTL_SECONDS,dailyBudget,waitUntil:ctx?.waitUntil.bind(ctx)}); return plain(render(cmd.template,cmd,stats.values)+(stats.stale?' [cached]':'')); }
    catch(e) {if(e instanceof StatsUnavailable) return plain('Rocket League stats are temporarily unavailable. Please try again later.');throw e;}
   }
   if(path==='/api/admin/account' && request.method==='POST'){

@@ -1,3 +1,4 @@
+import {signedHeaders} from '../signing.js';
 export type Stats = Record<string,string>;
 const fields=['1v1_rank','1v1_mmr','1v1_peak_mmr','2v2_rank','2v2_mmr','2v2_peak_mmr','3v3_rank','3v3_mmr','3v3_peak_mmr'] as const;
 type CacheRow={payload:string;expires_at:number;stale_until:number};
@@ -74,7 +75,7 @@ export async function acquireUpstreamSlot(db:D1Database,owner:string,nowSeconds:
 export async function releaseUpstreamSlot(db:D1Database,slot:number,owner:string):Promise<void> {
  await db.prepare('DELETE FROM stats_upstream_slots WHERE slot=? AND owner=?').bind(slot,owner).run();
 }
-export async function getStats(db:D1Database,platform:string,id:string,config:{url?:string;key?:string;ttl?:string;dailyBudget?:number;waitUntil?:(work:Promise<unknown>)=>void}):Promise<{values:Stats;stale:boolean}> {
+export async function getStats(db:D1Database,platform:string,id:string,config:{url?:string;key?:string;signed?:boolean;ttl?:string;dailyBudget?:number;waitUntil?:(work:Promise<unknown>)=>void}):Promise<{values:Stats;stale:boolean}> {
  const n=Math.floor(Date.now()/1000);
  const cached=await db.prepare('SELECT payload,expires_at,stale_until FROM stats_cache WHERE platform=? AND player_id=?').bind(platform,id).first<CacheRow>();
  const read=()=>cached?validateStats(JSON.parse(cached.payload)):null;
@@ -119,7 +120,9 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
   // Start the network timeout only after D1 coordination has completed.
   ctrl=new AbortController();
   timer=setTimeout(()=>ctrl?.abort(),3500);
-  const response=await fetch(url.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{'authorization':'Bearer '+config.key,'content-type':'application/json'},body:JSON.stringify({platform,id})});
+  const body=JSON.stringify({platform,id});
+  const headers=config.signed?await signedHeaders('POST',url,config.key,body):{'authorization':'Bearer '+config.key,'content-type':'application/json'};
+  const response=await fetch(url.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body});
   if(response.status!==200) throw new StatsUnavailable('Provider unavailable');
   const text=await readBoundedProviderBody(response);
   const values=validateStats(JSON.parse(text));

@@ -184,18 +184,11 @@ and lower the cap to reserve headroom for other workloads.
 
 ## workers.dev access
 
-Cloudflare Access supports protecting a single workers.dev hostname. The account
-currently reports Access is not enabled. In Zero Trust, enable the Free plan and
-configure the organization and an identity provider. In Workers & Pages, select
-`rlapi-nightbot-preview`, then Settings → Domains & Routes → workers.dev →
-Enable Cloudflare Access. Restrict the policy to the owner and an Access service
-token for the Render bridge. Set Render secrets `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` to
-the Access service-token pair. Configure a Service Auth policy for that token.
-The Go bridge sends these headers only to the HTTPS origins configured in
-`AUTH_BRIDGE_URL` and `NIGHTBOT_ADMIN_ORIGIN`. Configure both endpoints to
-the protected staging Worker origin. Requests do not follow redirects. Leave workers.dev disabled
-until an unauthenticated request is confirmed blocked and the authenticated
-service path is verified.
+For a public staging hostname without Access, use the signed standalone
+entry point and setup guide. The older preview entry point uses bearer
+authentication and should remain private. Optional Cloudflare Access service
+tokens work with both configurations.
+
 
 D1 Metrics → Row Metrics and Workers Metrics show usage. The GraphQL Analytics
 API exposes D1 analytics, but the available data is not an atomic account-wide
@@ -286,7 +279,5 @@ traffic disabled until the provider behavior has been verified.
 The Render connector cannot change the existing service branch or inspect
 linked environment groups. In Render select rlapi-nightbot → Environment and
 remove any production environment group. Under Settings → Build & Deploy,
-select feature/optional-nightbot-selfhost and leave auto-deploy off. Enable
-Cloudflare Zero Trust Access Free, protect the staging workers.dev hostname,
-and create an owner policy and a Service Auth policy. Install the resulting
-CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET on staging Render only.
+select feature/optional-nightbot-selfhost and leave auto-deploy off. For standalone staging, use the
+[setup guide](./standalone-setup.md). Access is optional.

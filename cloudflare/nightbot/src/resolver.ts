@@ -1,3 +1,4 @@
+import {signedHeaders} from '../signing.js';
 import {readBoundedProviderBody} from './stats.ts';
 import type {IdentityInput} from './identity.ts';
 export type VerifiedPlayer={platform:'epic'|'steam';id:string;name:string};
@@ -15,14 +16,16 @@ export function validateResolved(input:IdentityInput, data:unknown):VerifiedPlay
  if(input.kind.startsWith('epic')&&r.platform!=='epic'||input.kind.startsWith('steam')&&r.platform!=='steam') throw new ResolverRejected('Platform mismatch');
  return {platform:r.platform,id:r.platform==='epic'?r.id.toLowerCase():r.id,name:r.name};
 }
-export async function resolvePlayer(input:IdentityInput, endpoint?:string, key?:string):Promise<VerifiedPlayer> {
+export async function resolvePlayer(input:IdentityInput, endpoint?:string, key?:string,signed=false):Promise<VerifiedPlayer> {
  if(!endpoint||!key) throw new ResolverUnavailable('Identity verification is not configured');
  let u:URL;
  try {u=new URL(endpoint);}catch{throw new ResolverUnavailable('Resolver URL is invalid');}
  if(u.protocol!=='https:'||u.username||u.password||u.hash||u.search||!u.hostname) throw new ResolverUnavailable('Resolver requires HTTPS');
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4500);
  try {
-  const response=await fetch(u.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers:{'authorization':'Bearer '+key,'content-type':'application/json'},body:JSON.stringify(input)});
+  const body=JSON.stringify(input);
+  const headers=signed?await signedHeaders('POST',u,key,body):{'authorization':'Bearer '+key,'content-type':'application/json'};
+  const response=await fetch(u.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body});
   if(response.status!==200) throw new ResolverUnavailable('Identity verification temporarily unavailable');
   const raw=await readBoundedProviderBody(response);
   return validateResolved(input,JSON.parse(raw));

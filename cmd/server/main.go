@@ -1620,6 +1620,9 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 }
 
 func main() {
+ if os.Getenv("RLAPI_STANDALONE")=="true" {
+  if err:=validateStandaloneConfig();err!=nil{log.Fatal(err)}
+ }
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	app := &App{
@@ -2143,8 +2146,10 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 		port = "8080"
 	}
 	log.Printf("Rocket League API listening on port %s", port)
+	var handler http.Handler = mux
+ if os.Getenv("RLAPI_STANDALONE")=="true"{handler=standaloneHandler(mux)}
 	server := &http.Server{
-  Addr: ":"+port, Handler: perfMiddleware(mux),
+  Addr: ":"+port, Handler: perfMiddleware(handler),
   ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
  }
  shutdownDone := make(chan struct{})
