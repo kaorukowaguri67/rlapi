@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/dank/rlapi"
@@ -27,8 +28,8 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 		return
 	}
 	key := os.Getenv("NIGHTBOT_STATS_KEY")
-	if len(key) < 32 {
-		panic("NIGHTBOT_STATS_KEY must have at least 32 characters")
+	if len(strings.TrimSpace(key)) < 32 || key == os.Getenv("NIGHTBOT_IDENTITY_KEY") {
+		return
 	}
 	mux.HandleFunc("POST /internal/nightbot/stats", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -66,65 +67,17 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "invalid ID", 400)
 			return
 		}
-		// Until a dedicated authenticated RPC client exists, never allow optional
-		// Nightbot traffic to borrow the live website connection by default.
-		// Explicit opt-in is only for isolated development environments.
-		if os.Getenv("NIGHTBOT_ALLOW_SHARED_RPC") != "true" {
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "isolated Nightbot RPC not configured", http.StatusServiceUnavailable)
-			return
-		}
-		// The main website's refresh takes precedence over optional Nightbot traffic.
-		// This is a nonblocking check; never wait on the shared stats cache mutex.
-		if !app.stats.mu.TryLock() {
-			w.Header().Set("Retry-After", "2")
-			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
-			return
-		}
-		mainRefreshActive := app.stats.inFlight != nil
-		app.stats.mu.Unlock()
-		if mainRefreshActive {
-			w.Header().Set("Retry-After", "2")
-			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
-			return
-		}
-		release, ok := acquireNightbotBudget(w)
+		release, ok := borrowBot(w, app)
 		if !ok {
 			return
 		}
 		defer release()
-		// Nightbot is low priority: never queue behind the main API's mutex.
-		if !app.mu.TryLock() {
-			w.Header().Set("Retry-After", "2")
-			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
-			return
-		}
-		// Recheck after acquiring the application lock: a primary refresh
-		// may have started between the first admission check and now.
-		if !app.stats.mu.TryLock() {
-			app.mu.Unlock()
-			w.Header().Set("Retry-After", "2")
-			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
-			return
-		}
-		mainRefreshNow := app.stats.inFlight != nil
-		app.stats.mu.Unlock()
-		if mainRefreshNow {
-			app.mu.Unlock()
-			w.Header().Set("Retry-After", "2")
-			http.Error(w, "Nightbot busy", http.StatusTooManyRequests)
-			return
-		}
-		if err := app.ensureAuthLocked(); err != nil {
-			app.mu.Unlock()
-			http.Error(w, "stats unavailable", 503)
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		result, err := app.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
-		app.mu.Unlock()
+		result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
+
 		if err != nil || result == nil {
+			bot.invalidate()
 			http.Error(w, "stats unavailable", 503)
 			return
 		}

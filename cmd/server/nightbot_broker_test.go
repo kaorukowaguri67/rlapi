@@ -1,0 +1,72 @@
+package main
+
+import (
+	"context"
+	"github.com/dank/rlapi"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeBotIssuer struct {
+	id, end string
+	calls   int
+}
+
+func (f *fakeBotIssuer) AuthenticateWithDeviceAuth(d *rlapi.EpicDeviceAuth) (*rlapi.TokenResponse, error) {
+	f.calls++
+	return &rlapi.TokenResponse{AccountID: d.AccountID, AccessToken: "directory", ExpiresAt: f.end}, nil
+}
+func (f *fakeBotIssuer) GetExchangeCode(string) (string, error) { return "code", nil }
+func (f *fakeBotIssuer) ExchangeEOSToken(string) (*rlapi.EOSTokenResponse, error) {
+	return &rlapi.EOSTokenResponse{AccountID: f.id, AccessToken: "isolated", ExpiresAt: f.end}, nil
+}
+func TestNightbotBroker(t *testing.T) {
+	primary := strings.Repeat("1", 32)
+	d := rlapi.EpicDeviceAuth{AccountID: strings.Repeat("2", 32), DeviceID: "device", DeviceSecret: "secret"}
+	f := &fakeBotIssuer{id: primary, end: time.Now().Add(time.Hour).Format(time.RFC3339)}
+	if _, _, err := issueBotCredentials(f, d, d.AccountID); err == nil || f.calls != 0 {
+		t.Fatal("shared login")
+	}
+	if _, _, err := issueBotCredentials(f, d, primary); err == nil {
+		t.Fatal("EOS mismatch")
+	}
+	f.id = d.AccountID
+	for i := 0; i < 2; i++ {
+		cfg, token, err := issueBotCredentials(f, d, primary)
+		if err != nil || cfg.AccessToken != "isolated" || token != "directory" {
+			t.Fatal("renewal failed")
+		}
+	}
+	f.end = time.Now().Format(time.RFC3339)
+	if _, _, err := issueBotCredentials(f, d, primary); err == nil {
+		t.Fatal("expired")
+	}
+}
+
+type fakeBotTransport func(*http.Request) (*http.Response, error)
+
+func (f fakeBotTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestNightbotDirectory(t *testing.T) {
+	id := strings.Repeat("a", 32)
+	for _, status := range []int{200, 302, 429, 503} {
+		tr := fakeBotTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "account-public-service-prod.ol.epicgames.com" || r.Header.Get("Authorization") != "Bearer dedicated" {
+				t.Fatal("wrong destination or token")
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"displayName":"An Example","id":"` + id + `"}`))}, nil
+		})
+		for _, name := range []string{"an example", "another"} {
+			got, err := lookupEpic(context.Background(), tr, "dedicated", name)
+			if status == 200 && name == "an example" {
+				if err != nil || got != id {
+					t.Fatal("missing ID")
+				}
+			} else if err == nil {
+				t.Fatal("unverified")
+			}
+		}
+	}
+}

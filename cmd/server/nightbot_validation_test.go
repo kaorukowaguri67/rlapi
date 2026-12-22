@@ -79,7 +79,6 @@ func TestNightbotRejectsInvalidStatsBeforeRPC(t *testing.T) {
 }
 
 func TestNightbotDoesNotWaitForPrimaryAPILock(t *testing.T) {
-	t.Setenv("NIGHTBOT_ALLOW_SHARED_RPC", "true") // Exercise legacy shared-RPC contention only in this isolated test.
 	t.Setenv("NIGHTBOT_ENABLED", "true")
 	identityKey := "identity-very-long-secret-test-123456"
 	statsKey := "stats-very-long-secret-test-12345678"
@@ -127,7 +126,6 @@ func TestNightbotDoesNotWaitForPrimaryAPILock(t *testing.T) {
 }
 
 func TestNightbotStatsYieldsToMainStatsRefresh(t *testing.T) {
-	t.Setenv("NIGHTBOT_ALLOW_SHARED_RPC", "true") // Exercise legacy shared-RPC contention only in this isolated test.
 	t.Setenv("NIGHTBOT_ENABLED", "true")
 	key := "stats-very-long-secret-test-12345678"
 	t.Setenv("NIGHTBOT_STATS_KEY", key)
@@ -148,7 +146,6 @@ func TestNightbotStatsYieldsToMainStatsRefresh(t *testing.T) {
 }
 
 func TestNightbotStatsDoesNotWaitForStatsCacheLock(t *testing.T) {
-	t.Setenv("NIGHTBOT_ALLOW_SHARED_RPC", "true") // Exercise legacy shared-RPC contention only in this isolated test.
 	t.Setenv("NIGHTBOT_ENABLED", "true")
 	key := "stats-very-long-secret-test-12345678"
 	t.Setenv("NIGHTBOT_STATS_KEY", key)
@@ -179,7 +176,6 @@ func TestNightbotStatsDoesNotWaitForStatsCacheLock(t *testing.T) {
 }
 
 func TestNightbotIdentityYieldsToMainStatsRefresh(t *testing.T) {
-	t.Setenv("NIGHTBOT_ALLOW_SHARED_RPC", "true") // Exercise legacy shared-RPC contention only in this isolated test.
 	t.Setenv("NIGHTBOT_ENABLED", "true")
 	key := "identity-very-long-secret-test-123456"
 	t.Setenv("NIGHTBOT_IDENTITY_KEY", key)

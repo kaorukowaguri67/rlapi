@@ -1,0 +1,89 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync,readdirSync} from 'node:fs';
+import worker from '../../worker.js';
+import {getStats,admitUpstreamBudget} from '../src/stats.ts';
+
+function setup(){
+ const sql=new DatabaseSync(':memory:');
+ const dir=new URL('../migrations/',import.meta.url);
+ for(const file of readdirSync(dir).sort())sql.exec(readFileSync(new URL(file,dir),'utf8'));
+ const db={
+  prepare(q){
+   const s=sql.prepare(q);
+   let params=[];
+   return {bind(...p){params=p;return this},async first(){return s.get(...params)},
+    async all(){return {results:s.all(...params)}},async run(){return {meta:s.run(...params)}}};
+  },
+  batch(list){return Promise.all(list.map(x=>x.run()))}
+ };
+ return {sql,db};
+}
+const id='a'.repeat(32);
+const config={url:'https://stats.invalid',key:'s'.repeat(32)};
+test('integrated creation, policy, alias, expiry, revocation and rollback',async t=>{
+ const {sql,db}=setup();
+ const env={NIGHTBOT_ENABLED:'true',NIGHTBOT_DB:db,ENABLE_CREATION:'true',COMMAND_SERVING_ENABLED:'true',
+ NIGHTBOT_SUPPORT_EMAIL:'help@example.org',IDENTITY_RESOLVER_URL:'https://identity.invalid',IDENTITY_RESOLVER_KEY:'i'.repeat(32),
+ STATS_SERVICE_URL:config.url,STATS_SERVICE_KEY:config.key,ADMIN_API_KEY:'a'.repeat(32)};
+ t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('identity')?{verified:true,platform:'epic',name:'Example',id}:{'2v2_mmr':1000}));
+ const call=(path,data,key='')=>worker.fetch(new Request('https://example.org/nightbot/'+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)}),env);
+ const create=()=>call('api/commands',{player:'Example',template:'{player} {2v2_mmr}'});
+ const created=await Promise.all([create(),create()]);
+ assert.deepEqual(created.map(r=>r.status).sort(),[201,409]);
+ const command=(await created.find(r=>r.status===201).json()).command_url;
+ assert.match(command,/\/nightbot\/c\/[a-f0-9]{64}$/);
+ const {token_hash}=sql.prepare('SELECT token_hash FROM commands').get();
+ const admin=(route,data)=>call('api/admin/'+route,data,env.ADMIN_API_KEY);
+ assert.equal((await call('api/admin/alias',{token_hash,alias:'example'})).status,401);
+ assert.equal((await admin('alias',{token_hash,alias:'example'})).status,200);
+ const read=async()=> (await call('c/example')).text();
+ assert.equal(await read(),'Example 1000');
+ for(const restricted of [true,false]){
+ assert.equal((await admin('account',{platform:'epic',id,vip:true,restricted})).status,200);
+ assert.equal(await read(),restricted?'Restricted. Contact help@example.org':'Example 1000');
+ }
+ const state=(state)=>admin('commands/state',{token_hash,state,duration_seconds:60});
+ await state('suspended');assert.match(await read(),/suspended/);
+ sql.exec('UPDATE commands SET suspended_until=1');
+ assert.equal(await read(),'Example 1000');
+ await state('revoked');assert.equal((await state('active')).status,404);
+ assert.match(await read(),/revoked/);
+ env.COMMAND_SERVING_ENABLED='false';env.NIGHTBOT_DB=null;
+ assert.match(await read(),/paused/);
+ sql.close();
+});
+test('mock cold unique, concurrent hot key, abuse and outage',async t=>{
+ t.mock.method(Date,'now',()=>1800000);
+ let active=0,peak=0,calls=0,outage=false;
+ t.mock.method(globalThis,'fetch',async()=>{
+  calls++;peak=Math.max(peak,++active);
+  await new Promise(r=>setImmediate(r));active--;
+  return outage?new Response(null,{status:503}):Response.json({'2v2_mmr':1000});
+ });
+ for(const size of [100,1000,10000]){
+ const start=performance.now();
+ for(const mode of ['unique','hot','outage','abuse']){
+  const {db,sql}=setup();
+  calls=peak=0;outage=mode==='outage';
+  let admitted=0;
+  for(let i=0;i<size;i+=50){
+   await Promise.all(Array.from({length:50},async(_,j)=>{
+    if(mode==='abuse'){if(await admitUpstreamBudget(db,1800))admitted++;return}
+    const player=mode==='hot'?id:(i+j).toString(16).padStart(32,'0');
+    try{await getStats(db,'epic',player,config);admitted++}
+    catch(e){assert.equal(e.constructor.name,'StatsUnavailable')}
+   }));
+  }
+  assert.ok(peak<=3);
+  assert.equal(calls,mode==='hot'?1:mode==='abuse'?0:Math.min(20,3*size/50));
+  if(mode==='abuse'){assert.equal(admitted,20);assert.equal(await admitUpstreamBudget(db,1740),false)}
+  if(mode==='outage')assert.equal(admitted,0);
+  if(mode==='unique')assert.equal(admitted,calls);
+  if(mode==='hot')assert.equal(admitted,size-49);
+  sql.close();
+ }
+ console.log(size,'per scenario, total ms',Math.round(performance.now()-start));
+ }
+});
