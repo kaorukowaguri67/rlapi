@@ -1,38 +1,86 @@
-# Nightbot integration (development only)
+# Optional Nightbot integration
 
-This document describes the optional Nightbot bridge on `feature/optional-nightbot-selfhost`. It is **not** an instruction to enable production traffic.
+Keep production disabled. This branch integrates the generator and command API under
+`/nightbot/` in the existing Worker. The source for the initial adapters, UI,
+migrations and tests was `kaorukowaguri67/rl-nightbot@424396c`. The separate
+management page is excluded. No user registration, OAuth or ownership check is
+required. A verified player ID confirms a profile exists, not who submitted it.
 
-## Current boundaries
+## Isolated staging
 
-- The main Go API registers `POST /internal/nightbot/identity` and `POST /internal/nightbot/stats` only when `NIGHTBOT_ENABLED=true`. The two independent bearer keys (`NIGHTBOT_IDENTITY_KEY` and `NIGHTBOT_STATS_KEY`) must each contain at least 32 characters. Keep both server-side and do not embed them in browser code.
-- Identity lookup accepts 32-hex Epic Account IDs or Steam64 IDs, and checks the returned profile. Epic display names and Steam vanity URLs currently return HTTP 503 rather than inventing an identity. Do not enable a public generator that promises those forms until verified resolution exists.
-- Stats responses contain only verified current playlist MMR/rank values. Historical peaks must not be synthesized.
-- The Go bridge has a per-process 3-request concurrency limit and 20-request/minute limit. A busy main application mutex causes immediate HTTP 429 with `Retry-After: 2`, instead of waiting in a queue.
-- **Important:** an admitted Nightbot request still holds the application's main mutex while calling the authenticated PsyNet RPC. `TryLock` prevents queueing but does **not** guarantee main-site priority or separate accounts. A production-ready design requires isolation or an independently safe shared cache/connection model.
-- The separate `rl-nightbot` Cloudflare Worker is a temporary source repository. Its generator, D1 tokens, reported-channel counters, and admin APIs must ultimately be integrated into the existing `rlapi` website. Do not deploy a separate public Nightbot website as the final product.
-- The Worker must apply distributed quotas, cache verified stats, and use an independently configured service credential. No assumption that multiple Epic accounts bypass upstream rate limits is valid.
-- Only the website owner can suspend, reactivate, or revoke tokens. Streamers need no signup, OAuth, or private token-control URL. The temporary Worker's `/manage` route must be redesigned before launch to remove streamer-side management powers.
-- `Nightbot-Channel` is unverified request metadata. It may be recorded for diagnostics, but it cannot establish ownership or authorize administrative operations.
+1. Use a disposable staging API and a separate D1 database. The checked-in
+   primary Worker config binds production resources. Never run remote migrations
+   or previews against that config. From `cloudflare/nightbot` use Wrangler 4
+   with `-c wrangler.preview.jsonc`. The preview entry point excludes site routes,
+   scheduled handlers, production bindings and public preview URLs.
+2. Run `wrangler d1 migrations apply NIGHTBOT_DB --local -c wrangler.preview.jsonc`
+   and `wrangler dev --local -c wrangler.preview.jsonc`. Open `/nightbot/`.
+   Remote staging requires an authorized staging D1 ID in a private config copy
+   and a private route. Back up any existing staging database first. Before
+   upgrading from migration 4, check for duplicate live rows with
+   `SELECT player_platform,lower(player_id),count(*) FROM commands WHERE state!='revoked' GROUP BY 1,2 HAVING count(*)>1`.
+   Resolve duplicates through owner review before migration 5.
+3. Give the staging Go service a separate, owner-authorized Epic device using
+   `NIGHTBOT_EPIC_ACCOUNT_ID`, `NIGHTBOT_EPIC_DEVICE_ID` and
+   `NIGHTBOT_EPIC_DEVICE_SECRET`. Store these in the host secret manager.
+   The broker obtains fresh EGS and EOS tokens on demand after restart or
+   expiry. Access and exchange tokens stay in process memory. A revoked device
+   needs owner reauthorization. Static access tokens and shared RPC flags do
+   not enable the handlers. The service reads the primary account ID and
+   refresh status under short nonblocking locks. No network call holds them.
+   An unknown or matching primary identity fails closed. A slow initial login
+   can exceed the Worker timeout. Verify a subsequent request before rollout.
+4. Set `NIGHTBOT_ENABLED=true` on the staging Go service. Configure independent
+   random bearer secrets of at least 32 characters. Use the following mapping.
 
-## Safe integration sequence
+| Worker secret | Go secret | HTTPS POST endpoint |
+| --- | --- | --- |
+| IDENTITY_RESOLVER_KEY | NIGHTBOT_IDENTITY_KEY | /internal/nightbot/identity |
+| STATS_SERVICE_KEY | NIGHTBOT_STATS_KEY | /internal/nightbot/stats |
 
-1. Keep `NIGHTBOT_ENABLED` unset on production until security review and load tests pass.
-2. Resolve the temporary Worker's CI runner problem and run its TypeScript, unit, and dry-run build checks; an Actions failure with no runner and no steps is **not** evidence of a test assertion failure.
-3. Implement and test a verified display-name/Steam vanity resolver, or clearly restrict the UI to stable IDs until those flows exist.
-4. Move the Worker command generator, D1 schema, command endpoint, and owner-only admin API into the main website deployment while preserving the same origin and existing website routes.
-5. Remove streamer-side command management secrets and UI. Keep customization at command creation; subsequent state changes belong to owner administration only.
-6. Isolate Nightbot traffic from primary live API latency and recovery; validate overload, outages, token revocation, and automatic suspension expiry.
-7. Verify D1 migrations, production secrets, real authenticated adapter behavior, and rollback on a staging environment before enabling creation.
+Set `IDENTITY_RESOLVER_URL` and `STATS_SERVICE_URL` to those full staging URLs.
+Restrict origin ingress to the trusted Worker. Set a separate `ADMIN_API_KEY`,
+`NIGHTBOT_SUPPORT_EMAIL` for disputes and `PUBLIC_COMMAND_ORIGIN` to the HTTPS
+website origin. Never put secrets in browser assets, terminal history, logs
+or committed config. Redact command paths in access logs.
 
-## Required pre-release tests
+5. Verify device authorization, directory permissions and a known Epic display
+   name against the returned account ID and PsyNet profile. Steam requires a
+   numeric profile link. Test restart, expiry, unauthorized device, outages,
+   primary site latency, command suspension and recovery on staging. Enable
+   `COMMAND_SERVING_ENABLED=true` before `ENABLE_CREATION=true` only in staging.
 
-- Main-site rank/history and authentication remain healthy during Nightbot traffic and when upstream is down.
-- Nightbot requests never block the primary API mutex waiting for a slot; admitted RPC contention must also be eliminated or bounded with demonstrated latency tests.
-- Invalid or unverifiable identities cannot issue command tokens.
-- A suspended token resumes after its configured expiry; a revoked token never resumes.
-- Owner actions require owner authentication. Client-reported channel headers cannot grant privileges.
-- All token secrets remain out of logs, public APIs, and browser bundles.
+## Owner operations
 
-## Shared PsyNet connection safety gate
+All routes below are relative to `/nightbot/api/admin/` and require the owner
+bearer. Use GET `commands?page=0` for token hashes. Channel labels are untrusted.
 
-Both `/internal/nightbot/identity` and `/internal/nightbot/stats` return HTTP 503 by default even if `NIGHTBOT_ENABLED=true`, because their current implementation uses the main website's authenticated `App.rpc` and mutex. This protects live traffic from optional Nightbot RPC calls. `NIGHTBOT_ALLOW_SHARED_RPC=true` is an explicit **development-only** escape hatch for isolated test environments; do not set it in production. A separately authenticated Nightbot RPC client/account or a verified cache-only adapter must replace the shared implementation before enabling the feature in production. This gate is not a completed isolation implementation.
+| POST route | JSON fields |
+| --- | --- |
+| account | platform, canonical lowercase id, restricted and vip booleans |
+| commands/state | token_hash, state (active, suspended or revoked), optional reason and duration_seconds |
+| alias | token_hash and alias (3–32 lowercase letters, digits, underscores or hyphens) |
+
+Restrictions block creation and serving. Revocation is permanent for that token.
+Aliases use `/nightbot/c/<alias>` and share token state and counters. VIP changes
+the per-command minute allowance from 30 to 90. All cache misses and identity
+requests share one D1 budget of 20 units per fixed minute and three
+slots. A single Go broker serializes RPC access. Epic name verification reserves two units for directory and profile calls. Other
+requests reserve one. Login exchanges are separate. Validate provider
+limits and shared website headroom before enabling real traffic. Never distribute
+traffic across accounts to circumvent limits. Monitor D1 writes and Worker
+requests against free allowances. Local mocks cannot establish free-tier capacity.
+
+## Verification and rollback
+
+Run `go test -race ./...`, `go vet ./...`, `go build ./...` and Node 24
+`node --test cloudflare/*.test.mjs cloudflare/nightbot/tests/*.ts`.
+The SQLite tests exercise five scenarios at 100, 1,000 and 10,000 operations
+each in batches of 50. They measure adapter behavior without provider calls.
+Run `wrangler deploy --dry-run -c wrangler.preview.jsonc` from the Nightbot folder.
+
+Disable creation, then command serving, then both Nightbot feature flags.
+Restore the previous Worker and Go revisions as needed. Retain the separate
+database and owner decisions. Never roll back to code that serves commands
+without checking restrictions. Restore backups only to an isolated database
+and reconcile revocations before reopening traffic.

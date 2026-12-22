@@ -85,6 +85,9 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 		if req.Kind == "epic_name" {
 			account, err := lookupEpic(ctx, http.DefaultTransport, bot.directoryToken, req.Value)
 			if err != nil {
+				if err == errBotDirectoryAuth {
+					bot.invalidate()
+				}
 				http.Error(w, "directory unavailable", 503)
 				return
 			}

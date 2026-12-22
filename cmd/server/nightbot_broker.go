@@ -24,6 +24,7 @@ type nightbotBroker struct {
 }
 
 var bot nightbotBroker
+var errBotDirectoryAuth = errors.New("Nightbot directory authorization expired")
 var unavailable = errors.New("Nightbot provider unavailable")
 
 type botIssuer interface {
@@ -140,6 +141,9 @@ func lookupEpic(ctx context.Context, transport http.RoundTripper, token, name st
 		return "", unavailable
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return "", errBotDirectoryAuth
+	}
 	if res.StatusCode != 200 {
 		return "", unavailable
 	}

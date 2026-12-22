@@ -87,3 +87,33 @@ test('mock cold unique, concurrent hot key, abuse and outage',async t=>{
  console.log(size,'per scenario, total ms',Math.round(performance.now()-start));
  }
 });
+
+test('HTTP command bursts share the VIP cap across aliases, including outages',async t=>{
+ t.mock.method(Date,'now',()=>1800000);
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return Response.json({'2v2_mmr':1234})});
+ for(const size of [100,1000,10000]){
+  const {db,sql}=setup();
+  const env={NIGHTBOT_ENABLED:'true',NIGHTBOT_DB:db,COMMAND_SERVING_ENABLED:'true',
+   NIGHTBOT_SUPPORT_EMAIL:'help@example.org',IDENTITY_RESOLVER_KEY:'i'.repeat(32),
+   STATS_SERVICE_URL:config.url,STATS_SERVICE_KEY:config.key,ADMIN_API_KEY:'a'.repeat(32)};
+  sql.prepare("INSERT INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at) VALUES('test','unused','epic',?,'Test','{2v2_mmr}','active',1)").run(id);
+  sql.prepare("INSERT INTO account_policy VALUES('epic',?,0,1)").run(id);
+  sql.exec("INSERT INTO command_alias VALUES('test','example')");
+  calls=0;
+  let limited=0;
+  const request=()=>worker.fetch(new Request('https://example.org/nightbot/c/example'),env);
+  for(let i=0;i<size;i+=50){
+   const batch=await Promise.all(Array.from({length:50},async()=> (await request()).text()));
+   limited+=batch.filter(x=>x.includes('busy')).length;
+  }
+  assert.equal(limited,size-90);
+  assert.equal(calls,1);
+  assert.equal(sql.prepare('SELECT use_count FROM commands').get().use_count,90);
+  assert.equal(await admitUpstreamBudget(db,1800,20,19),true);
+  assert.equal(await admitUpstreamBudget(db,1800),false);
+  sql.close();
+  assert.equal((await request()).status,500);
+  assert.equal(calls,1);
+ }
+});

@@ -38,10 +38,10 @@ function render(template:string,cmd:Command,values:Record<string,string>) { retu
 export default { async fetch(request:Request,env:Env):Promise<Response> {
  const url=new URL(request.url),path=url.pathname.slice('/nightbot'.length)||'/',n=time();
  const support=env.NIGHTBOT_SUPPORT_EMAIL;
- const configured=!!support && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)
-  && (env.IDENTITY_RESOLVER_KEY?.length??0)>=32 && (env.STATS_SERVICE_KEY?.length??0)>=32
+ const configured=!!env.NIGHTBOT_DB && !!env.ADMIN_API_KEY && env.ADMIN_API_KEY.trim().length>=32 && ![env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY) && !!support && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)
+  && (env.IDENTITY_RESOLVER_KEY?.trim().length??0)>=32 && (env.STATS_SERVICE_KEY?.trim().length??0)>=32
   && env.IDENTITY_RESOLVER_KEY!==env.STATS_SERVICE_KEY;
- if(path.startsWith('/api/admin/') && (!env.ADMIN_API_KEY||env.ADMIN_API_KEY.length<32||
+ if(path.startsWith('/api/admin/') && (!env.ADMIN_API_KEY||env.ADMIN_API_KEY.trim().length<32||
    [env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY)||
    request.headers.get('authorization')!=='Bearer '+env.ADMIN_API_KEY)) return json({error:'Unauthorized'},401);
  try {
@@ -50,7 +50,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    try { const data=await body(request); return json({input:parseIdentity(data.player),verified:false,creation_enabled:false}); }
    catch(e) { if(e instanceof IdentityInputError) return json({error:e.message},400); throw e; }
   }
-  if(path==='/health' && request.method==='GET') return json({service:'rl-nightbot',status:'scaffold',stats_adapter:env.STATS_SERVICE_URL&&env.STATS_SERVICE_KEY?'configured':'unconfigured',serving:env.COMMAND_SERVING_ENABLED==='true'?'enabled':'disabled',creation:env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY?'configured':'disabled'});
+  if(path==='/health' && request.method==='GET') return json({service:'rl-nightbot',status:configured?'configured':'disabled',stats_adapter:env.STATS_SERVICE_URL&&env.STATS_SERVICE_KEY?'configured':'unconfigured',serving:configured&&env.COMMAND_SERVING_ENABLED==='true'?'enabled':'disabled',creation:configured&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY?'configured':'disabled'});
   if(path==='/api/capabilities' && request.method==='GET') return json({support,creation_enabled:configured&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY,identity:'trusted_rlapi_adapter',stats:'isolated_rlapi_adapter',live_verified:false});
   if(path==='/api/commands' && request.method==='POST') {
    if(!configured||env.ENABLE_CREATION!=='true'||env.COMMAND_SERVING_ENABLED!=='true'||!env.IDENTITY_RESOLVER_URL||!env.IDENTITY_RESOLVER_KEY||!env.STATS_SERVICE_URL||!env.STATS_SERVICE_KEY) return json({error:'Command creation requires verified identity and stats integrations.'},503);
@@ -85,7 +85,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    if(slot===null)return json({error:'Busy'},429);
    let verified;
    try {
-    if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time()))return json({error:'Busy'},429);
+    if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1))return json({error:'Busy'},429);
    try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY); }
    catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
    } finally {await releaseUpstreamSlot(env.NIGHTBOT_DB,slot,owner);}
@@ -99,7 +99,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
   if(path.startsWith('/c/') && request.method==='GET') {
    // Global owner-operated kill switch. Fail closed before database access,
    // counters, or upstream stats calls when command serving is disabled.
-   if(!configured||env.COMMAND_SERVING_ENABLED!=='true') return plain('Rocket League commands are temporarily paused by the website owner.');
+   if(env.COMMAND_SERVING_ENABLED!=='true'||!configured) return plain('Rocket League commands are temporarily paused by the website owner.');
    const token=path.slice(3);
    if(!/^(?:[a-f0-9]{64}|[a-z0-9_-]{3,32})$/.test(token))return plain('Invalid command.');
    const cmd=await env.NIGHTBOT_DB.prepare(`SELECT c.*,p.vip,p.restricted FROM commands c LEFT JOIN account_policy p ON p.platform=c.player_platform AND p.player_id=lower(c.player_id)

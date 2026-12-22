@@ -51,7 +51,7 @@ type fakeBotTransport func(*http.Request) (*http.Response, error)
 func (f fakeBotTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestNightbotDirectory(t *testing.T) {
 	id := strings.Repeat("a", 32)
-	for _, status := range []int{200, 302, 429, 503} {
+	for _, status := range []int{200, 302, 401, 429, 503} {
 		tr := fakeBotTransport(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != "account-public-service-prod.ol.epicgames.com" || r.Header.Get("Authorization") != "Bearer dedicated" {
 				t.Fatal("wrong destination or token")

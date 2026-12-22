@@ -42,11 +42,11 @@ export async function readBoundedProviderBody(response:Response,maxBytes=4096):P
  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
 /** Atomic shared fixed-window admission. False on quota exhaustion or D1 failure. */
-export async function admitUpstreamBudget(db:D1Database,nowSeconds:number,max=20):Promise<boolean> {
- if(!Number.isInteger(max)||max<1||max>20) return false;
+export async function admitUpstreamBudget(db:D1Database,nowSeconds:number,max=20,cost=1):Promise<boolean> {
+ if(!Number.isInteger(max)||max<1||max>20||!Number.isInteger(cost)||cost<1||cost>max) return false;
  try {
   const windowStart=Math.floor(nowSeconds/60)*60;
-  const budget=await db.prepare("INSERT INTO rate_limits(key,window_start,hits) VALUES('nightbot:stats:global',?,1) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+1 ELSE 1 END,window_start=excluded.window_start WHERE excluded.window_start>=rate_limits.window_start RETURNING hits").bind(windowStart).first<{hits:number}>();
+  const budget=await db.prepare("INSERT INTO rate_limits(key,window_start,hits) VALUES('nightbot:stats:global',?,?) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+excluded.hits ELSE excluded.hits END,window_start=excluded.window_start WHERE excluded.window_start>=rate_limits.window_start RETURNING hits").bind(windowStart,cost).first<{hits:number}>();
   return !!budget&&Number.isInteger(budget.hits)&&budget.hits>0&&budget.hits<=max;
  }catch{return false;}
 }
