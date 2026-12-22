@@ -191,9 +191,11 @@ currently reports Access is not enabled. In Zero Trust, enable the Free plan and
 configure the organization and an identity provider. In Workers & Pages, select
 `rlapi-nightbot-preview`, then Settings → Domains & Routes → workers.dev →
 Enable Cloudflare Access. Restrict the policy to the owner and an Access service
-token for the Render bridge. The existing Go HTTP client does not yet send
-Access service-token headers, so configure and verify that integration before
-routing the authentication bridge through Access. Leave workers.dev disabled
+token for the Render bridge. Set Render secrets `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` to
+the Access service-token pair. Configure a Service Auth policy for that token.
+The Go bridge sends these headers only to the HTTPS origins configured in
+`AUTH_BRIDGE_URL` and `NIGHTBOT_ADMIN_ORIGIN`. Configure both endpoints to
+the protected staging Worker origin. Requests do not follow redirects. Leave workers.dev disabled
 until an unauthenticated request is confirmed blocked and the authenticated
 service path is verified.
 
@@ -210,3 +212,12 @@ lookup. `CreateDeviceAuth` requires an EGS account access token. No supported
 conversion from the existing EOS browser token to that EGS credential has been
 verified. Do not send EOS credentials to the EGS endpoint without verifying
 Epic support and the account boundary.
+
+
+The existing EGS flow supports a browser authorization code through
+`GetAuthURL` and `AuthenticateWithCode`, followed by `CreateDeviceAuth`.
+This is distinct from the EOS device-code flow in `/auth/manage`. A dedicated
+staging UI and secure persistent credential storage are still needed to use it
+without manually transferring device credentials. Confirm Epic permits the
+authorization-code client and device-auth creation for the dedicated account
+before relying on that workflow.

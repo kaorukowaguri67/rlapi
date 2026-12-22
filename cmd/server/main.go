@@ -420,7 +420,7 @@ type HistoricalPeak struct {
 	FirstRecordedAt string  `json:"first_recorded_at"`
 }
 
-var bridgeClient = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var bridgeClient = &http.Client{Transport: accessTransport{next: http.DefaultTransport}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func bridge(method, token string) (output []byte, resultErr error) {
  start:=time.Now();defer func(){dependencyResult("Cloudflare auth bridge",start,resultErr)}()
