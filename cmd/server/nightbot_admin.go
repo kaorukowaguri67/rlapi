@@ -63,7 +63,11 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
 <section><h2>Dedicated Epic account</h2><p id="egs-status">Checking authorization…</p>
-<a id="egs-link" target="_blank" rel="noopener noreferrer">Open Epic authorization</a>
+<p>Epic may automatically select the account already signed in to your browser.</p>
+<p><a href="https://www.epicgames.com/id/logout" target="_blank" rel="noopener noreferrer">1. Sign out of Epic to switch accounts</a><br>
+<a href="https://www.epicgames.com/id/login" target="_blank" rel="noopener noreferrer">2. Sign in with your dedicated Nightbot account</a><br>
+<a id="egs-link" target="_blank" rel="noopener noreferrer">3. Open Epic authorization</a></p>
+<p>If you are already signed in to the correct account, skip steps 1 and 2. Verify your Epic account before copying the one-time code. Do not use your primary website account. You can also use a private browser session.</p>
 <form id="egs"><label>One-time authorization code <input id="egs-code" autocomplete="off" required></label>
 <button>Link or relink</button></form><button id="egs-disconnect" type="button">Disconnect</button></section>
 <form id="controls"><fieldset disabled><legend>Service switches</legend>
