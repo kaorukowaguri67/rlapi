@@ -56,3 +56,22 @@ func TestStandaloneRoutesAndAdapterReplay(t *testing.T) {
 		check(request, pair[1])
 	}
 }
+
+func TestNightbotOwnerRoutesWithDashboard(t *testing.T) {
+	t.Setenv("NIGHTBOT_ADMIN_ORIGIN", "https://bridge.example")
+	t.Setenv("NIGHTBOT_ADMIN_API_KEY", strings.Repeat("a", 64))
+	t.Setenv("WEBADMIN_PASSWORD", strings.Repeat("b", 64))
+	mux := http.NewServeMux()
+	registerNightbotAdmin(mux)
+	registerNightbotAuthorization(mux, &App{})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	for _, path := range []string{"/auth/nightbot", "/auth/nightbot/egs"} {
+		for _, method := range []string{"GET", "POST"} {
+			out := httptest.NewRecorder()
+			mux.ServeHTTP(out, httptest.NewRequest(method, path, nil))
+			if out.Code != 401 {
+				t.Fatalf("%s %s returned %d", method, path, out.Code)
+			}
+		}
+	}
+}

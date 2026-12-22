@@ -46,7 +46,7 @@ func provisionNightbot(egs nightbotProvisioner, code, primary string) (*rlapi.Ep
 }
 
 func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
-	mux.HandleFunc("/auth/nightbot/egs", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+	handler := adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
@@ -198,5 +198,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		}
 		bot.retry = time.Time{}
 		json.NewEncoder(w).Encode(map[string]string{"status": "linked"})
-	}))
+	})
+	mux.HandleFunc("GET /auth/nightbot/egs", handler)
+	mux.HandleFunc("POST /auth/nightbot/egs", handler)
 }

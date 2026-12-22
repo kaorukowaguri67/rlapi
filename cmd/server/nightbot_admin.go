@@ -17,7 +17,7 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 		return
 	}
 	origin := strings.TrimRight(endpoint.String(), "/")
-	mux.HandleFunc("/auth/nightbot", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+	handler := adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Query().Get("view") == "1" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'")
@@ -55,7 +55,9 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(response.StatusCode)
 		io.Copy(w, io.LimitReader(response.Body, 8192))
-	}))
+	})
+	mux.HandleFunc("GET /auth/nightbot", handler)
+	mux.HandleFunc("POST /auth/nightbot", handler)
 }
 
 const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
