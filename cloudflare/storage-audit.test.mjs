@@ -6,12 +6,13 @@ import {test} from "node:test";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const worker = read("./worker.js");
-const {historyPage, historyRange, ensureHistorySchema} = new Function(
+const historyFns = new Function(
   worker.slice(0,worker.indexOf("// One lease table"))+
   "return {historyPage,historyRange,ensureHistorySchema};"
-)();
+);
 
-test("normalized shadow preserves history pages, range, season changes and revisions", async () => {
+for (const layout of ["compact", "clustered"]) test(`${layout} shadow preserves pages, range, seasons and revisions`, async () => {
+  const {historyPage, historyRange, ensureHistorySchema} = historyFns();
   const sql = new DatabaseSync(":memory:");
   try {
     const db = table => ({prepare(query) {
@@ -30,7 +31,7 @@ test("normalized shadow preserves history pages, range, season changes and revis
         CASE WHEN i%91<>0 THEN (i/3)%330 END,
         CASE WHEN i<2 THEN 'Season 24' WHEN i>62 THEN 'Season 25' END,
         CASE WHEN i%7=0 THEN ${from}+i*60+30 END FROM seq;`);
-    sql.exec(read("../tools/storage-audit/compact.sql")+read("../tools/storage-audit/backfill.sql"));
+    sql.exec(read("../tools/storage-audit/"+layout+".sql")+read("../tools/storage-audit/backfill.sql"));
     const shadow=db("audit_history_legacy");
     const first=await historyPage(legacy,"fixture-player","");
     assert.deepEqual(await historyPage(shadow,"fixture-player",""),first);

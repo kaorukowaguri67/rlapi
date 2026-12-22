@@ -157,3 +157,94 @@ python3 tools/storage-audit/migrate.py snapshot.sqlite shadow.sqlite
 
 Continue selecting `mmr_history` or discard the shadow copy to roll back.
 There is no online dual-write path or production cutover in this branch.
+
+## Follow-up measurements
+
+### Production JSON
+
+The follow-up snapshot grew by one distribution row, from 205,171 to
+**208,538 raw bytes**. The three read-only SELECTs scanned 43 rows and
+reported zero writes. Only aggregate measurements left the Cloudflare tool.
+
+| Payload family | Raw bytes | Unique raw bytes | Interned top-level fields | Independent gzip | Whole-series gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ranking snapshots | 130,693 | 130,693 | 90,469 | 68,007 | 25,049 |
+| Distribution snapshots | 73,535 | 73,535 | 31,834 | 24,655 | 7,474 |
+| Distribution debug | 4,310 | 4,310 | 4,402 | 1,404 | 1,405 |
+| **Total** | **208,538** | **208,538** | **126,705** | **94,066** | **33,928** |
+
+Parse and reserialize produced the same bytes. Field interning and independent
+gzip both passed exact reconstruction. Ranking snapshots contained 1,815 entries
+over 504 distinct hashes. A shared 32-byte binary hash dictionary plus ordered
+numeric JSON pairs totaled **31,687 bytes**, excluding B-tree and manifest overhead.
+It reconstructed the original JSON byte for byte. Whole-series gzip is useful for
+backups. Independent gzip retains single-snapshot access. No live payload
+conversion was applied. Distribution queries use JSON predicates and would need
+equivalent indexed metadata before compressed payloads could replace inline JSON.
+
+### Clustered history
+
+The candidate uses a composite `(player, observed_at, id)` primary key in a
+`WITHOUT ROWID` table. A unique secondary ID index supports global revision
+and append-order queries. The covering variant adds MMR and confirmation time
+to the playlist index. SQL timings below select full **decoded** page rows and
+include dictionary joins. They exclude network transfer and event inference.
+
+| Matches | Legacy bytes | Numeric bytes | Clustered bytes | Covering bytes | Legacy page p50/p95 µs | Clustered page p50/p95 µs | Covering page p50/p95 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 24,576 | 32,768 | 32,768 | 32,768 | 8.2 / 104.6 | 8.6 / 79.5 | 8.1 / 93.4 |
+| 1,000 | 225,280 | 139,264 | 139,264 | 147,456 | 46.8 / 312.2 | 41.4 / 423.2 | 39.1 / 104.7 |
+| 10,000 | 2,158,592 | 1,073,152 | 1,130,496 | 1,208,320 | 699.8 / 1,557.0 | 553.8 / 1,417.4 | 1,297.1 / 2,650.2 |
+| 100,000 | 24,825,856 | 11,247,616 | 10,895,360 | 12,197,888 | 8,110.1 / 18,000.5 | 2,867.3 / 6,142.5 | 3,166.0 / 4,772.7 |
+| 1,000,000 | 262,541,312 | 128,118,784 | 122,585,088 | 136,556,544 | 6,211.0 / 10,352.6 | 5,039.5 / 8,634.1 | 2,472.0 / 3,364.8 |
+
+At 1M matches, clustering used **53.3% less storage** than legacy and cut
+projected-page p50 by **18.9%** in this run. The covering variant cut p50
+by **60.2%** against legacy while using more space than the skinny clustered
+variant. It varied across scales. Local page median CPU was
+6,216.2 µs legacy,
+5,043.2 µs clustered and
+2,473.8 µs covering.
+
+The clustered plan uses the composite primary key for ordered pages, without
+an extra row lookup per history entry. Latest-state queries use the playlist
+index. The covering variant avoids the row lookup for the tested latest-state
+projection but stores the confirmation timestamp in the index, so confirmation
+changes can also write an index entry. The model is three writes per history
+insert for all four layouts, one write per confirmation for the skinny layouts
+and two for the covering variant. A 1,001-row page has the same history-row
+limit plus dictionary lookups in normalized variants. Exact D1 billing for
+the candidates was not measured. The normalized schema was benchmarked locally,
+and no D1 schema was migrated.
+
+Compressed 1,024-row archive segments held 1M full observations in
+**15,122,771 bytes** with the largest segment 15,622
+bytes. Encoding took 7.949 CPU seconds and decoding plus record
+verification took 4.714 CPU seconds. This is an archive
+experiment. It would need segment indexes and predecessor evidence to replace
+online history pages.
+
+The clustered shadow is opt-in using `migrate.py --layout clustered`.
+Legacy history stays authoritative. Tests cover rollback, global revision
+uniqueness, page cursors, incremental responses, confirmations and season
+transitions. Use the [query plans and CPU results](../tools/storage-audit/layout-results.json)
+to compare candidates. Run `python3 -B tools/storage-audit/layouts.py` to reproduce.
+
+### Encrypted backup and restore
+
+Each synthetic SQL dump was encrypted with an ephemeral GPG recipient using
+ZIP and BZIP2. Decryption matched the source SHA-256. Each decrypted dump
+loaded into SQLite and passed integrity and row count checks. Restore timings
+include those checks. See [full wall and CPU measurements](../tools/storage-audit/backup-results.json).
+
+| Matches | ZIP artifact bytes | BZIP2 artifact bytes | ZIP restore/check s | BZIP2 restore/check s |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 1,556 | 1,513 | 0.001 | 0.003 |
+| 1,000 | 16,086 | 11,711 | 0.007 | 0.008 |
+| 10,000 | 152,731 | 101,004 | 0.120 | 0.082 |
+| 100,000 | 1,524,551 | 998,330 | 1.210 | 1.049 |
+| 1,000,000 | 15,438,578 | 10,001,531 | 12.096 | 14.532 |
+
+At 1M matches, ZIP/BZIP2 encryption used 3.59/16.48
+CPU seconds. Decryption used 0.83/4.52
+CPU seconds. Run `python3 -B tools/storage-audit/backup_benchmark.py` to reproduce.

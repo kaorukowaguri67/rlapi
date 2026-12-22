@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, feature/optional-nightbot-selfhost, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery, fix/device-auth-polling, fix/psynet-diagnostics-restored, fix/season25-build-compatibility, fix/independent-upstream-version, fix/api-deployment-resilience, fix/shorter-duplicate-login-cooldown, fix/api-independent-health-monitor]
+    branches: [master, audit/storage-efficiency, feature/optional-nightbot-selfhost, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery, fix/device-auth-polling, fix/psynet-diagnostics-restored, fix/season25-build-compatibility, fix/independent-upstream-version, fix/api-deployment-resilience, fix/shorter-duplicate-login-cooldown, fix/api-independent-health-monitor]
   pull_request:
 
 permissions:

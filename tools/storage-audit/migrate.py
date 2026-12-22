@@ -7,13 +7,16 @@ ROOT = Path(__file__).resolve().parent
 TABLES = ("mmr_history", "audit_history_legacy")
 
 
-def migrate(db):
+def migrate(db, layout="numeric"):
+    schemas = {"numeric": "compact.sql", "clustered": "clustered.sql"}
+    if layout not in schemas:
+        raise ValueError("Unknown shadow layout")
     if db.in_transaction:
         raise ValueError("Finish the caller transaction before building the shadow")
     db.execute("PRAGMA foreign_keys=ON")
     # executescript commits any previous transaction, so open our own inside it.
     try:
-        db.executescript("BEGIN IMMEDIATE;"+(ROOT/"compact.sql").read_text()+(ROOT/"backfill.sql").read_text())
+        db.executescript("BEGIN IMMEDIATE;"+(ROOT/schemas[layout]).read_text()+(ROOT/"backfill.sql").read_text())
         if db.execute("PRAGMA foreign_key_check(audit_history)").fetchone():
             raise ValueError("Broken history reference")
         for original, projected in (TABLES,TABLES[::-1]):
@@ -29,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Local restored SQLite snapshot")
     parser.add_argument("output", type=Path, help="New SQLite file, leaving the snapshot intact")
+    parser.add_argument("--layout", choices=("numeric", "clustered"), default="numeric")
     opts = parser.parse_args()
     if not opts.snapshot.is_file():
         parser.error("snapshot must already exist")
@@ -38,7 +42,7 @@ def main():
     target = sqlite3.connect(opts.output)
     try:
         source.backup(target)
-        migrate(target)
+        migrate(target, opts.layout)
         print("Shadow verified. Read audit_history_legacy for comparison or continue using mmr_history to roll back.")
     finally:
         target.close()

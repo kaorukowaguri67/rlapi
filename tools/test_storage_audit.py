@@ -57,3 +57,15 @@ class StorageShadow(unittest.TestCase):
         self.assertFalse(self.db.execute("SELECT name FROM sqlite_schema WHERE name LIKE 'audit_%'").fetchone())
         migrate(self.db)
         self.assertEqual(self.legacy(),before)
+
+    def test_clustered_layout_preserves_global_revision_and_rolls_back(self):
+        before = self.legacy()
+        migrate(self.db, "clustered")
+        self.assertEqual(self.db.execute("SELECT * FROM audit_history_legacy ORDER BY id").fetchall(), before)
+        self.assertEqual(self.db.execute("SELECT MAX(id) FROM audit_history").fetchone(), (250,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO audit_history SELECT id,player,playlist_id,mmr,observed_at+1,"
+                            "raw_mmr,tier,division,matches_played,win_streak,placement_matches,season,"
+                            "mu,sigma,reward_level,reward_wins,last_confirmed_at FROM audit_history WHERE id=1")
+        self.db.rollback()
+        self.assertEqual(self.legacy(), before)
