@@ -143,3 +143,32 @@ The 3.5-second stats and 4.5-second resolver deadlines can expire during a
 Render wake-up or the initial Epic handshake. Warm staging manually through
 a health check and avoid keep-alive traffic. Confirm free-tier egress and
 workspace usage in the Render dashboard before any public rollout.
+
+## Persistent controls and budget
+
+Migration 7 defaults to emergency shutdown with all three service switches off.
+Configure Render `NIGHTBOT_ADMIN_ORIGIN` with the staging Worker HTTPS origin and
+`NIGHTBOT_ADMIN_API_KEY` with the staging Worker's `ADMIN_API_KEY`. Open
+`/auth/nightbot?view=1` using the existing website admin credentials. The
+generator, personal serving and public serving switches apply independently
+under the environment ceilings. Emergency mode overrides all three. Switch
+revisions and owner classifications are audited in D1. Use the admin command
+inventory to find a token hash and classify an existing command as personal.
+Public issuance and reported channel headers confer no owner privileges.
+
+Command admissions update the existing command row and record the channel in
+the same SQL statement. Exhausted token quotas perform zero row mutations.
+Warm requests mutate two rows before D1 index accounting. At 10,000 admitted
+warm commands/day budget at least 20,000 writes plus index overhead,
+traffic outside Nightbot and refresh writes. The first two lookups are command
+and cache lookups, with additional indexed reads inside atomic admission.
+`NIGHTBOT_DAILY_UPSTREAM_BUDGET` defaults to 600 units per UTC day and accepts
+0–600. Exhaustion stops provider traffic while eligible cached commands remain
+available. The shared per-minute and concurrent admission limits also apply.
+A stale snapshot is eligible for up to 15 minutes by default and refreshes in
+the background under the existing leases, slots and timeouts.
+
+Before rolling back to a Worker that predates migration 7, set the persistent
+emergency switch and both environment serving/creation ceilings off. An older
+Worker cannot interpret the persistent switches or the newer minute counters.
+Keep migration 7 and its policy history in D1.

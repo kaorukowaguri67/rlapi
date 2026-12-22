@@ -3,7 +3,7 @@ import generatorHTML from './generator.ts';
 import {resolvePlayer,ResolverUnavailable,ResolverRejected} from './resolver.ts';
 import {admitUpstreamBudget,acquireUpstreamSlot,releaseUpstreamSlot,getStats,StatsUnavailable} from './stats.ts';
 import {normalizeReportedChannel} from './channel.ts';
-interface Env { NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
+interface Env { NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
 type Command = { token_hash:string; player_platform:string; player_id:string; player_name:string; template:string; state:string; state_reason:string; suspended_until:number|null; created_at:number; last_used_at:number|null; use_count:number };
 const utf8 = new TextEncoder();
 const allowed = new Set(['player', ...['1v1','2v2','3v3'].flatMap(p => [p+'_rank',p+'_mmr'])]);
@@ -30,13 +30,15 @@ async function body(r:Request) {
 }
 async function limit(db:D1Database,key:string,seconds:number,max:number) {
  const n=time(),start=Math.floor(n/seconds)*seconds;
- const row=await db.prepare('INSERT INTO rate_limits(key,window_start,hits) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+1 ELSE 1 END,window_start=excluded.window_start WHERE excluded.window_start>=rate_limits.window_start RETURNING hits').bind(key,start).first<{hits:number}>();
- if(!row||!Number.isInteger(row.hits)||row.hits<1) throw new Error('Rate-limit storage unavailable');
+ const row=await db.prepare('INSERT INTO rate_limits(key,window_start,hits) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+1 ELSE 1 END,window_start=excluded.window_start WHERE (excluded.window_start>rate_limits.window_start OR (excluded.window_start=rate_limits.window_start AND hits<?)) RETURNING hits').bind(key,start,max).first<{hits:number}>();
+ if(!row)return start+seconds-n;
+ if(!Number.isInteger(row.hits)||row.hits<1) throw new Error('Rate-limit storage unavailable');
  return row.hits>max ? start+seconds-n : 0;
 }
 function render(template:string,cmd:Command,values:Record<string,string>) { return template.replace(/\{([^{}]+)\}/g,(_,k:string)=>k==='player'?cmd.player_name:(values[k]??'N/A')); }
-export default { async fetch(request:Request,env:Env):Promise<Response> {
+export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Promise<Response> {
  const url=new URL(request.url),path=url.pathname.slice('/nightbot'.length)||'/',n=time();
+ const dailyBudget=Number(env.NIGHTBOT_DAILY_UPSTREAM_BUDGET??'600');
  const support=env.NIGHTBOT_SUPPORT_EMAIL;
  const configured=!!env.NIGHTBOT_DB && !!env.ADMIN_API_KEY && env.ADMIN_API_KEY.trim().length>=32 && ![env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY) && !!support && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)
   && (env.IDENTITY_RESOLVER_KEY?.trim().length??0)>=32 && (env.STATS_SERVICE_KEY?.trim().length??0)>=32
@@ -45,13 +47,34 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    [env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY)||
    request.headers.get('authorization')!=='Bearer '+env.ADMIN_API_KEY)) return json({error:'Unauthorized'},401);
  try {
+  const db=env.NIGHTBOT_DB;
+  const controls = () => db.prepare('SELECT * FROM nightbot_controls ORDER BY id DESC LIMIT 1').first<{generator:number;personal:number;public:number;emergency:number}>();
+  if(path==='/api/admin/controls'){
+   if(request.method==='GET')return json(await controls());
+   if(request.method!=='POST')return json({error:'Method not allowed'},405);
+   const {generator,personal,public:publicServing,emergency}=await body(request);
+   if(typeof generator!=='boolean'||typeof personal!=='boolean'||typeof publicServing!=='boolean'||typeof emergency!=='boolean')return json({error:'Invalid switches'},400);
+   await db.prepare('INSERT INTO nightbot_controls(generator,personal,public,emergency,changed_at) VALUES(?,?,?,?,?)')
+    .bind(+generator,+personal,+publicServing,+emergency,n).run();
+   return json({updated:true});
+  }
+  if(path==='/api/admin/classify' && request.method==='POST'){
+   const {token_hash,owner}=await body(request);
+   if(typeof token_hash!=='string'||!/^[a-f0-9]{64}$/.test(token_hash)||typeof owner!=='boolean')return json({error:'Invalid classification'},400);
+   const result=await db.prepare("UPDATE commands SET owner_token=? WHERE token_hash=? AND state!='revoked'").bind(+owner,token_hash).run();
+   return result.meta.changes?json({updated:true}):json({error:'Command unavailable'},404);
+  }
+  const generatorRoute=['/','/api/identity/parse','/api/commands','/api/capabilities'].includes(path);
+  const switches=generatorRoute&&configured?await controls():null;
+  const generatorEnabled=!!switches&&!switches.emergency&&!!switches.generator&&env.ENABLE_CREATION==='true';
+  if(generatorRoute&&!generatorEnabled&&path!=='/api/capabilities')return json({error:'Generator disabled'},503);
   if(path==='/' && request.method==='GET') return new Response(generatorHTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
   if(path==='/api/identity/parse' && request.method==='POST') {
    try { const data=await body(request); return json({input:parseIdentity(data.player),verified:false,creation_enabled:false}); }
    catch(e) { if(e instanceof IdentityInputError) return json({error:e.message},400); throw e; }
   }
   if(path==='/health' && request.method==='GET') return json({service:'rl-nightbot',status:configured?'configured':'disabled',stats_adapter:env.STATS_SERVICE_URL&&env.STATS_SERVICE_KEY?'configured':'unconfigured',serving:configured&&env.COMMAND_SERVING_ENABLED==='true'?'enabled':'disabled',creation:configured&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY?'configured':'disabled'});
-  if(path==='/api/capabilities' && request.method==='GET') return json({support,creation_enabled:configured&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY,identity:'trusted_rlapi_adapter',stats:'isolated_rlapi_adapter',live_verified:false});
+  if(path==='/api/capabilities' && request.method==='GET') return json({support,creation_enabled:generatorEnabled&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY,identity:'trusted_rlapi_adapter',stats:'isolated_rlapi_adapter',live_verified:false});
   if(path==='/api/commands' && request.method==='POST') {
    if(!configured||env.ENABLE_CREATION!=='true'||env.COMMAND_SERVING_ENABLED!=='true'||!env.IDENTITY_RESOLVER_URL||!env.IDENTITY_RESOLVER_KEY||!env.STATS_SERVICE_URL||!env.STATS_SERVICE_KEY) return json({error:'Command creation requires verified identity and stats integrations.'},503);
    // Only trust the Cloudflare-provided client address. Missing metadata
@@ -85,13 +108,13 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    if(slot===null)return json({error:'Busy'},429);
    let verified;
    try {
-    if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1))return json({error:'Busy'},429);
+    if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1,dailyBudget))return json({error:'Busy'},429);
    try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY); }
    catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
    } finally {await releaseUpstreamSlot(env.NIGHTBOT_DB,slot,owner);}
    const publicToken=secret(),tokenHash=await sha(publicToken),unusedLegacyManagerHash=await sha(secret());
    const inserted=await env.NIGHTBOT_DB.prepare(`INSERT OR IGNORE INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at)
-    SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM account_policy WHERE platform=? AND player_id=? AND restricted=1)`)
+    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM (SELECT * FROM nightbot_controls ORDER BY id DESC LIMIT 1) WHERE generator=1 AND emergency=0) AND NOT EXISTS(SELECT 1 FROM account_policy WHERE platform=? AND player_id=? AND restricted=1)`)
     .bind(tokenHash,unusedLegacyManagerHash,verified.platform,verified.id,verified.name,data.template,'active',n,verified.platform,verified.id).run();
    if(!inserted.meta.changes)return json({error:'Already registered or restricted. Contact '+support},409);
    return json({player:verified,command:'!addcom !ranks $(urlfetch '+base+'/nightbot/c/'+publicToken+')',command_url:base+'/nightbot/c/'+publicToken,notice:'Command settings are fixed after creation. Only the site owner can change command state.'},201,{'referrer-policy':'no-referrer'});
@@ -109,19 +132,21 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    if(!cmd) return plain('Nightbot command not found. Check the command URL.');
    if(cmd.state==='revoked') return plain('Nightbot command revoked'+(cmd.state_reason?': '+cmd.state_reason:'')+'. Create a new command.');
    if(cmd.state==='suspended' && (!cmd.suspended_until||cmd.suspended_until>n)) return plain('Nightbot command suspended'+(cmd.state_reason?': '+cmd.state_reason:'')+(cmd.suspended_until?'. Reactivates '+new Date(cmd.suspended_until*1000).toISOString():'.'));
-   try {
-    if(await limit(env.NIGHTBOT_DB,'use:'+cmd.token_hash,60,cmd.vip?90:30)) return plain('Nightbot command temporarily busy. Try again shortly.');
-   }catch{return plain('Nightbot command temporarily unavailable. Please try again later.');}
-   // Header values are self-reported; canonicalize to prevent case/whitespace
-   // variants from fragmenting usage counts and cap stored UTF-8 bytes.
+   // Update quota and usage atomically with a fresh policy and switch check.
+   const minute=Math.floor(n/60);
    const channel=normalizeReportedChannel(request.headers.get('nightbot-channel'));
-   try {
-    await env.NIGHTBOT_DB.batch([
-     env.NIGHTBOT_DB.prepare("UPDATE commands SET use_count=use_count+1,last_used_at=?,state=CASE WHEN state='suspended' AND suspended_until<=? THEN 'active' ELSE state END WHERE token_hash=?").bind(n,n,cmd.token_hash),
-     env.NIGHTBOT_DB.prepare('INSERT INTO usage_channels(token_hash,reported_channel,count,last_used_at) VALUES(?,?,1,?) ON CONFLICT(token_hash,reported_channel) DO UPDATE SET count=count+1,last_used_at=excluded.last_used_at').bind(cmd.token_hash,channel,n)
-    ]);
-   }catch{return plain('Nightbot command temporarily unavailable. Please try again later.');}
-   try { const stats=await getStats(env.NIGHTBOT_DB,cmd.player_platform,cmd.player_id,{url:env.STATS_SERVICE_URL,key:env.STATS_SERVICE_KEY,ttl:env.STATS_TTL_SECONDS}); return plain(render(cmd.template,cmd,stats.values)+(stats.stale?' [cached]':'')); }
+   const admitted=await db.prepare(`UPDATE commands
+    SET use_count=use_count+1,last_used_at=?,last_channel=?,usage_minute=?,
+        minute_hits=CASE WHEN usage_minute=? THEN minute_hits+1 ELSE 1 END
+    WHERE token_hash=? AND (state='active' OR (state='suspended' AND suspended_until<=?))
+      AND (usage_minute IS NULL OR usage_minute<? OR (usage_minute=? AND minute_hits<
+       CASE WHEN EXISTS(SELECT 1 FROM account_policy WHERE platform=player_platform AND player_id=lower(commands.player_id) AND vip=1) THEN 90 ELSE 30 END))
+      AND NOT EXISTS(SELECT 1 FROM account_policy WHERE platform=player_platform AND player_id=lower(commands.player_id) AND restricted=1)
+      AND EXISTS(SELECT 1 FROM (SELECT * FROM nightbot_controls ORDER BY id DESC LIMIT 1)
+       WHERE emergency=0 AND CASE WHEN owner_token=1 THEN personal ELSE public END=1)
+    RETURNING token_hash`).bind(n,channel,minute,minute,cmd.token_hash,n,minute,minute).first();
+   if(!admitted)return plain('Nightbot command temporarily busy or paused.');
+   try { const stats=await getStats(env.NIGHTBOT_DB,cmd.player_platform,cmd.player_id,{url:env.STATS_SERVICE_URL,key:env.STATS_SERVICE_KEY,ttl:env.STATS_TTL_SECONDS,dailyBudget,waitUntil:ctx?.waitUntil.bind(ctx)}); return plain(render(cmd.template,cmd,stats.values)+(stats.stale?' [cached]':'')); }
    catch(e) {if(e instanceof StatsUnavailable) return plain('Rocket League stats are temporarily unavailable. Please try again later.');throw e;}
   }
   if(path==='/api/admin/account' && request.method==='POST'){
@@ -142,10 +167,7 @@ export default { async fetch(request:Request,env:Env):Promise<Response> {
    const pageRaw=url.searchParams.get('page')||'0';
    if(!/^(0|[1-9][0-9]{0,4})$/.test(pageRaw)) return json({error:'Invalid page'},400);
    const page=Number(pageRaw);
-   // Expired timed suspensions must be reflected in the owner's inventory
-   // even if the command has not received a new viewer request.
-   await env.NIGHTBOT_DB.prepare("UPDATE commands SET state='active',state_reason='',suspended_until=NULL WHERE state='suspended' AND suspended_until IS NOT NULL AND suspended_until<=?").bind(n).run();
-   const rows=await env.NIGHTBOT_DB.prepare('SELECT c.token_hash,c.player_platform,c.player_id,c.player_name,c.state,c.state_reason,c.suspended_until,c.created_at,c.last_used_at,c.use_count,(SELECT COUNT(*) FROM usage_channels u WHERE u.token_hash=c.token_hash) AS reported_channel_count FROM commands c ORDER BY c.created_at DESC LIMIT 50 OFFSET ?').bind(page*50).all();
+   const rows=await env.NIGHTBOT_DB.prepare('SELECT c.token_hash,c.player_platform,c.player_id,c.player_name,c.owner_token,c.state,c.state_reason,c.suspended_until,c.created_at,c.last_used_at,c.use_count,(SELECT COUNT(*) FROM usage_channels u WHERE u.token_hash=c.token_hash) AS reported_channel_count FROM commands c ORDER BY c.created_at DESC LIMIT 50 OFFSET ?').bind(page*50).all();
    return json({page,commands:rows.results,notice:'reported_channel_count counts distinct self-reported channel labels, not verified channel ownership.'});
   }
   if(path==='/api/admin/commands/channels' && request.method==='GET') {

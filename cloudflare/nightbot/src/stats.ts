@@ -42,12 +42,23 @@ export async function readBoundedProviderBody(response:Response,maxBytes=4096):P
  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
 /** Atomic shared fixed-window admission. False on quota exhaustion or D1 failure. */
-export async function admitUpstreamBudget(db:D1Database,nowSeconds:number,max=20,cost=1):Promise<boolean> {
+export async function admitUpstreamBudget(db:D1Database,nowSeconds:number,max=20,cost=1,daily?:number):Promise<boolean> {
  if(!Number.isInteger(max)||max<1||max>20||!Number.isInteger(cost)||cost<1||cost>max) return false;
  try {
   const windowStart=Math.floor(nowSeconds/60)*60;
-  const budget=await db.prepare("INSERT INTO rate_limits(key,window_start,hits) VALUES('nightbot:stats:global',?,?) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+excluded.hits ELSE excluded.hits END,window_start=excluded.window_start WHERE excluded.window_start>=rate_limits.window_start RETURNING hits").bind(windowStart,cost).first<{hits:number}>();
-  return !!budget&&Number.isInteger(budget.hits)&&budget.hits>0&&budget.hits<=max;
+  const budget=await db.prepare("INSERT INTO rate_limits(key,window_start,hits) VALUES('nightbot:stats:global',?,?) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN window_start=excluded.window_start THEN hits+excluded.hits ELSE excluded.hits END,window_start=excluded.window_start WHERE excluded.window_start>rate_limits.window_start OR (excluded.window_start=rate_limits.window_start AND hits+excluded.hits<=?) RETURNING hits").bind(windowStart,cost,max).first<{hits:number}>();
+  if(!budget||!Number.isInteger(budget.hits)||budget.hits<1||budget.hits>max)return false;
+  if(daily!==undefined){
+   if(!Number.isInteger(daily)||daily<cost||daily>600)return false;
+   const day=Math.floor(nowSeconds/86400)*86400;
+   const admitted=await db.prepare(`INSERT INTO rate_limits(key,window_start,hits) VALUES('nightbot:upstream:day',?,?)
+    ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,
+    hits=CASE WHEN window_start=excluded.window_start THEN hits+excluded.hits ELSE excluded.hits END
+    WHERE window_start<excluded.window_start OR (window_start=excluded.window_start AND hits+excluded.hits<=?)
+    RETURNING hits`).bind(day,cost,daily).first();
+   if(!admitted)return false;
+  }
+  return true;
  }catch{return false;}
 }
 /** Reserve one of three shared low-priority upstream slots. */
@@ -63,11 +74,20 @@ export async function acquireUpstreamSlot(db:D1Database,owner:string,nowSeconds:
 export async function releaseUpstreamSlot(db:D1Database,slot:number,owner:string):Promise<void> {
  await db.prepare('DELETE FROM stats_upstream_slots WHERE slot=? AND owner=?').bind(slot,owner).run();
 }
-export async function getStats(db:D1Database,platform:string,id:string,config:{url?:string;key?:string;ttl?:string}):Promise<{values:Stats;stale:boolean}> {
+export async function getStats(db:D1Database,platform:string,id:string,config:{url?:string;key?:string;ttl?:string;dailyBudget?:number;waitUntil?:(work:Promise<unknown>)=>void}):Promise<{values:Stats;stale:boolean}> {
  const n=Math.floor(Date.now()/1000);
  const cached=await db.prepare('SELECT payload,expires_at,stale_until FROM stats_cache WHERE platform=? AND player_id=?').bind(platform,id).first<CacheRow>();
  const read=()=>cached?validateStats(JSON.parse(cached.payload)):null;
  if(cached && cached.expires_at>n) {try{return {values:read()!,stale:false};}catch{}}
+ if(config.waitUntil&&cached&&cached.stale_until>n){
+  try {
+   const values=read()!;
+   config.waitUntil(refresh().catch(()=>{}));
+   return {values,stale:true};
+  }catch{/* Invalid cached data requires a synchronous refresh. */}
+ }
+ return refresh();
+ async function refresh():Promise<{values:Stats;stale:boolean}>{
  if(!config.url||!config.key) {
   if(cached&&cached.stale_until>n) {try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Stats provider not configured');
@@ -95,7 +115,7 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
  try {
   slot=await acquireUpstreamSlot(db,owner,Math.floor(Date.now()/1000));
   if(slot===null) throw new StatsUnavailable('Nightbot upstream concurrency capacity exhausted');
-  if(!await admitUpstreamBudget(db,Math.floor(Date.now()/1000))) throw new StatsUnavailable('Nightbot upstream request budget exhausted');
+  if(!await admitUpstreamBudget(db,Math.floor(Date.now()/1000),20,1,config.dailyBudget)) throw new StatsUnavailable('Nightbot upstream request budget exhausted');
   // Start the network timeout only after D1 coordination has completed.
   ctrl=new AbortController();
   timer=setTimeout(()=>ctrl?.abort(),3500);
@@ -115,4 +135,5 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
   if(cached&&cached.stale_until>n){try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Stats temporarily unavailable');
  }finally{if(timer!==null)clearTimeout(timer);if(slot!==null){try{await releaseUpstreamSlot(db,slot,owner);}catch{/* Slot expires automatically. */}}try{await db.prepare('DELETE FROM stats_refresh_leases WHERE platform=? AND player_id=? AND owner=?').bind(platform,id,owner).run();}catch{/* Lease expires automatically. */}}
+}
 }

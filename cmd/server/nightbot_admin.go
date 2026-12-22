@@ -1,0 +1,97 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// The browser uses the existing site admin session. The Worker key stays server-side.
+func registerNightbotAdmin(mux *http.ServeMux) {
+	endpoint, err := url.Parse(os.Getenv("NIGHTBOT_ADMIN_ORIGIN"))
+	key := os.Getenv("NIGHTBOT_ADMIN_API_KEY")
+	if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil ||
+		endpoint.RawQuery != "" || endpoint.Fragment != "" || (endpoint.Path != "" && endpoint.Path != "/") || len(strings.TrimSpace(key)) < 32 {
+		return
+	}
+	origin := strings.TrimRight(endpoint.String(), "/")
+	mux.HandleFunc("/auth/nightbot", adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Query().Get("view") == "1" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'")
+			io.WriteString(w, nightbotAdminPage)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		route := "controls"
+		if r.Method == http.MethodPost {
+			if r.Header.Get("Content-Type") != "application/json" {
+				http.Error(w, "JSON required", 415)
+				return
+			}
+			if r.URL.Query().Get("classify") == "1" {
+				route = "classify"
+			}
+		}
+		defer r.Body.Close()
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, origin+"/nightbot/api/admin/"+route, http.MaxBytesReader(w, r.Body, 4096))
+		if err != nil {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		response, err := bridgeClient.Do(req)
+		if err != nil {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+		defer response.Body.Close()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(response.StatusCode)
+		io.Copy(w, io.LimitReader(response.Body, 8192))
+	}))
+}
+
+const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
+<form id="controls"><fieldset disabled><legend>Service switches</legend>
+<label><input type="checkbox" name="generator"> Public command generator</label><br>
+<label><input type="checkbox" name="personal"> Personal Nightbot service</label><br>
+<label><input type="checkbox" name="public"> Public Nightbot service</label><br>
+<label><input type="checkbox" name="emergency"> Emergency shutdown</label><br>
+<button>Save switches</button></fieldset></form>
+<form id="classification"><label>Command token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
+<label><input type="checkbox" name="owner"> Personal command</label><button>Save classification</button></form>
+<p id="status" role="status"></p>
+<script>
+const form=document.querySelector('#controls'), status=document.querySelector('#status');
+const fields=[...form.querySelectorAll('input')], fieldset=form.querySelector('fieldset');
+async function request(path, payload) {
+ const response=await fetch(path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{});
+ if(!response.ok)throw Error('Nightbot controls unavailable ('+response.status+')');
+ return response.json();
+}
+request('/auth/nightbot').then(data=>{
+ for(const field of fields)field.checked=!!data[field.name];
+ fieldset.disabled=false;
+}).catch(error=>status.textContent=error.message);
+form.onsubmit=async event=>{
+ event.preventDefault();
+ fieldset.disabled=true;
+ try{await request('/auth/nightbot',Object.fromEntries(fields.map(field=>[field.name,field.checked])));status.textContent='Switches saved.';}
+ catch(error){status.textContent=error.message;}
+ finally{fieldset.disabled=false;}
+};
+document.querySelector('#classification').onsubmit=async event=>{
+ event.preventDefault();
+ const form=event.currentTarget;
+ try{await request('/auth/nightbot?classify=1',{token_hash:form.elements.token_hash.value,owner:form.elements.owner.checked});status.textContent='Classification saved.';}
+ catch(error){status.textContent=error.message;}
+};
+</script></html>`
