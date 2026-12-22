@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -48,6 +49,9 @@ func validateNightbotSessionCredentials(cfg nightbotAccountConfig, primaryAccoun
 }
 
 func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID string) error {
+	return s.connectContext(context.Background(), cfg, primaryAccountID)
+}
+func (s *nightbotSession) connectContext(ctx context.Context, cfg nightbotAccountConfig, primaryAccountID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Invalidate the old session before checking replacement credentials.
@@ -61,7 +65,7 @@ func (s *nightbotSession) connect(cfg nightbotAccountConfig, primaryAccountID st
 	if err := validateNightbotSessionCredentials(cfg, primaryAccountID); err != nil {
 		return err
 	}
-	psynet := rlapi.NewPsyNet()
+	psynet := rlapi.NewSessionPsyNet(ctx)
 	version := os.Getenv("RL_GAME_VERSION")
 	feature := os.Getenv("RL_FEATURE_SET")
 	secret := os.Getenv("RL_BUILD_SECRET")
@@ -92,7 +96,7 @@ func (s *nightbotSession) usable(primaryAccountID string) bool {
 	}
 	if !nightbotAccountIDPattern.MatchString(strings.TrimSpace(primaryAccountID)) ||
 		strings.EqualFold(s.accountID, strings.TrimSpace(primaryAccountID)) ||
-		!time.Now().Add(30 * time.Second).Before(s.expiresAt) {
+		!time.Now().Add(30*time.Second).Before(s.expiresAt) {
 		_ = s.rpc.Close()
 		s.rpc = nil
 		s.accountID = ""

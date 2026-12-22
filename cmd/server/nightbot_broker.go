@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,7 +21,8 @@ type nightbotBroker struct {
 	session        nightbotSession
 	retry          time.Time
 	directoryToken string
-	deviceHash     [32]byte
+	lease          *botLease
+	idle           *time.Timer
 }
 
 var bot nightbotBroker
@@ -67,35 +68,74 @@ func issueBotCredentials(e botIssuer, d rlapi.EpicDeviceAuth, primary string) (n
 }
 
 func (b *nightbotBroker) invalidate() {
+	if b.idle != nil {
+		b.idle.Stop()
+		b.idle = nil
+	}
+	if b.lease != nil {
+		clean := b.session.rpc != nil && b.session.rpc.Drain()
+		b.lease.finish(clean)
+		b.lease = nil
+	}
 	b.session.close()
 	b.directoryToken = ""
-	b.deviceHash = [32]byte{}
 	b.retry = time.Now().Add(time.Minute)
 }
 
+func (b *nightbotBroker) scheduleDrain() {
+	if b.idle != nil {
+		b.idle.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(45*time.Second, func() {
+		b.Lock()
+		defer b.Unlock()
+		if b.idle == timer {
+			b.invalidate()
+			b.retry = time.Time{}
+		}
+	})
+	b.idle = timer
+}
+
 func (b *nightbotBroker) ready(primary string) bool {
-	device, err := nightbotStore(http.MethodGet, nil)
-	if err != nil || device == nil {
+	if b.lease != nil {
+		if b.lease.check("renew") && b.session.rpc.IsConnected() &&
+			time.Now().Add(30*time.Second).Before(b.session.expiresAt) &&
+			nbEpicID.MatchString(primary) && !strings.EqualFold(primary, b.session.accountID) {
+			return true
+		}
 		b.invalidate()
 		return false
-	}
-	id := device.AccountID
-	hash := sha256.Sum256([]byte(device.AccountID + "\x00" + device.DeviceID + "\x00" + device.DeviceSecret))
-	if b.session.usable(primary) && strings.EqualFold(id, b.session.accountID) && b.deviceHash == hash {
-		return true
 	}
 	if time.Now().Before(b.retry) {
 		return false
 	}
-	b.invalidate()
-	cfg, token, err := issueBotCredentials(rlapi.NewEGS(), *device, primary)
-	if err != nil || b.session.connect(cfg, primary) != nil {
+	l, err := acquireBotLease()
+	if err != nil {
+		return false
+	}
+	device, err := l.request("GET", "", nil)
+	if err != nil || device == nil || !nbEpicID.MatchString(primary) || strings.EqualFold(primary, device.AccountID) {
+		l.finish(true)
+		return false
+	}
+	if !l.check("arm") {
+		return false
+	}
+	cfg, token, err := issueBotCredentials(rlapi.NewSessionEGS(l.ctx), *device, primary)
+	if err != nil || !l.check("renew") || b.session.connectContext(l.ctx, cfg, primary) != nil || !l.attach(b.session.rpc) {
+		l.finish(false)
+		b.session.close()
 		b.retry = time.Now().Add(time.Minute)
 		return false
 	}
+	b.lease = l
 	b.directoryToken = token
-	b.deviceHash = hash
-	b.retry = time.Time{}
+	if !l.check("renew") {
+		b.invalidate()
+		return false
+	}
 	return true
 }
 
@@ -105,7 +145,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 		http.Error(w, "Nightbot busy", 429)
 		return nil, false
 	}
-	if a == nil {
+	if a == nil || a.stopping.Load() {
 		http.Error(w, "Nightbot disabled", 503)
 		return nil, false
 	}
@@ -127,7 +167,13 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 		bot.Unlock()
 		return nil, false
 	}
-	done := func() { release(); bot.Unlock() }
+	done := func() {
+		if bot.lease != nil {
+			bot.scheduleDrain()
+		}
+		release()
+		bot.Unlock()
+	}
 	if !bot.ready(primary) {
 		done()
 		http.Error(w, "Nightbot unavailable", 503)
@@ -141,7 +187,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 	}
 	currentPrimary := a.accountID
 	a.mu.Unlock()
-	if !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
+	if a.stopping.Load() || bot.lease.ctx.Err() != nil || !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
 		bot.invalidate()
 		done()
 		http.Error(w, "Nightbot unavailable", 503)

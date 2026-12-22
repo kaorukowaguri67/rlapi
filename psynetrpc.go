@@ -43,6 +43,7 @@ type pendingResponse struct {
 
 // PsyNetRPC represents an authenticated WebSocket connection.
 type PsyNetRPC struct {
+	peerClosed chan struct{}
 	wsConn *websocket.Conn
 	mu     sync.Mutex
 	logger *slog.Logger
@@ -60,6 +61,7 @@ type PsyNetRPC struct {
 
 func newPsyNetRPC(wsConn *websocket.Conn, localPlayerID PlayerID, requestID *requestIDCounter, logger *slog.Logger) *PsyNetRPC {
 	return &PsyNetRPC{
+		peerClosed: make(chan struct{}),
 		wsConn:        wsConn,
 		localPlayerID: localPlayerID,
 		requestID:     requestID,
@@ -239,6 +241,7 @@ func (p *PsyNetRPC) readMessages() {
     p.logger.Warn("websocket replaced by another session")
     return
    }
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure) && p.peerClosed != nil { close(p.peerClosed) }
 			if errors.Is(err, net.ErrClosed) {
 				p.logger.Debug("websocket closed", slog.Any("err", err))
 			} else {

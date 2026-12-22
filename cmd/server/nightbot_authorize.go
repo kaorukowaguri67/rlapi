@@ -62,8 +62,27 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			value := nightbotAuthorization.nonce
 			nightbotAuthorization.Unlock()
 			bot.Lock()
-			device, err := nightbotStore(http.MethodGet, nil)
-			connected := bot.session.rpc != nil
+			l := bot.lease
+			connected := l != nil
+			var err error
+			if connected {
+				if !l.check("renew") || !bot.session.rpc.IsConnected() {
+					err = unavailable
+				}
+			} else {
+				l, err = acquireBotLease()
+			}
+			var device *rlapi.EpicDeviceAuth
+			if err == nil {
+				device, err = l.request("GET", "", nil)
+			}
+			if connected && (err != nil || device == nil) {
+				bot.invalidate()
+				err = unavailable
+			}
+			if !connected && l != nil && !l.finish(true) {
+				err = unavailable
+			}
 			bot.Unlock()
 			if err != nil {
 				http.Error(w, "Credential store unavailable", 503)
@@ -108,7 +127,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		valid := nightbotAuthorization.nonce != "" && time.Now().Before(nightbotAuthorization.expires) && subtle.ConstantTimeCompare([]byte(input.Nonce), []byte(nightbotAuthorization.nonce)) == 1
 		nightbotAuthorization.nonce = ""
 		nightbotAuthorization.Unlock()
-		if !valid {
+		if !valid || app.stopping.Load() {
 			http.Error(w, "Authorization expired", 403)
 			return
 		}
@@ -116,8 +135,19 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		defer bot.Unlock()
 		// Close the old connection before any rotation or disconnect attempt.
 		bot.invalidate()
+		l, err := acquireBotLease()
+		if err != nil {
+			http.Error(w, "Nightbot lease unavailable", 503)
+			return
+		}
+		clean := true
+		defer func() {
+			if l.ctx.Err() == nil {
+				l.finish(clean)
+			}
+		}()
 		if input.Action == "disconnect" {
-			if _, err := nightbotStore(http.MethodDelete, nil); err != nil {
+			if _, err := l.request(http.MethodDelete, "", nil); err != nil || !l.finish(true) {
 				http.Error(w, "Credential store unavailable", 503)
 				return
 			}
@@ -135,7 +165,12 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Primary identity unavailable", 503)
 			return
 		}
-		device, err := provisionNightbot(rlapi.NewEGS(), input.Code, primary)
+		if !l.check("arm") {
+			http.Error(w, "Nightbot lease unavailable", 503)
+			return
+		}
+		clean = false
+		device, err := provisionNightbot(rlapi.NewSessionEGS(l.ctx), input.Code, primary)
 		if err != nil {
 			http.Error(w, "Authorization or device verification failed", 422)
 			return
@@ -147,8 +182,18 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Account conflict", 409)
 			return
 		}
-		if _, err = nightbotStore(http.MethodPost, device); err != nil {
+		clean = true
+		if !l.check("renew") {
+			http.Error(w, "Nightbot lease unavailable", 503)
+			return
+		}
+		if _, err = l.request(http.MethodPost, "", device); err != nil {
 			http.Error(w, "Credential store unavailable", 503)
+			return
+		}
+		saved, err := l.request("GET", "", nil)
+		if err != nil || saved == nil || *saved != *device || !l.finish(true) {
+			http.Error(w, "Credential verification failed", 503)
 			return
 		}
 		bot.retry = time.Time{}

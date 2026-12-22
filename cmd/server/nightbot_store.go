@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -11,18 +12,25 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dank/rlapi"
 )
 
 var errNightbotStore = errors.New("Nightbot credential store unavailable")
 
-func nightbotStore(method string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDeviceAuth, error) {
+func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDeviceAuth, error) {
+	if l == nil {
+		return nil, errNightbotStore
+	}
+	ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
+	defer cancel()
 	base := strings.TrimRight(os.Getenv("NIGHTBOT_ADMIN_ORIGIN"), "/")
 	key := os.Getenv("NIGHTBOT_CREDENTIAL_STORE_KEY")
 	encryptionKey, err := base64.StdEncoding.DecodeString(os.Getenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY"))
-	if _, errURL := bridgeOrigin(base); errURL != nil || len(key) < 32 || key == os.Getenv("AUTH_BRIDGE_SECRET") || key == os.Getenv("NIGHTBOT_ADMIN_API_KEY") || err != nil || len(encryptionKey) != 32 {
+	if _, errURL := bridgeOrigin(base); errURL != nil || len(key) < 32 || key == os.Getenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY") || key == os.Getenv("AUTH_BRIDGE_SECRET") || key == os.Getenv("NIGHTBOT_ADMIN_API_KEY") || err != nil || len(encryptionKey) != 32 {
 		return nil, errNightbotStore
 	}
 	block, err := aes.NewCipher(encryptionKey)
@@ -49,16 +57,28 @@ func nightbotStore(method string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDevi
 		data := gcm.Seal(nonce, nonce, plaintext, []byte("rlapi-nightbot-device-v1"))
 		body = strings.NewReader(base64.StdEncoding.EncodeToString(data))
 	}
-	req, err := http.NewRequest(method, base+"/internal/nightbot-credentials", body)
+	req, err := http.NewRequestWithContext(ctx, method, base+"/internal/nightbot-credentials", body)
 	if err != nil {
 		return nil, errNightbotStore
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Nightbot-Owner", l.owner)
+	req.Header.Set("Nightbot-Fence", l.fence)
+	req.Header.Set("Nightbot-Action", action)
 	resp, err := bridgeClient.Do(req)
 	if err != nil {
 		return nil, errNightbotStore
 	}
 	defer resp.Body.Close()
+	if action == "acquire" {
+		var result struct{ Fence int64 }
+		raw, e := io.ReadAll(io.LimitReader(resp.Body, 129))
+		if resp.StatusCode != 200 || e != nil || len(raw) > 128 || json.Unmarshal(raw, &result) != nil || result.Fence <= 0 {
+			return nil, errNightbotStore
+		}
+		l.fence = strconv.FormatInt(result.Fence, 10)
+		return nil, nil
+	}
 	if method != http.MethodGet {
 		if resp.StatusCode != http.StatusNoContent {
 			return nil, errNightbotStore
@@ -69,7 +89,8 @@ func nightbotStore(method string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDevi
 		return nil, errNightbotStore
 	}
 	var stored struct{ Ciphertext string }
-	if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&stored) != nil {
+	raw, e := io.ReadAll(io.LimitReader(resp.Body, 8193))
+	if e != nil || len(raw) > 8192 || json.Unmarshal(raw, &stored) != nil {
 		return nil, errNightbotStore
 	}
 	if stored.Ciphertext == "" {
@@ -86,7 +107,7 @@ func nightbotStore(method string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDevi
 	var result rlapi.EpicDeviceAuth
 	dec := json.NewDecoder(bytes.NewReader(plaintext))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&result) != nil || !nbEpicID.MatchString(result.AccountID) || result.DeviceID == "" || result.DeviceSecret == "" {
+	if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF || !nbEpicID.MatchString(result.AccountID) || result.DeviceID == "" || result.DeviceSecret == "" {
 		return nil, errNightbotStore
 	}
 	return &result, nil

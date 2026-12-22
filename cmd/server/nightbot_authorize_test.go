@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -65,6 +66,7 @@ func TestNightbotCredentialStoreEncryptedRecovery(t *testing.T) {
 	t.Setenv("CF_ACCESS_CLIENT_SECRET", "")
 	previous := bridgeClient.Transport
 	defer func() { bridgeClient.Transport = previous }()
+	l := &botLease{ctx: context.Background(), owner: strings.Repeat("a", 64), fence: "1"}
 	var stored string
 	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("k", 32) {
@@ -84,25 +86,33 @@ func TestNightbotCredentialStoreEncryptedRecovery(t *testing.T) {
 		return result, nil
 	})
 	device := &rlapi.EpicDeviceAuth{AccountID: strings.Repeat("a", 32), DeviceID: "device", DeviceSecret: "permanent-secret"}
-	if _, err := nightbotStore("POST", device); err != nil {
+	if _, err := l.request("POST", "", device); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(stored, device.DeviceSecret) || strings.Contains(stored, device.AccountID) {
 		t.Fatal("plaintext persisted")
 	}
-	got, err := nightbotStore("GET", nil)
+	got, err := l.request("GET", "", nil)
 	if err != nil || *got != *device {
 		t.Fatal("recovery failed")
 	}
+	original := stored
+	stored = "AAAA" + stored[4:]
+	if _, err = l.request("GET", "", nil); err == nil {
+		t.Fatal("tampered record accepted")
+	}
+	if _, err = l.request("POST", "", device); err != nil || stored == original {
+		t.Fatal("nonce not refreshed")
+	}
 	t.Setenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32)))
-	if _, err = nightbotStore("GET", nil); err == nil {
+	if _, err = l.request("GET", "", nil); err == nil {
 		t.Fatal("wrong key accepted")
 	}
 	t.Setenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
-	if _, err = nightbotStore("DELETE", nil); err != nil {
+	if _, err = l.request("DELETE", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = nightbotStore("GET", nil); err != nil || got != nil {
+	if got, err = l.request("GET", "", nil); err != nil || got != nil {
 		t.Fatal("disconnect failed")
 	}
 }
@@ -142,6 +152,9 @@ func TestNightbotAuthorizationRequiresOwnerAndNonce(t *testing.T) {
 	calls := 0
 	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
+		if r.Header.Get("Nightbot-Action") == "acquire" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"fence":1}`))}, nil
+		}
 		return &http.Response{StatusCode: 204, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	nightbotAuthorization.Lock()
@@ -159,7 +172,7 @@ func TestNightbotAuthorizationRequiresOwnerAndNonce(t *testing.T) {
 			t.Fatalf("attempt %d returned %d", attempt, out.Code)
 		}
 	}
-	if calls != 1 {
+	if calls != 3 {
 		t.Fatalf("disconnect called %d times", calls)
 	}
 

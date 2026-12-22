@@ -82,6 +82,8 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 		defer release()
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
+		stop := context.AfterFunc(bot.lease.ctx, cancel)
+		defer stop()
 		if req.Kind == "epic_name" {
 			account, err := lookupEpic(ctx, http.DefaultTransport, bot.directoryToken, req.Value)
 			if err != nil {
@@ -96,7 +98,7 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 		id := rlapi.NewPlayerID(platform, req.Value)
 		profiles, err := bot.session.rpc.GetProfiles(ctx, []rlapi.PlayerID{id})
 
-		if err != nil {
+		if err != nil || !bot.lease.check("renew") {
 			bot.invalidate()
 			http.Error(w, "identity unavailable", 503)
 			return

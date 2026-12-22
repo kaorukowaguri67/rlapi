@@ -21,9 +21,7 @@ required. A verified player ID confirms a profile exists, not who submitted it.
    upgrading from migration 4, check for duplicate live rows with
    `SELECT player_platform,lower(player_id),count(*) FROM commands WHERE state!='revoked' GROUP BY 1,2 HAVING count(*)>1`.
    Resolve duplicates through owner review before migration 5.
-3. Give the staging Go service a separate, owner-authorized Epic device using
-   `NIGHTBOT_EPIC_ACCOUNT_ID`, `NIGHTBOT_EPIC_DEVICE_ID` and
-   `NIGHTBOT_EPIC_DEVICE_SECRET`. Store these in the host secret manager.
+3. Use the owner EGS flow below for the separate Nightbot device.
    The broker obtains fresh EGS and EOS tokens on demand after restart or
    expiry. Access and exchange tokens stay in process memory. A revoked device
    needs owner reauthorization. Static access tokens and shared RPC flags do
@@ -106,7 +104,7 @@ assigning a zone route.
   staging API account distinct from production and the Nightbot device account.
   Verify successful persistence and restart recovery before continuing.
 - Provision an authorized Epic device credential for the dedicated Nightbot
-  account. Set the three `NIGHTBOT_EPIC_*` values directly in staging Render.
+  account. Use the owner panel below. Static device variables are ignored.
   The credential must permit EGS device authentication, an EOS exchange and
   Epic account display-name lookup. If PsyNet needs a build override, configure
   `RL_GAME_VERSION`, `RL_FEATURE_SET` and `RL_BUILD_SECRET` together.
@@ -216,16 +214,14 @@ Epic support and the account boundary.
 
 The existing EGS flow supports a browser authorization code through
 `GetAuthURL` and `AuthenticateWithCode`, followed by `CreateDeviceAuth`.
-This is distinct from the EOS device-code flow in `/auth/manage`. A dedicated
-staging UI and secure persistent credential storage are still needed to use it
-without manually transferring device credentials. Confirm Epic permits the
+This is distinct from the EOS device-code flow in `/auth/manage`. Confirm Epic permits the
 authorization-code client and device-auth creation for the dedicated account
 before relying on that workflow.
 
 
 ## Owner EGS authorization
 
-Apply migration 9 only to the isolated Nightbot database. Set a new random
+Apply migrations 9 and 10 only to the isolated Nightbot database. Set a new random
 `NIGHTBOT_CREDENTIAL_STORE_KEY` on both the Nightbot Worker and Render service.
 Use a different value from `AUTH_BRIDGE_SECRET` and `ADMIN_API_KEY`. Set
 `NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY` only on Render to a securely generated
@@ -239,17 +235,53 @@ code. The server exchanges it with the EGS authorization-code endpoint, creates
 a device credential, verifies a device login and EOS exchange, then encrypts
 and persists the device credential. It rejects the primary account. The panel clears the code input after submission. The server does not persist
 the code, and permanent credentials are never returned to the browser or logged.
-Relink closes the local connection before rotating. Disconnect deletes the
-encrypted credential. A failed rotation closes the connection but preserves the
-last saved device credential.
+Relink writes a new AES-256-GCM record with a random nonce and the existing
+v1 associated data after device verification. Render reads it back and checks
+the decrypted fields. Disconnect empties the encrypted slot while preserving
+the fence. Neither action revokes devices at Epic. Revoke superseded or orphaned
+devices there. A timeout during commit can mean the write succeeded. Inspect
+status before retrying. Never fall back to cached credentials or restore a
+database snapshot over a running owner. Preserve the encryption key separately
+and verify recovery with a restart. If the key is lost, stop all instances,
+revoke the device, clear the unrecoverable ciphertext under owner supervision
+and authorize again with a new key.
 
-The encrypted store and broker support restart recovery and access-token renewal
-on demand. The broker serializes sessions within one process. It does not yet
-enforce a distributed singleton across overlapping Render processes. Keep
-Nightbot serving disabled until cross-instance exclusion and live provider
-compatibility are verified. The original static NIGHTBOT_EPIC_* environment
-credentials are no longer loaded by the broker. Enabling this branch requires
-migration 9 and the separate store and encryption keys.
+## Session exclusion and recovery
+
+Stop all pre-migration instances first. All replicas must share the same
+isolated Worker and D1. One slot covers the dedicated account even before a
+relink identifies its replacement. The primary bridge lease is independent.
+The dedicated account must never be used by the primary API or another client.
+
+A conditional D1 update grants 60 seconds and advances the fence. Renewals
+run every 15 seconds with a conservative local cutoff of 45 seconds. Owner,
+fence and database time guard renewal, release, reads and credential changes.
+Before upstream authentication Render sets a persistent armed flag. Requests
+stop on bridge loss. A quiet socket drains after 45 seconds or during shutdown.
+Only a normal peer Close reply permits clean socket handoff. A local close,
+duplicate login, timeout or expired lease cannot establish upstream logout.
+
+An unarmed crash recovers after expiry. An armed crash or ambiguous login
+blocks automatic takeover. Stop **all** old processes, prevent restarts,
+verify the provider has terminated the old session and any pending login,
+and revoke credentials if needed. If uncertain leave the slot blocked.
+In the isolated database inspect only `fence,armed,expires,unixepoch()` from
+`nightbot_credentials WHERE id=1`. After confirmation bind the observed
+generation to the following statement and require exactly one returned row.
+
+```sql
+UPDATE nightbot_credentials SET armed=0,owner='',expires=0,fence=fence+1
+WHERE id=1 AND armed=1 AND expires<=unixepoch() AND fence=?
+RETURNING fence;
+```
+
+Keep creation and serving off. On authorized staging verify a second instance
+cannot reach Epic during a delayed Close, then check provider session evidence
+before and after a normal drain and replacement login. Test forced termination,
+a bridge outage, restart, relink and disconnect. Confirm no overlapping
+upstream sessions or duplicate-login events. A WebSocket acknowledgement
+alone does not prove PsyNet invalidated the server-side session. Keep public
+traffic disabled until the provider behavior has been verified.
 
 The Render connector cannot change the existing service branch or inspect
 linked environment groups. In Render select rlapi-nightbot → Environment and

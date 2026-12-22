@@ -74,6 +74,7 @@ type EpicDeviceAuth struct {
 
 // EGS provides Epic Games authentication.
 type EGS struct {
+	sessionContext context.Context
 	client *http.Client
 }
 
@@ -148,7 +149,7 @@ func (e *EGS) CreateDeviceAuth(
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, fmt.Errorf("device auth request failed: %w", err)
 	}
@@ -256,7 +257,7 @@ func (e *EGS) requestToken(params map[string]string) (*TokenResponse, error) {
 
 	req.Header.Set("Authorization", "Basic "+auth)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
@@ -302,7 +303,7 @@ func (e *EGS) GetExchangeCode(accessToken string) (string, error) {
 	req.Header.Set("Authorization", "bearer "+accessToken)
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return "", err
 	}
@@ -385,7 +386,7 @@ func (e *EGS) requestEOSTokenContext(ctx context.Context, params map[string]stri
 	req.Header.Set("Authorization", "Basic "+auth)
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +433,7 @@ func (e *EGS) AuthenticateWithDevice() (*DeviceAuthResponse, error) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +513,7 @@ func (e *EGS) RevokeEOSToken(accessToken string) error {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return err
 	}

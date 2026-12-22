@@ -74,9 +74,11 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 		defer release()
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
+		stop := context.AfterFunc(bot.lease.ctx, cancel)
+		defer stop()
 		result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
 
-		if err != nil || result == nil {
+		if err != nil || result == nil || !bot.lease.check("renew") {
 			bot.invalidate()
 			http.Error(w, "stats unavailable", 503)
 			return

@@ -2156,6 +2156,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
   ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
   defer cancel()
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
+  if bot.TryLock(){bot.invalidate();bot.Unlock()}
   // Do not block termination on a slow remote dependency.
   if app.mu.TryLock(){
    if app.persistPending {
