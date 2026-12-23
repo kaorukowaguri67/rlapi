@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"math"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -253,7 +255,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Invalid request", 400)
 				return
 			}
-		case "confirm", "cancel", "disconnect":
+		case "confirm", "cancel", "disconnect", "test":
 			if input.Code != "" {
 				http.Error(w, "Invalid request", 400)
 				return
@@ -269,6 +271,31 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		}
 		if input.Action == "cancel" {
 			json.NewEncoder(w).Encode(map[string]string{"status": "cancelled"})
+			return
+		}
+		if input.Action == "test" {
+			release, ok := borrowBot(w, app)
+			if !ok {
+				return
+			}
+			defer release()
+			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+			defer cancel()
+			stop := context.AfterFunc(bot.lease.ctx, cancel)
+			defer stop()
+			result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(rlapi.PlatformEpic, bot.session.accountID))
+			if err != nil || result == nil || !bot.lease.check("renew") {
+				bot.invalidate()
+				http.Error(w, "Live stats unavailable", 503)
+				return
+			}
+			count := 0
+			for _, s := range result.Skills {
+				if (s.Playlist == 10 || s.Playlist == 11 || s.Playlist == 13) && !math.IsNaN(s.MMR) && !math.IsInf(s.MMR, 0) && s.MMR >= 0 && s.MMR <= 100000 {
+					count++
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"status": "connected", "verified_playlists": count})
 			return
 		}
 		var token *rlapi.TokenResponse
