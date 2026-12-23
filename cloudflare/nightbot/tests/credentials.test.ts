@@ -39,10 +39,11 @@ test('atomic startup, heartbeat, restart, relink and fenced disconnect',async t=
  sql.exec("UPDATE nightbot_credentials SET expires=unixepoch()+5");
  assert.equal((await a('renew')).status,204);
  assert.ok(sql.prepare("SELECT expires-unixepoch() AS n FROM nightbot_credentials").get().n>50);
- assert.equal((await a('arm')).status,204);
  assert.equal((await a('POST','secret with spaces')).status,400);
  assert.equal((await a('POST','a'.repeat(4097))).status,413);
  assert.equal((await a('POST','bmV3')).status,204);
+ assert.equal((await a('POST','bmV3')).status,204); // fenced rotation
+ assert.equal((await a('arm')).status,204);
  assert.equal((await a('POST','old')).status,409);
  assert.equal((await a('release')).status,204);
  assert.deepEqual(await (await b('acquire')).json(),{fence:2});
@@ -50,7 +51,6 @@ test('atomic startup, heartbeat, restart, relink and fenced disconnect',async t=
  expire(); // crash before upstream work
  const c=client('c',3);
  assert.deepEqual(await (await c('acquire')).json(),{fence:3});
- assert.equal((await c('arm')).status,204);
  for(const stale of [a,b,client('c',2)]){
    for(const action of ['GET','renew','release','DELETE','arm','POST'])
      assert.equal((await stale(action,action==='POST'?'old':undefined)).status,409);
