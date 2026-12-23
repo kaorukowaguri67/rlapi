@@ -145,7 +145,7 @@ func provisionVerifiedNightbot(egs nightbotProvisioner, token *rlapi.TokenRespon
 		return nil, unavailable
 	}
 	if _, _, err = issueBotCredentials(egs, *device, primary); err != nil {
-		log.Print("Nightbot provisioning failed: device_token_verification")
+		log.Printf("Nightbot provisioning failed: %s", err)
 		return nil, unavailable
 	}
 	return device, nil
