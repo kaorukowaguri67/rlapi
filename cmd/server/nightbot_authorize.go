@@ -141,9 +141,11 @@ func provisionVerifiedNightbot(egs nightbotProvisioner, token *rlapi.TokenRespon
 	}
 	device, err := egs.CreateDeviceAuth(token.AccessToken, token.AccountID)
 	if err != nil || device == nil || !strings.EqualFold(device.AccountID, token.AccountID) {
+		log.Print("Nightbot provisioning failed: device_creation_or_identity")
 		return nil, unavailable
 	}
 	if _, _, err = issueBotCredentials(egs, *device, primary); err != nil {
+		log.Print("Nightbot provisioning failed: device_token_verification")
 		return nil, unavailable
 	}
 	return device, nil
