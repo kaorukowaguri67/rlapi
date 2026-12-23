@@ -88,7 +88,11 @@ const form=document.querySelector('#controls'), status=document.querySelector('#
 const fields=[...form.querySelectorAll('input')], fieldset=form.querySelector('fieldset');
 async function request(path, payload) {
  const response=await fetch(path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{});
- if(!response.ok)throw Error('Nightbot controls unavailable ('+response.status+')');
+ if(!response.ok){
+  const detail=(await response.text()).trim();
+  const allowed=['Credential store unavailable','Nightbot lease unavailable','Primary identity unavailable','Authorization failed','Account verification failed','Account conflict','Authorization expired','Credential verification failed','Authorization or device verification failed','Invalid request','Forbidden','Unavailable'];
+  throw Error((allowed.includes(detail)?detail:'Nightbot controls unavailable')+' ('+response.status+')');
+ }
  return response.json();
 }
 let egsNonce='', egsBusy=false, egsPending=false;
