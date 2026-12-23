@@ -160,11 +160,11 @@ func (e *EGS) CreateDeviceAuth(
 		return nil, err
 	}
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, fmt.Errorf(
 			"device auth creation failed: %s: %s",
 			resp.Status,
-			string(body),
+			redactOAuthErrorBody(body),
 		)
 	}
 
@@ -178,12 +178,15 @@ func (e *EGS) CreateDeviceAuth(
 		return nil, err
 	}
 
+	if !strings.EqualFold(result.AccountID, accountID) {
+		return nil, fmt.Errorf("Epic returned mismatched device account identity")
+	}
 	if result.DeviceID == "" || result.Secret == "" {
 		return nil, fmt.Errorf("Epic returned incomplete device credentials")
 	}
 
 	return &EpicDeviceAuth{
-		AccountID:    accountID,
+		AccountID:    result.AccountID,
 		DeviceID:     result.DeviceID,
 		DeviceSecret: result.Secret,
 	}, nil
