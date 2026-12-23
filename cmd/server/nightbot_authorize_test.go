@@ -188,7 +188,7 @@ func TestNightbotAccountPreviewDoesNotMutateAndIsSingleUse(t *testing.T) {
 	}
 	candidate, expiry, code := verifiedNightbotPreview(token, primary, now)
 	if code != 200 || candidate.token.AccountID != dedicated || candidate.token.DisplayName != token.DisplayName ||
-		candidate.token.RefreshToken != "" || !expiry.Equal(now.Add(2*time.Minute)) {
+		candidate.token.RefreshToken != token.RefreshToken || !expiry.Equal(now.Add(2*time.Minute)) {
 		t.Fatal("preview failed or retained unnecessary credentials")
 	}
 	for _, tc := range []struct {
@@ -248,4 +248,11 @@ func TestNightbotAccountPreviewDoesNotMutateAndIsSingleUse(t *testing.T) {
 	if state.preview(generation, "expired", candidate, now.Add(-time.Second)) {
 		t.Fatal("expired preview installed")
 	}
+}
+
+func TestNightbotRefreshCredentialValidation(t *testing.T) {
+ id:=strings.Repeat("a",32)
+ if !validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id,RefreshToken:"synthetic"}) {t.Fatal("refresh rejected")}
+ if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id,RefreshToken:"synthetic",DeviceID:"mixed"}) {t.Fatal("mixed credentials accepted")}
+ if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id}) {t.Fatal("empty credentials accepted")}
 }

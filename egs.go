@@ -67,6 +67,7 @@ type DeviceAuthResponse struct {
 
 // Persistent Epic Account Device Auth credentials.
 type EpicDeviceAuth struct {
+	RefreshToken string `json:"refresh_token,omitempty"`
 	AccountID   string `json:"account_id"`
 	DeviceID    string `json:"device_id"`
 	DeviceSecret string `json:"device_secret"`

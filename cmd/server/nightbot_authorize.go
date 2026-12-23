@@ -110,9 +110,9 @@ func verifiedNightbotPreview(token *rlapi.TokenResponse, primary string, now tim
 	} else if token.ExpiresIn < 120 {
 		expiry = now.Add(time.Duration(token.ExpiresIn) * time.Second)
 	}
-	// Retain only the short-lived access token, never the code or refresh token.
+	// Retain credentials only in the expiring, owner-only confirmation state.
 	return &nightbotAccountPreview{
-		token:   rlapi.TokenResponse{AccountID: token.AccountID, AccessToken: token.AccessToken, DisplayName: token.DisplayName},
+		token:   rlapi.TokenResponse{AccountID: token.AccountID, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: token.ExpiresAt, ExpiresIn: token.ExpiresIn, DisplayName: token.DisplayName},
 		primary: primary,
 		expiry:  expiry,
 	}, expiry, 200
@@ -365,7 +365,13 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Nightbot lease unavailable", 503)
 			return
 		}
-		device, err := provisionVerifiedNightbot(rlapi.NewSessionEGS(l.ctx), token, primary)
+			var device *rlapi.EpicDeviceAuth
+  egs := rlapi.NewSessionEGS(l.ctx)
+  if token.RefreshToken != "" {
+   if token.ExpiresAt=="" && token.ExpiresIn>0 {token.ExpiresAt=time.Now().Add(time.Duration(token.ExpiresIn)*time.Second).Format(time.RFC3339)}
+   _,_,err=exchangeBotAccess(egs,token,token.AccountID,primary)
+   if err==nil {device=&rlapi.EpicDeviceAuth{AccountID:token.AccountID,RefreshToken:token.RefreshToken}}
+  } else {device,err=provisionVerifiedNightbot(egs,token,primary)}
 		if err != nil {
 			http.Error(w, "Authorization or device verification failed", 422)
 			return

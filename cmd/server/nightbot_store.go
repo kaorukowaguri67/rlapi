@@ -43,7 +43,7 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 	}
 	var body io.Reader
 	if method == http.MethodPost {
-		if device == nil {
+		if device == nil || !validStoredNightbotCredential(*device) {
 			return nil, errNightbotStore
 		}
 		plaintext, err := json.Marshal(device)
@@ -107,8 +107,12 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 	var result rlapi.EpicDeviceAuth
 	dec := json.NewDecoder(bytes.NewReader(plaintext))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF || !nbEpicID.MatchString(result.AccountID) || result.DeviceID == "" || result.DeviceSecret == "" {
+	if dec.Decode(&result) != nil || dec.Decode(new(any)) != io.EOF || !validStoredNightbotCredential(result) {
 		return nil, errNightbotStore
 	}
 	return &result, nil
+}
+
+func validStoredNightbotCredential(d rlapi.EpicDeviceAuth) bool {
+ return nbEpicID.MatchString(d.AccountID) && ((d.RefreshToken != "" && len(d.RefreshToken)<=4096 && d.DeviceID=="" && d.DeviceSecret=="") || (d.RefreshToken=="" && d.DeviceID!="" && d.DeviceSecret!=""))
 }
