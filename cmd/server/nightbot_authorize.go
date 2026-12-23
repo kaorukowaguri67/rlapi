@@ -322,11 +322,12 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			json.NewEncoder(w).Encode(map[string]string{"status": "unlinked"})
 			return
 		}
-		if !l.check("arm") {
+		// Provisioning only exchanges Epic/EOS tokens; it never opens PsyNet.
+		// Keep the lease unarmed until the broker actually opens a game session.
+		if !l.check("renew") {
 			http.Error(w, "Nightbot lease unavailable", 503)
 			return
 		}
-		clean = false
 		device, err := provisionVerifiedNightbot(rlapi.NewSessionEGS(l.ctx), token, primary)
 		if err != nil {
 			http.Error(w, "Authorization or device verification failed", 422)
