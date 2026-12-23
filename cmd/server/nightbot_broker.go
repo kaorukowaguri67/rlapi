@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,31 +39,31 @@ type botIssuer interface {
 func issueBotCredentials(e botIssuer, d rlapi.EpicDeviceAuth, primary string) (nightbotAccountConfig, string, error) {
 	var empty nightbotAccountConfig
 	if !nbEpicID.MatchString(primary) || !nbEpicID.MatchString(d.AccountID) || strings.EqualFold(primary, d.AccountID) || d.DeviceID == "" || d.DeviceSecret == "" {
-		return empty, "", unavailable
+		return empty, "", errors.New("invalid_device_identity")
 	}
 	t, err := e.AuthenticateWithDeviceAuth(&d)
 	if err != nil || t == nil || !strings.EqualFold(t.AccountID, d.AccountID) || t.AccessToken == "" {
-		return empty, "", unavailable
+		return empty, "", errors.New("device_authentication")
 	}
 	code, err := e.GetExchangeCode(t.AccessToken)
 	if err != nil || code == "" {
-		return empty, "", unavailable
+		return empty, "", errors.New("exchange_code")
 	}
 	eos, err := e.ExchangeEOSToken(code)
 	if err != nil || eos == nil || !strings.EqualFold(eos.AccountID, d.AccountID) || eos.AccessToken == "" {
-		return empty, "", unavailable
+		return empty, "", errors.New("eos_exchange_or_identity")
 	}
 	end, err := time.Parse(time.RFC3339, eos.ExpiresAt)
 	dirEnd, dirErr := time.Parse(time.RFC3339, t.ExpiresAt)
 	if err != nil || dirErr != nil {
-		return empty, "", unavailable
+		return empty, "", errors.New("token_expiry_parse")
 	}
 	if dirEnd.Before(end) {
 		end = dirEnd
 	}
 	cfg := nightbotAccountConfig{AccountID: d.AccountID, AccessToken: eos.AccessToken, ExpiresAt: end}
 	if validateNightbotSessionCredentials(cfg, primary) != nil {
-		return empty, "", unavailable
+		return empty, "", errors.New("token_expiry_validation")
 	}
 	return cfg, t.AccessToken, nil
 }
@@ -122,6 +123,7 @@ func (b *nightbotBroker) ready(primary string) bool {
 	}
 	cfg, token, err := issueBotCredentials(rlapi.NewSessionEGS(l.ctx), *device, primary)
 	if err != nil {
+		log.Printf("Nightbot credential renewal failed: %s", err)
 		l.finish(true)
 		b.retry = time.Now().Add(time.Minute)
 		return false
