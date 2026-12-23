@@ -155,9 +155,12 @@ func (e *EGS) CreateDeviceAuth(
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > 128*1024 {
+		return nil, fmt.Errorf("Epic device credential response exceeds 128 KiB")
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
