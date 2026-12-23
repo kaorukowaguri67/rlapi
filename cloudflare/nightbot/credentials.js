@@ -64,7 +64,7 @@ export async function handleNightbotCredentials(request, env) {
           } finally {reader.releaseLock();}
           const data=new TextDecoder().decode(Uint8Array.from(chunks.flatMap(chunk=>Array.from(chunk))));
           if (!/^[A-Za-z0-9+/=]+$/.test(data)) return new Response("Invalid", {status:400});
-          return await change("ciphertext=?,updated_at=unixepoch(),armed=0","AND armed=1",data);
+          return await change("ciphertext=?,updated_at=unixepoch()","AND armed=0",data);
         }
         if (request.method === "DELETE") {
           return await change("ciphertext='',updated_at=unixepoch()","AND armed=0");
