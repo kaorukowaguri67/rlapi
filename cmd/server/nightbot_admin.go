@@ -73,7 +73,7 @@ const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <div id="egs-confirmation" hidden><p id="egs-preview"></p>
 <p>Confirm only if this is your dedicated Nightbot account. This replaces the currently linked Nightbot account.</p>
 <button id="egs-confirm" type="button">Confirm and link</button> <button id="egs-cancel" type="button">Cancel</button></div>
-<button id="egs-disconnect" type="button">Disconnect</button></section>
+<button id="egs-test" type="button">Test Connection</button> <button id="egs-disconnect" type="button">Disconnect</button></section>
 <form id="controls"><fieldset disabled><legend>Service switches</legend>
 <label><input type="checkbox" name="generator"> Public command generator</label><br>
 <label><input type="checkbox" name="personal"> Personal Nightbot service</label><br>
@@ -90,7 +90,7 @@ async function request(path, payload) {
  const response=await fetch(path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{});
  if(!response.ok){
   const detail=(await response.text()).trim();
-  const allowed=['Credential store unavailable','Nightbot lease unavailable','Primary identity unavailable','Authorization failed','Account verification failed','Account conflict','Authorization expired','Credential verification failed','Authorization or device verification failed','Invalid request','Forbidden','Unavailable'];
+  const allowed=['Credential store unavailable','Nightbot lease unavailable','Primary identity unavailable','Authorization failed','Account verification failed','Account conflict','Authorization expired','Credential verification failed','Authorization or device verification failed','Live stats unavailable','Nightbot unavailable','Nightbot busy','Invalid request','Forbidden','Unavailable'];
   throw Error((allowed.includes(detail)?detail:'Nightbot controls unavailable')+' ('+response.status+')');
  }
  return response.json();
@@ -108,6 +108,7 @@ function updateEgsControls(){
  egsConfirm.disabled=egsBusy;
  egsCancel.disabled=egsBusy;
  egsDisconnect.disabled=egsBusy||egsPending;
+ document.querySelector("#egs-test").disabled=egsBusy||egsPending;
 }
 async function loadEgs(){
  const data=await request('/auth/nightbot/egs');
@@ -121,13 +122,18 @@ async function submitEgs(action,code=''){
  if(egsBusy)return;
  egsBusy=true;updateEgsControls();
  try{
-  if(action==='preview'||action==='disconnect')await loadEgs();
+  if(action==='preview'||action==='disconnect'||action==='test')await loadEgs();
   const data=await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});
   if(action==='preview'){
    egsNonce=data.nonce;
    egsPending=true;
    egsPreview.textContent='Epic account: '+(data.display_name||'Display name unavailable')+' — Account ID: '+data.account_id;
    status.textContent='Account verified. Confirm within two minutes or cancel.';
+   return;
+  }
+  if(action==='test'){
+   status.textContent='Connection successful. Verified competitive playlists: '+data.verified_playlists;
+   await loadEgs();
    return;
   }
   egsPending=false;
@@ -144,6 +150,7 @@ async function submitEgs(action,code=''){
  }
 }
 egsForm.onsubmit=event=>{event.preventDefault();submitEgs('preview',egsCode.value.trim());};
+document.querySelector('#egs-test').onclick=()=>submitEgs('test');
 egsConfirm.onclick=()=>submitEgs('confirm');
 egsCancel.onclick=()=>submitEgs('cancel');
 egsDisconnect.onclick=()=>{if(window.confirm('Disconnect the dedicated Nightbot Epic account?'))submitEgs('disconnect');};
