@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -262,6 +263,20 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		if input.Action == "preview" {
 			token, err = rlapi.NewSessionEGS(r.Context()).AuthenticateWithCode(input.Code)
 			if err != nil {
+				// Log only a fixed classification, never the authorization code or raw error.
+				kind := "transport_or_response"
+				msg := err.Error()
+				switch {
+				case strings.Contains(msg, "authorization_code") || strings.Contains(msg, "invalid_grant"):
+					kind = "code_rejected"
+				case strings.Contains(msg, "invalid_client"):
+					kind = "client_rejected"
+				case strings.HasPrefix(msg, "authentication failed: 429"):
+					kind = "rate_limited"
+				case strings.HasPrefix(msg, "authentication failed:"):
+					kind = "provider_rejected"
+				}
+				log.Printf("Nightbot Epic authorization exchange failed: %s", kind)
 				http.Error(w, "Authorization failed", 422)
 				return
 			}
