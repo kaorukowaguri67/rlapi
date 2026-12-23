@@ -120,11 +120,17 @@ func (b *nightbotBroker) ready(primary string) bool {
 		l.finish(true)
 		return false
 	}
+	cfg, token, err := issueBotCredentials(rlapi.NewSessionEGS(l.ctx), *device, primary)
+	if err != nil {
+		l.finish(true)
+		b.retry = time.Now().Add(time.Minute)
+		return false
+	}
+	// Arm only immediately before opening the actual PsyNet connection.
 	if !l.check("arm") {
 		return false
 	}
-	cfg, token, err := issueBotCredentials(rlapi.NewSessionEGS(l.ctx), *device, primary)
-	if err != nil || !l.check("renew") || b.session.connectContext(l.ctx, cfg, primary) != nil || !l.attach(b.session.rpc) {
+	if !l.check("renew") || b.session.connectContext(l.ctx, cfg, primary) != nil || !l.attach(b.session.rpc) {
 		l.finish(false)
 		b.session.close()
 		b.retry = time.Now().Add(time.Minute)
