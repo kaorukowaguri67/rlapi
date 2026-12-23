@@ -137,7 +137,7 @@ async function submitEgs(action,code=''){
  }catch(error){
   egsPending=false;
   egsPreview.textContent='';
-  status.textContent=error.message.includes('(409)')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message.includes('(422)')?'Epic authorization failed. Open Epic again and copy a fresh code.':error.message;
+  status.textContent=error.message.includes('(409)')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message;
   await loadEgs().catch(()=>{});
  }finally{
   egsCode.value='';egsBusy=false;updateEgsControls();
