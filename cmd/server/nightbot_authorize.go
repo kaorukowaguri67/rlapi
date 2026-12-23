@@ -141,7 +141,27 @@ func provisionVerifiedNightbot(egs nightbotProvisioner, token *rlapi.TokenRespon
 	}
 	device, err := egs.CreateDeviceAuth(token.AccessToken, token.AccountID)
 	if err != nil || device == nil || !strings.EqualFold(device.AccountID, token.AccountID) {
-		log.Print("Nightbot provisioning failed: device_creation_or_identity")
+		kind := "device_creation_or_identity"
+		if err != nil {
+			msg := err.Error()
+			switch {
+			case strings.HasPrefix(msg, "device auth creation failed: 401"):
+				kind = "device_creation_unauthorized"
+			case strings.HasPrefix(msg, "device auth creation failed: 403"):
+				kind = "device_creation_forbidden"
+			case strings.HasPrefix(msg, "device auth creation failed: 429"):
+				kind = "device_creation_rate_limited"
+			case strings.Contains(msg, "mismatched device account identity"):
+				kind = "device_identity_mismatch"
+			case strings.Contains(msg, "incomplete device credentials"):
+				kind = "device_credentials_incomplete"
+			case strings.HasPrefix(msg, "device auth creation failed:"):
+				kind = "device_creation_provider_rejected"
+			case strings.HasPrefix(msg, "device auth request failed:"):
+				kind = "device_creation_transport"
+			}
+		}
+		log.Printf("Nightbot provisioning failed: %s", kind)
 		return nil, unavailable
 	}
 	if _, _, err = issueBotCredentials(egs, *device, primary); err != nil {
