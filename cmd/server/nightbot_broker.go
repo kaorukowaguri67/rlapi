@@ -45,12 +45,14 @@ func issueBotCredentials(e botIssuer, d rlapi.EpicDeviceAuth, primary string) (n
 	if err != nil || t == nil || !strings.EqualFold(t.AccountID, d.AccountID) || t.AccessToken == "" {
 		return empty, "", errors.New("device_authentication")
 	}
-	return exchangeBotAccess(e,t,d.AccountID,primary)
+	return exchangeBotAccess(e, t, d.AccountID, primary)
 }
 
-func exchangeBotAccess(e botIssuer,t *rlapi.TokenResponse, account,primary string) (nightbotAccountConfig,string,error) {
- var empty nightbotAccountConfig
- if t==nil || !nbEpicID.MatchString(primary) || !nbEpicID.MatchString(account) || strings.EqualFold(account,primary) || !strings.EqualFold(t.AccountID,account) || t.AccessToken=="" {return empty,"",errors.New("invalid_token_identity")}
+func exchangeBotAccess(e botIssuer, t *rlapi.TokenResponse, account, primary string) (nightbotAccountConfig, string, error) {
+	var empty nightbotAccountConfig
+	if t == nil || !nbEpicID.MatchString(primary) || !nbEpicID.MatchString(account) || strings.EqualFold(account, primary) || !strings.EqualFold(t.AccountID, account) || t.AccessToken == "" {
+		return empty, "", errors.New("invalid_token_identity")
+	}
 	code, err := e.GetExchangeCode(t.AccessToken)
 	if err != nil || code == "" {
 		return empty, "", errors.New("exchange_code")
@@ -128,24 +130,32 @@ func (b *nightbotBroker) ready(primary string) bool {
 		return false
 	}
 	egs := rlapi.NewSessionEGS(l.ctx)
- var cfg nightbotAccountConfig
- var token string
- if device.RefreshToken != "" {
-  var refreshed *rlapi.TokenResponse
-  refreshed, err = egs.AuthenticateWithRefreshToken(device.RefreshToken)
-  if err != nil || refreshed == nil || !strings.EqualFold(refreshed.AccountID,device.AccountID) || refreshed.RefreshToken=="" {
-   err = errors.New("refresh_authentication")
-  } else {
-   rotated := &rlapi.EpicDeviceAuth{AccountID:device.AccountID,RefreshToken:refreshed.RefreshToken}
-   if !l.check("renew") {return false}
-   if _, err = l.request("POST","",rotated); err == nil {
-    var saved *rlapi.EpicDeviceAuth
-    saved,err=l.request("GET","",nil)
-    if err==nil && (saved==nil || *saved!=*rotated) {err=errNightbotStore}
-   }
-   if err==nil {cfg,token,err=exchangeBotAccess(egs,refreshed,device.AccountID,primary)}
-  }
- } else {cfg,token,err=issueBotCredentials(egs,*device,primary)}
+	var cfg nightbotAccountConfig
+	var token string
+	if device.RefreshToken != "" {
+		var refreshed *rlapi.TokenResponse
+		refreshed, err = egs.AuthenticateWithRefreshToken(device.RefreshToken)
+		if err != nil || refreshed == nil || !strings.EqualFold(refreshed.AccountID, device.AccountID) || refreshed.RefreshToken == "" {
+			err = errors.New("refresh_authentication")
+		} else {
+			rotated := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, RefreshToken: refreshed.RefreshToken}
+			if !l.check("renew") {
+				return false
+			}
+			if _, err = l.request("POST", "", rotated); err == nil {
+				var saved *rlapi.EpicDeviceAuth
+				saved, err = l.request("GET", "", nil)
+				if err == nil && (saved == nil || *saved != *rotated) {
+					err = errNightbotStore
+				}
+			}
+			if err == nil {
+				cfg, token, err = exchangeBotAccess(egs, refreshed, device.AccountID, primary)
+			}
+		}
+	} else {
+		cfg, token, err = issueBotCredentials(egs, *device, primary)
+	}
 	if err != nil {
 		log.Printf("Nightbot credential renewal failed: %s", err)
 		l.finish(true)

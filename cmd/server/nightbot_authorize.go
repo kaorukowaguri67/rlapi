@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"math"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -392,13 +392,19 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Nightbot lease unavailable", 503)
 			return
 		}
-			var device *rlapi.EpicDeviceAuth
-  egs := rlapi.NewSessionEGS(l.ctx)
-  if token.RefreshToken != "" {
-   if token.ExpiresAt=="" && token.ExpiresIn>0 {token.ExpiresAt=time.Now().Add(time.Duration(token.ExpiresIn)*time.Second).Format(time.RFC3339)}
-   _,_,err=exchangeBotAccess(egs,token,token.AccountID,primary)
-   if err==nil {device=&rlapi.EpicDeviceAuth{AccountID:token.AccountID,RefreshToken:token.RefreshToken}}
-  } else {device,err=provisionVerifiedNightbot(egs,token,primary)}
+		var device *rlapi.EpicDeviceAuth
+		egs := rlapi.NewSessionEGS(l.ctx)
+		if token.RefreshToken != "" {
+			if token.ExpiresAt == "" && token.ExpiresIn > 0 {
+				token.ExpiresAt = time.Now().Add(time.Duration(token.ExpiresIn) * time.Second).Format(time.RFC3339)
+			}
+			_, _, err = exchangeBotAccess(egs, token, token.AccountID, primary)
+			if err == nil {
+				device = &rlapi.EpicDeviceAuth{AccountID: token.AccountID, RefreshToken: token.RefreshToken}
+			}
+		} else {
+			device, err = provisionVerifiedNightbot(egs, token, primary)
+		}
 		if err != nil {
 			http.Error(w, "Authorization or device verification failed", 422)
 			return

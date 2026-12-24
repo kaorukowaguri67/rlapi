@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
- "log"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -68,16 +68,18 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 	req.Header.Set("Nightbot-Action", action)
 	resp, err := bridgeClient.Do(req)
 	if err != nil {
- log.Printf("Nightbot store transport failure: method=%s action=%s",method,action)
+		log.Printf("Nightbot store transport failure: method=%s action=%s", method, action)
 		return nil, errNightbotStore
 	}
 	defer resp.Body.Close()
- if resp.StatusCode>=400 {log.Printf("Nightbot store rejected: method=%s action=%s status=%d",method,action,resp.StatusCode)}
+	if resp.StatusCode >= 400 {
+		log.Printf("Nightbot store rejected: method=%s action=%s status=%d", method, action, resp.StatusCode)
+	}
 	if action == "acquire" {
 		var result struct{ Fence int64 }
 		raw, e := io.ReadAll(io.LimitReader(resp.Body, 129))
 		if resp.StatusCode != 200 || e != nil || len(raw) > 128 || json.Unmarshal(raw, &result) != nil || result.Fence <= 0 {
- log.Printf("Nightbot lease acquisition response invalid: status=%d",resp.StatusCode)
+			log.Printf("Nightbot lease acquisition response invalid: status=%d", resp.StatusCode)
 			return nil, errNightbotStore
 		}
 		l.fence = strconv.FormatInt(result.Fence, 10)
@@ -118,5 +120,5 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 }
 
 func validStoredNightbotCredential(d rlapi.EpicDeviceAuth) bool {
- return nbEpicID.MatchString(d.AccountID) && ((d.RefreshToken != "" && len(d.RefreshToken)<=4096 && d.DeviceID=="" && d.DeviceSecret=="") || (d.RefreshToken=="" && d.DeviceID!="" && d.DeviceSecret!=""))
+	return nbEpicID.MatchString(d.AccountID) && ((d.RefreshToken != "" && len(d.RefreshToken) <= 4096 && d.DeviceID == "" && d.DeviceSecret == "") || (d.RefreshToken == "" && d.DeviceID != "" && d.DeviceSecret != ""))
 }

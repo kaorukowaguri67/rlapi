@@ -251,8 +251,14 @@ func TestNightbotAccountPreviewDoesNotMutateAndIsSingleUse(t *testing.T) {
 }
 
 func TestNightbotRefreshCredentialValidation(t *testing.T) {
- id:=strings.Repeat("a",32)
- if !validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id,RefreshToken:"synthetic"}) {t.Fatal("refresh rejected")}
- if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id,RefreshToken:"synthetic",DeviceID:"mixed"}) {t.Fatal("mixed credentials accepted")}
- if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID:id}) {t.Fatal("empty credentials accepted")}
+	id := strings.Repeat("a", 32)
+	if !validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID: id, RefreshToken: "synthetic"}) {
+		t.Fatal("refresh rejected")
+	}
+	if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID: id, RefreshToken: "synthetic", DeviceID: "mixed"}) {
+		t.Fatal("mixed credentials accepted")
+	}
+	if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID: id}) {
+		t.Fatal("empty credentials accepted")
+	}
 }

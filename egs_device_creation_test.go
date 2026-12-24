@@ -41,10 +41,10 @@ func TestCreateDeviceAuthSuccessAndIdentity(t *testing.T) {
 func TestCreateDeviceAuthRejectsInvalidAndLeakingResponses(t *testing.T) {
 	account := strings.Repeat("a", 32)
 	for _, tc := range []struct {
-		name string
+		name   string
 		status int
-		body string
-		want string
+		body   string
+		want   string
 	}{
 		{"wrong account", 200, fmt.Sprintf(`{"accountId":%q,"deviceId":"dev","secret":"synthetic-secret"}`, strings.Repeat("b", 32)), "mismatched"},
 		{"missing account", 201, `{"deviceId":"dev","secret":"synthetic-secret"}`, "mismatched"},
