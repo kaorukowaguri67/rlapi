@@ -18,6 +18,22 @@ import (
 	"github.com/dank/rlapi"
 )
 
+// A duplicate or malformed competitive record must not be advertised as
+// verified; a connected socket alone is not a verified stats response.
+func verifiedDiagnosticPlaylists(skills []rlapi.Skill) (int, bool) {
+	seen := make(map[int]bool, 3)
+	for _, skill := range skills {
+		if skill.Playlist != 10 && skill.Playlist != 11 && skill.Playlist != 13 {
+			continue
+		}
+		if seen[skill.Playlist] || math.IsNaN(skill.MMR) || math.IsInf(skill.MMR, 0) || skill.MMR < 0 || skill.MMR > 100000 {
+			return 0, false
+		}
+		seen[skill.Playlist] = true
+	}
+	return len(seen), len(seen) > 0
+}
+
 type nightbotAuthorizationState struct {
 	sync.Mutex
 	nonce      string
@@ -289,11 +305,10 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Live stats unavailable", 503)
 				return
 			}
-			count := 0
-			for _, s := range result.Skills {
-				if (s.Playlist == 10 || s.Playlist == 11 || s.Playlist == 13) && !math.IsNaN(s.MMR) && !math.IsInf(s.MMR, 0) && s.MMR >= 0 && s.MMR <= 100000 {
-					count++
-				}
+			count, verified := verifiedDiagnosticPlaylists(result.Skills)
+			if !verified {
+				http.Error(w, "Connected; no valid competitive playlist evidence", 503)
+				return
 			}
 			json.NewEncoder(w).Encode(map[string]any{"status": "connected", "verified_playlists": count})
 			return
