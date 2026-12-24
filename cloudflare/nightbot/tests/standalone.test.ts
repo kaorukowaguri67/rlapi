@@ -14,20 +14,31 @@ test('clean standalone install authorizes signed requests without Access', async
      const stmt = sql.prepare(query);
      let params=[];
      return {bind(...args){params=args;return this},first(){return stmt.get(...params)},
-       run(){return {success:true,meta:stmt.run(...params)}}};
+       all(){return {results:stmt.all(...params)}},run(){return {success:true,meta:stmt.run(...params)}}};
    },
    async batch(stmts){return stmts.map(stmt=>stmt.run());}
  };
  const secret = 'a'.repeat(64);
- const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,NIGHTBOT_ENABLED:'true'};
+ const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,ADMIN_API_KEY:'c'.repeat(64),NIGHTBOT_ENABLED:'true'};
  const url = new URL('https://new-install.example/internal/adapter-nonce');
  const call = (method, headers, body, target=url) => standalone.fetch(new Request(target,{method,headers,body}),env);
  try {
    const body = JSON.stringify({nonce:'b'.repeat(32),time:Math.floor(Date.now()/1000)});
-   for (const path of ['/','/internal/auth','/internal/auth-lease','/internal/refresh','/internal/history','/nightbot/api/admin/channels']) {
+   for (const path of ['/','/internal/auth','/internal/auth-lease','/internal/refresh','/internal/history']) {
      const target = new URL(path,url);
      assert.equal((await call('GET',await signedHeaders('GET',target,secret,''),undefined,target)).status,404);
      assert.equal((await call('POST',await signedHeaders('POST',target,secret,body),body,target)).status,404);
+   }
+   for (const path of ['/nightbot/api/admin/commands','/nightbot/api/admin/channels','/nightbot/api/admin/commands/channels?token_hash='+'d'.repeat(64)]) {
+     const target = new URL(path,url);
+     assert.equal((await call('GET',{},undefined,target)).status,401);
+     assert.equal((await call('GET',await signedHeaders('GET',target,secret,''),undefined,target)).status,401);
+     assert.equal((await call('GET',await signedHeaders('GET',target,env.ADMIN_API_KEY,''),undefined,target)).status,200);
+   }
+   for (const path of ['/nightbot/api/admin/commands/state','/nightbot/api/admin/alias','/nightbot/api/admin/account']) {
+     const target = new URL(path,url);
+     assert.equal((await call('POST',{},'{}',target)).status,401);
+     assert.equal((await call('POST',await signedHeaders('POST',target,env.ADMIN_API_KEY,'{}'),'{}',target)).status,400);
    }
    assert.equal((await call('POST',{Authorization:'Bearer '+secret},body)).status,401);
    const headers = await signedHeaders('POST',url,secret,body);

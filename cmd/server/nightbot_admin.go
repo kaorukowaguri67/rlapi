@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -28,18 +29,17 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
-		route := "controls"
-		if r.Method == http.MethodPost {
-			if r.Header.Get("Content-Type") != "application/json" {
-				http.Error(w, "JSON required", 415)
-				return
-			}
-			if r.URL.Query().Get("classify") == "1" {
-				route = "classify"
-			}
+		route, query, ok := nightbotAdminRoute(r.Method, r.URL.Query())
+		if !ok {
+			http.Error(w, "Invalid admin operation", 400)
+			return
+		}
+		if r.Method == http.MethodPost && r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "JSON required", 415)
+			return
 		}
 		defer r.Body.Close()
-		req, err := http.NewRequestWithContext(r.Context(), r.Method, origin+"/nightbot/api/admin/"+route, http.MaxBytesReader(w, r.Body, 4096))
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, origin+"/nightbot/api/admin/"+route+query, http.MaxBytesReader(w, r.Body, 4096))
 		if err != nil {
 			http.Error(w, "Unavailable", 503)
 			return
@@ -52,16 +52,62 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 			return
 		}
 		defer response.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(response.Body, 131073))
+		if err != nil || len(data) > 131072 {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(response.StatusCode)
-		io.Copy(w, io.LimitReader(response.Body, 8192))
+		w.Write(data)
 	})
 	mux.HandleFunc("GET /auth/nightbot", handler)
 	mux.HandleFunc("POST /auth/nightbot", handler)
 }
 
+var nightbotAdminHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var nightbotAdminPageNumber = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})$`)
+
+// Only explicitly authorized operations and validated query values reach the Worker.
+func nightbotAdminRoute(method string, params url.Values) (string, string, bool) {
+	op := params.Get("op")
+	if op == "" {
+		if method == http.MethodPost && params.Get("classify") == "1" {
+			op = "classify"
+		} else {
+			op = "controls"
+		}
+	}
+	switch method {
+	case http.MethodGet:
+		switch op {
+		case "controls":
+			return op, "", true
+		case "commands", "channels":
+			page := params.Get("page")
+			if page == "" {
+				page = "0"
+			}
+			if nightbotAdminPageNumber.MatchString(page) {
+				return op, "?page=" + page, true
+			}
+		case "commands/channels":
+			hash := params.Get("token_hash")
+			if nightbotAdminHash.MatchString(hash) {
+				return op, "?token_hash=" + hash, true
+			}
+		}
+	case http.MethodPost:
+		switch op {
+		case "controls", "classify", "commands/state", "account", "alias":
+			return op, "", true
+		}
+	}
+	return "", "", false
+}
+
 const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
-<title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
 <section><h2>Dedicated Epic account</h2><p id="egs-status">Checking authorization…</p>
 <p>Epic may automatically select the account already signed in to your browser.</p>
 <p><a href="https://www.epicgames.com/id/logout" target="_blank" rel="noopener noreferrer">1. Sign out of Epic to switch accounts</a><br>
@@ -82,6 +128,22 @@ const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <button>Save switches</button></fieldset></form>
 <form id="classification"><label>Command token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
 <label><input type="checkbox" name="owner"> Personal command</label><button>Save classification</button></form>
+<section><h2>Command inventory</h2>
+<p>Channel identities are reported by Nightbot and are not independent proof of ownership. Raw command tokens are never displayed.</p>
+<button id="commands-refresh">Refresh</button> <button id="commands-prev">Previous</button> <button id="commands-next">Next</button>
+<p id="commands-page"></p><ul id="commands-list"></ul>
+<form id="command-state"><label>Token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
+<label>State <select name="state"><option value="active">Reactivate</option><option value="suspended">Suspend</option><option value="revoked">Permanently revoke</option></select></label>
+<label>Suspension minutes (blank = indefinite) <input name="minutes" type="number" min="1" max="43200"></label>
+<label>Reason <input name="reason" maxlength="180"></label><button>Save state</button></form>
+<form id="command-alias"><label>Token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
+<label>Alias <input name="alias" required pattern="[a-z0-9_-]{3,32}"></label><button>Save alias</button></form>
+<h3>Selected command channels</h3><ul id="command-channels"></ul>
+<h3>All reported channels</h3><button id="channels-refresh">Refresh</button> <button id="channels-prev">Previous</button> <button id="channels-next">Next</button><p id="channels-page"></p><ul id="channels-list"></ul>
+<form id="account-policy"><h3>Player restrictions and VIP policy</h3>
+<label>Platform <select name="platform"><option value="epic">Epic</option><option value="steam">Steam</option></select></label>
+<label>Account ID <input name="id" required></label>
+<label><input name="restricted" type="checkbox"> Restricted</label><label><input name="vip" type="checkbox"> VIP</label><button>Save policy</button></form></section>
 <p id="status" role="status"></p>
 <script>
 const form=document.querySelector('#controls'), status=document.querySelector('#status');
@@ -171,4 +233,60 @@ document.querySelector('#classification').onsubmit=async event=>{
  try{await request('/auth/nightbot?classify=1',{token_hash:form.elements.token_hash.value,owner:form.elements.owner.checked});status.textContent='Classification saved.';}
  catch(error){status.textContent=error.message;}
 };
+
+const adminPath='/auth/nightbot?op=';
+const byId=id=>document.getElementById(id);
+const formatTime=value=>value?new Date(Number(value)*1000).toLocaleString():'never';
+const rows=(id,items,render)=>{
+ const list=byId(id);list.replaceChildren();
+ if(!items.length){const li=document.createElement('li');li.textContent='No records';list.append(li);}
+ for(const item of items){const li=document.createElement('li');render(li,item);list.append(li);}
+};
+let commandPage=0,channelPage=0,selectedHash='';
+async function selectCommand(item){
+ selectedHash=item.token_hash;
+ for(const id of ['classification','command-state','command-alias'])byId(id).elements.token_hash.value=selectedHash;
+ byId('classification').elements.owner.checked=!!item.owner_token;
+ byId('account-policy').elements.platform.value=item.player_platform;
+ byId('account-policy').elements.id.value=item.player_id;
+ byId('account-policy').elements.restricted.checked=!!item.restricted;
+ byId('account-policy').elements.vip.checked=!!item.vip;
+ const result=await request(adminPath+'commands/channels&token_hash='+encodeURIComponent(selectedHash));
+ if(selectedHash!==item.token_hash)return;
+ rows('command-channels',result.channels,(li,c)=>li.textContent=c.reported_channel+' — '+c.count+' uses · '+formatTime(c.last_used_at));
+}
+async function loadCommands(page=commandPage){
+ const data=await request(adminPath+'commands&page='+page);commandPage=data.page;
+ byId('commands-page').textContent='Page '+(commandPage+1);
+ byId('commands-prev').disabled=commandPage===0;byId('commands-next').disabled=data.commands.length<50;
+ rows('commands-list',data.commands,(li,c)=>{
+  const button=document.createElement('button');button.type='button';
+  button.textContent=(c.alias?c.alias+' — ':'')+(c.player_name||c.player_id)+' · '+c.state+' · '+c.use_count+' uses · '+c.reported_channel_count+' channels · last '+formatTime(c.last_used_at);
+  if(c.suspended_until)button.textContent+=' · until '+formatTime(c.suspended_until);
+  button.onclick=()=>selectCommand(c).catch(reportError);li.append(button);
+ });
+}
+async function loadChannels(page=channelPage){
+ const data=await request(adminPath+'channels&page='+page);channelPage=data.page;
+ byId('channels-page').textContent='Page '+(channelPage+1);
+ byId('channels-prev').disabled=channelPage===0;byId('channels-next').disabled=data.channels.length<50;
+ rows('channels-list',data.channels,(li,c)=>li.textContent=c.reported_channel+' — '+c.total_uses+' uses · '+c.command_count+' commands · '+formatTime(c.last_used_at));
+}
+const reportError=e=>status.textContent=e.message;
+for(const [id,fn] of [['commands-refresh',()=>loadCommands()],['commands-prev',()=>loadCommands(Math.max(0,commandPage-1))],['commands-next',()=>loadCommands(commandPage+1)],['channels-refresh',()=>loadChannels()],['channels-prev',()=>loadChannels(Math.max(0,channelPage-1))],['channels-next',()=>loadChannels(channelPage+1)]])byId(id).onclick=()=>fn().catch(reportError);
+byId('command-state').onsubmit=async e=>{
+ e.preventDefault();const f=e.currentTarget.elements;
+ if(f.state.value==='revoked'&&!window.confirm('Permanently revoke this command? This cannot be undone.'))return;
+ try{await request(adminPath+'commands/state',{token_hash:f.token_hash.value,state:f.state.value,reason:f.reason.value,duration_seconds:f.minutes.value?Number(f.minutes.value)*60:null});status.textContent='Command state saved.';await loadCommands();}catch(e){reportError(e);}
+};
+byId('command-alias').onsubmit=async e=>{
+ e.preventDefault();const f=e.currentTarget.elements;
+ try{await request(adminPath+'alias',{token_hash:f.token_hash.value,alias:f.alias.value});status.textContent='Alias saved.';await loadCommands();}catch(e){reportError(e);}
+};
+byId('account-policy').onsubmit=async e=>{
+ e.preventDefault();const f=e.currentTarget.elements;
+ if(!window.confirm('Apply the restriction and VIP settings to this player account?'))return;
+ try{await request(adminPath+'account',{platform:f.platform.value,id:f.id.value.trim(),restricted:f.restricted.checked,vip:f.vip.checked});status.textContent='Account policy saved.';await loadCommands();}catch(e){reportError(e);}
+};
+loadCommands().catch(reportError);loadChannels().catch(reportError);
 </script></html>`
