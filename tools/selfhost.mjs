@@ -4,21 +4,15 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {signedHeaders} from '../cloudflare/nightbot/signing.js';
 import {spawnSync} from 'node:child_process';
+import {parseSelfhostArgs} from './selfhost-args.mjs';
 
-const args = process.argv.slice(2);
-const [name, renderOrigin, support] = args.filter(arg => arg !== "--local");
-const nightbot = Boolean(support);
-const primaryID = (process.env.PRIMARY_EPIC_ACCOUNT_ID || "").trim();
-const local = args.includes('--local');
-if (!/^rlapi-selfhost-[a-z0-9][a-z0-9-]{2,24}$/.test(name || '') ||
-    !/^https:\/\/[a-z0-9-]+\.onrender\.com$/.test(renderOrigin || '') ||
-    (nightbot && !/^[a-f0-9]{32}$/i.test(primaryID)) ||
-    (nightbot && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)) || args.length > 4 ||
-    (args.length === 4 && !local)) {
+const parsed = parseSelfhostArgs(process.argv.slice(2), process.env.PRIMARY_EPIC_ACCOUNT_ID);
+if (!parsed) {
   console.error('For Nightbot, set PRIMARY_EPIC_ACCOUNT_ID to the website account ID.');
-  console.error('Usage: node tools/selfhost.mjs rlapi-selfhost-NAME https://NAME.onrender.com [support-email] [--local]');
+  console.error('Usage: node tools/selfhost.mjs rlapi-selfhost-NAME https://NAME.onrender.com [support-email] [--nightbot] [--local]');
   process.exit(1);
 }
+const {name, renderOrigin, support, nightbot, primaryID, local} = parsed;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dir = resolve(root, '.selfhost', name);
 mkdirSync(dir, {recursive: true, mode: 0o700});
@@ -38,7 +32,7 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
   state = {
-    local, renderOrigin, support: support || '',
+    local, renderOrigin, support: support || '', nightbot,
     AUTH_BRIDGE_SECRET: makeKey(),
     WEBADMIN_PASSWORD: makeKey(),
     ...(nightbot ? {
@@ -49,7 +43,7 @@ try {
   };
   save('setup.json', JSON.stringify(state));
 }
-if (state.local !== local || state.renderOrigin !== renderOrigin || state.support !== (support || '')) {
+if (state.local !== local || state.renderOrigin !== renderOrigin || state.support !== (support || '') || (state.nightbot ?? Boolean(state.ADMIN_API_KEY)) !== nightbot) {
   throw new Error('Use the original setup arguments for this name. Choose a new name for a separate install.');
 }
 if (!state.database) {
@@ -64,7 +58,7 @@ if (!state.database) {
 }
 const vars = {
   NIGHTBOT_ENABLED: String(nightbot), ENABLE_CREATION: 'false', COMMAND_SERVING_ENABLED: 'false',
-  ...(nightbot ? {NIGHTBOT_SUPPORT_EMAIL: support,
+  ...(nightbot ? {...(support ? {NIGHTBOT_SUPPORT_EMAIL: support} : {}),
     IDENTITY_RESOLVER_URL: renderOrigin+'/internal/nightbot/identity',
     STATS_SERVICE_URL: renderOrigin+'/internal/nightbot/stats'} : {})
 };

@@ -67,7 +67,7 @@ jobs:
       - name: External return regression tests
         run: node --test tools/pwa-resume.test.mjs
       - name: Frontend regression tests
-        run: node --test tools/frontend-regression.test.mjs
+        run: node --test tools/frontend-regression.test.mjs tools/selfhost-args.test.mjs
       - name: Worker history regression tests
         run: node --test cloudflare/*.test.mjs cloudflare/nightbot/tests/*.ts
       - name: Official distribution discovery regression tests

@@ -13,11 +13,12 @@ and creation start disabled.
    access in your browser. Enable the account's workers.dev subdomain if prompted.
 3. Run the setup. Set `PRIMARY_EPIC_ACCOUNT_ID` to the website account’s
    32-character public identifier. This blocks the website account from Nightbot
-   device provisioning and login. Omit the support email to leave Nightbot off.
+   device provisioning and login. Pass `--nightbot` to enable Nightbot without a support email. Providing an email remains supported. With neither, Nightbot stays off.
 
    ```sh
    PRIMARY_EPIC_ACCOUNT_ID=YOUR_WEBSITE_ACCOUNT_ID \
-     node tools/selfhost.mjs rlapi-selfhost-example https://YOUR-SERVICE.onrender.com help@example.com
+     node tools/selfhost.mjs rlapi-selfhost-example https://YOUR-SERVICE.onrender.com --nightbot
+   # Optional: append a support email
    ```
 
 4. In Render's Environment page, import the generated
