@@ -173,3 +173,21 @@ test('daily command budget is shared and fails closed',async()=>{
  assert.match(await (await call()).text(),/daily capacity/);
  sql.close();
 });
+
+test('support email is optional but a malformed configured address fails closed',async t=>{
+ const {db,sql}=setup();
+ try {
+  const env={NIGHTBOT_ENABLED:'true',NIGHTBOT_DB:db,ENABLE_CREATION:'true',COMMAND_SERVING_ENABLED:'true',IDENTITY_RESOLVER_URL:'https://identity.invalid',IDENTITY_RESOLVER_KEY:'i'.repeat(32),STATS_SERVICE_URL:config.url,STATS_SERVICE_KEY:config.key,ADMIN_API_KEY:'a'.repeat(32)};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({verified:true,platform:'epic',name:'Example',id}));
+  const call=(path,data,key='')=>worker.fetch(new Request('https://example.org/nightbot/'+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)}),env);
+  assert.equal((await (await call('health')).json()).status,'configured');
+  assert.equal((await (await call('api/capabilities')).json()).creation_enabled,true);
+  const command=await call('api/commands',{player:'Example',template:'{player} {2v2_mmr}'});assert.equal(command.status,201);
+  const path=new URL((await command.json()).command_url).pathname.slice('/nightbot/'.length);
+  await call('api/admin/account',{platform:'epic',id,restricted:true,vip:false},env.ADMIN_API_KEY);
+  assert.equal(await (await call(path)).text(),'Restricted.');
+  env.NIGHTBOT_SUPPORT_EMAIL='not-an-email';
+  assert.equal((await (await call('health')).json()).status,'disabled');
+  assert.equal((await (await call('api/capabilities')).json()).creation_enabled,false);
+ }finally{sql.close();}
+});

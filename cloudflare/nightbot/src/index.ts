@@ -40,8 +40,8 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
  const url=new URL(request.url),path=url.pathname.slice('/nightbot'.length)||'/',n=time();
  const dailyBudget=Number(env.NIGHTBOT_DAILY_UPSTREAM_BUDGET??'600');
  const commandBudget=Number(env.NIGHTBOT_DAILY_COMMAND_BUDGET??'10000');
- const support=env.NIGHTBOT_SUPPORT_EMAIL;
- const configured=!!env.NIGHTBOT_DB && !!env.ADMIN_API_KEY && env.ADMIN_API_KEY.trim().length>=32 && ![env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY) && !!support && /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support)
+ const support=env.NIGHTBOT_SUPPORT_EMAIL?.trim()||undefined;
+ const configured=!!env.NIGHTBOT_DB && !!env.ADMIN_API_KEY && env.ADMIN_API_KEY.trim().length>=32 && ![env.IDENTITY_RESOLVER_KEY,env.STATS_SERVICE_KEY].includes(env.ADMIN_API_KEY) && (!support || /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(support))
   && (env.IDENTITY_RESOLVER_KEY?.trim().length??0)>=32 && (env.STATS_SERVICE_KEY?.trim().length??0)>=32
   && env.IDENTITY_RESOLVER_KEY!==env.STATS_SERVICE_KEY;
  if(path.startsWith('/api/admin/') && (!env.ADMIN_API_KEY||env.ADMIN_API_KEY.trim().length<32||
@@ -117,7 +117,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    const inserted=await env.NIGHTBOT_DB.prepare(`INSERT OR IGNORE INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at)
     SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM (SELECT * FROM nightbot_controls ORDER BY id DESC LIMIT 1) WHERE generator=1 AND emergency=0) AND NOT EXISTS(SELECT 1 FROM account_policy WHERE platform=? AND player_id=? AND restricted=1)`)
     .bind(tokenHash,unusedLegacyManagerHash,verified.platform,verified.id,verified.name,data.template,'active',n,verified.platform,verified.id).run();
-   if(!inserted.meta.changes)return json({error:'Already registered or restricted. Contact '+support},409);
+   if(!inserted.meta.changes)return json({error:'Already registered or restricted.'+(support?' Contact '+support:'')},409);
    return json({player:verified,command:'!addcom !ranks $(urlfetch '+base+'/nightbot/c/'+publicToken+')',command_url:base+'/nightbot/c/'+publicToken,notice:'Command settings are fixed after creation. Only the site owner can change command state.'},201,{'referrer-policy':'no-referrer'});
   }
   if(path.startsWith('/c/') && request.method==='GET') {
@@ -130,7 +130,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    const cmd=await env.NIGHTBOT_DB.prepare(`SELECT c.*,p.vip,p.restricted FROM commands c LEFT JOIN account_policy p ON p.platform=c.player_platform AND p.player_id=lower(c.player_id)
     WHERE c.token_hash=${token.length===64?'?':'(SELECT token_hash FROM command_alias WHERE alias=?)'}`)
     .bind(token.length===64?await sha(token):token).first<Command & {vip:number;restricted:number}>();
-   if(cmd?.restricted)return plain('Restricted. Contact '+support);
+   if(cmd?.restricted)return plain('Restricted.'+(support?' Contact '+support:''));
    if(!cmd) return plain('Nightbot command not found. Check the command URL.');
    if(cmd.state==='revoked') return plain('Nightbot command revoked'+(cmd.state_reason?': '+cmd.state_reason:'')+'. Create a new command.');
    if(cmd.state==='suspended' && (!cmd.suspended_until||cmd.suspended_until>n)) return plain('Nightbot command suspended'+(cmd.state_reason?': '+cmd.state_reason:'')+(cmd.suspended_until?'. Reactivates '+new Date(cmd.suspended_until*1000).toISOString():'.'));

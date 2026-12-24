@@ -39,7 +39,7 @@ required. A verified player ID confirms a profile exists, not who submitted it.
 
 Set `IDENTITY_RESOLVER_URL` and `STATS_SERVICE_URL` to those full staging URLs.
 Restrict origin ingress to the trusted Worker. Set a separate `ADMIN_API_KEY`,
-`NIGHTBOT_SUPPORT_EMAIL` for disputes and `PUBLIC_COMMAND_ORIGIN` to the HTTPS
+optional `NIGHTBOT_SUPPORT_EMAIL` for disputes and `PUBLIC_COMMAND_ORIGIN` to the HTTPS
 website origin. Never put secrets in browser assets, terminal history, logs
 or committed config. Redact command paths in access logs.
 
@@ -108,7 +108,7 @@ assigning a zone route.
   `RL_GAME_VERSION`, `RL_FEATURE_SET` and `RL_BUILD_SECRET` together.
 - Install fresh bridge and admin keys using the mapping above. Set
   `NIGHTBOT_ENABLED=true` on Render and the Worker, configure the two Render
-  endpoint URLs, a monitored support email, and the staging Worker HTTPS origin.
+  endpoint URLs, an optional monitored support email, and the staging Worker HTTPS origin.
   Keep both public switches off while testing via authenticated adapters.
 - Resolve a known display name, check the returned stable Epic ID, and get stats
   for that ID. Repeat after Render restart and after actual token expiry. Check
