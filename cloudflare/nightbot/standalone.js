@@ -5,7 +5,13 @@ const authRoutes = new Map([
   ["/internal/adapter-nonce", ["POST"]],
   ["/internal/nightbot-credentials", ["GET", "POST", "PATCH", "DELETE"]],
   ["/nightbot/api/admin/controls", ["GET", "POST"]],
-  ["/nightbot/api/admin/classify", ["POST"]]
+  ["/nightbot/api/admin/classify", ["POST"]],
+  ["/nightbot/api/admin/commands", ["GET"]],
+  ["/nightbot/api/admin/commands/channels", ["GET"]],
+  ["/nightbot/api/admin/channels", ["GET"]],
+  ["/nightbot/api/admin/commands/state", ["POST"]],
+  ["/nightbot/api/admin/alias", ["POST"]],
+  ["/nightbot/api/admin/account", ["POST"]]
 ]);
 const publicRoutes = new Map([
   ["/nightbot", ["GET"]], ["/nightbot/", ["GET"]],

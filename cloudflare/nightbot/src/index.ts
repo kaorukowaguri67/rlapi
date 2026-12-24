@@ -172,7 +172,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    const pageRaw=url.searchParams.get('page')||'0';
    if(!/^(0|[1-9][0-9]{0,4})$/.test(pageRaw)) return json({error:'Invalid page'},400);
    const page=Number(pageRaw);
-   const rows=await env.NIGHTBOT_DB.prepare('SELECT c.token_hash,c.player_platform,c.player_id,c.player_name,c.owner_token,c.state,c.state_reason,c.suspended_until,c.created_at,c.last_used_at,c.use_count,(SELECT COUNT(*) FROM usage_channels u WHERE u.token_hash=c.token_hash) AS reported_channel_count FROM commands c ORDER BY c.created_at DESC LIMIT 50 OFFSET ?').bind(page*50).all();
+   const rows=await env.NIGHTBOT_DB.prepare('SELECT c.token_hash,c.player_platform,c.player_id,c.player_name,c.owner_token,(SELECT alias FROM command_alias a WHERE a.token_hash=c.token_hash) AS alias,COALESCE((SELECT restricted FROM account_policy a WHERE a.platform=c.player_platform AND a.player_id=lower(c.player_id)),0) AS restricted,COALESCE((SELECT vip FROM account_policy a WHERE a.platform=c.player_platform AND a.player_id=lower(c.player_id)),0) AS vip,c.state,c.state_reason,c.suspended_until,c.created_at,c.last_used_at,c.use_count,(SELECT COUNT(*) FROM usage_channels u WHERE u.token_hash=c.token_hash) AS reported_channel_count FROM commands c ORDER BY c.created_at DESC LIMIT 50 OFFSET ?').bind(page*50).all();
    return json({page,commands:rows.results,notice:'reported_channel_count counts distinct self-reported channel labels, not verified channel ownership.'});
   }
   if(path==='/api/admin/commands/channels' && request.method==='GET') {
