@@ -1,0 +1,1447 @@
+[
+  {
+    "matches": 50,
+    "layouts": {
+      "legacy": {
+        "bytes": 24576,
+        "objects": {
+          "history_pages": [
+            1,
+            4096
+          ],
+          "mmr_history": [
+            3,
+            12288
+          ],
+          "mmr_history_lookup": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 8.2,
+            "p95_us": 104.6,
+            "cpu_us": 8.3,
+            "plan": [
+              "SEARCH mmr_history USING INDEX history_pages (player_id=? AND observed_at>?)"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 9.8,
+            "cpu_us": 5.6,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 5.6,
+            "p95_us": 60.3,
+            "cpu_us": 5.8,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.8,
+            "p95_us": 69.6,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH mmr_history"
+            ]
+          }
+        }
+      },
+      "numeric": {
+        "bytes": 32768,
+        "objects": {
+          "audit_history": [
+            1,
+            4096
+          ],
+          "audit_history_lookup": [
+            1,
+            4096
+          ],
+          "audit_history_pages": [
+            1,
+            4096
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 9.0,
+            "p95_us": 180.4,
+            "cpu_us": 9.1,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING INDEX audit_history_pages (player=? AND observed_at>?)",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 7.0,
+            "cpu_us": 5.5,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 5.4,
+            "p95_us": 6.3,
+            "cpu_us": 5.6,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 5.2,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH audit_history"
+            ]
+          }
+        },
+        "build_cpu_s": 0.007
+      },
+      "clustered": {
+        "bytes": 32768,
+        "objects": {
+          "audit_history": [
+            1,
+            4096
+          ],
+          "audit_history_lookup": [
+            1,
+            4096
+          ],
+          "audit_history_revision": [
+            1,
+            4096
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 8.6,
+            "p95_us": 79.5,
+            "cpu_us": 8.7,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 50.1,
+            "cpu_us": 5.7,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 5.2,
+            "p95_us": 7.2,
+            "cpu_us": 5.4,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 5.9,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.004,
+        "archive_segments": {
+          "json_bytes": 5754,
+          "gzip_bytes": 851,
+          "largest_segment_bytes": 851,
+          "encode_cpu_s": 0.002,
+          "decode_verify_cpu_s": 0.002
+        }
+      },
+      "covering": {
+        "bytes": 32768,
+        "objects": {
+          "audit_history": [
+            1,
+            4096
+          ],
+          "audit_history_lookup": [
+            1,
+            4096
+          ],
+          "audit_history_revision": [
+            1,
+            4096
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 8.1,
+            "p95_us": 93.4,
+            "cpu_us": 8.2,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 63.1,
+            "cpu_us": 5.6,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 5.5,
+            "p95_us": 29.2,
+            "cpu_us": 5.7,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.8,
+            "p95_us": 5.6,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.007
+      }
+    }
+  },
+  {
+    "matches": 1000,
+    "layouts": {
+      "legacy": {
+        "bytes": 225280,
+        "objects": {
+          "history_pages": [
+            13,
+            53248
+          ],
+          "mmr_history": [
+            27,
+            110592
+          ],
+          "mmr_history_lookup": [
+            14,
+            57344
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 46.8,
+            "p95_us": 312.2,
+            "cpu_us": 47.0,
+            "plan": [
+              "SEARCH mmr_history USING INDEX history_pages (player_id=? AND observed_at>?)"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.5,
+            "p95_us": 12.2,
+            "cpu_us": 5.7,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 7.0,
+            "p95_us": 12.3,
+            "cpu_us": 7.1,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 21.0,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH mmr_history"
+            ]
+          }
+        }
+      },
+      "numeric": {
+        "bytes": 139264,
+        "objects": {
+          "audit_history": [
+            17,
+            69632
+          ],
+          "audit_history_lookup": [
+            6,
+            24576
+          ],
+          "audit_history_pages": [
+            6,
+            24576
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 44.7,
+            "p95_us": 483.9,
+            "cpu_us": 44.9,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING INDEX audit_history_pages (player=? AND observed_at>?)",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.4,
+            "p95_us": 7.4,
+            "cpu_us": 5.5,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 6.7,
+            "p95_us": 11.7,
+            "cpu_us": 6.9,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 16.1,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH audit_history"
+            ]
+          }
+        },
+        "build_cpu_s": 0.009
+      },
+      "clustered": {
+        "bytes": 139264,
+        "objects": {
+          "audit_history": [
+            19,
+            77824
+          ],
+          "audit_history_lookup": [
+            5,
+            20480
+          ],
+          "audit_history_revision": [
+            5,
+            20480
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 41.4,
+            "p95_us": 423.2,
+            "cpu_us": 41.6,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.2,
+            "p95_us": 6.2,
+            "cpu_us": 5.3,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 6.3,
+            "p95_us": 7.3,
+            "cpu_us": 6.5,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 5.3,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.007,
+        "archive_segments": {
+          "json_bytes": 116079,
+          "gzip_bytes": 15139,
+          "largest_segment_bytes": 15139,
+          "encode_cpu_s": 0.008,
+          "decode_verify_cpu_s": 0.01
+        }
+      },
+      "covering": {
+        "bytes": 147456,
+        "objects": {
+          "audit_history": [
+            19,
+            77824
+          ],
+          "audit_history_lookup": [
+            7,
+            28672
+          ],
+          "audit_history_revision": [
+            5,
+            20480
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 39.1,
+            "p95_us": 104.7,
+            "cpu_us": 39.2,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.1,
+            "p95_us": 7.5,
+            "cpu_us": 5.2,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 5.9,
+            "p95_us": 29.8,
+            "cpu_us": 6.0,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 18.7,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.005
+      }
+    }
+  },
+  {
+    "matches": 10000,
+    "layouts": {
+      "legacy": {
+        "bytes": 2158592,
+        "objects": {
+          "history_pages": [
+            130,
+            532480
+          ],
+          "mmr_history": [
+            258,
+            1056768
+          ],
+          "mmr_history_lookup": [
+            138,
+            565248
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 699.8,
+            "p95_us": 1557.0,
+            "cpu_us": 701.8,
+            "plan": [
+              "SEARCH mmr_history USING INDEX history_pages (player_id=? AND observed_at>?)"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.6,
+            "p95_us": 13.8,
+            "cpu_us": 5.7,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 22.7,
+            "p95_us": 49.3,
+            "cpu_us": 22.9,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 56.8,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH mmr_history"
+            ]
+          }
+        }
+      },
+      "numeric": {
+        "bytes": 1073152,
+        "objects": {
+          "audit_history": [
+            159,
+            651264
+          ],
+          "audit_history_lookup": [
+            52,
+            212992
+          ],
+          "audit_history_pages": [
+            46,
+            188416
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 577.2,
+            "p95_us": 1682.4,
+            "cpu_us": 578.7,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING INDEX audit_history_pages (player=? AND observed_at>?)",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 8.5,
+            "p95_us": 36.7,
+            "cpu_us": 8.8,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 20.4,
+            "p95_us": 66.0,
+            "cpu_us": 20.5,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 231.1,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH audit_history"
+            ]
+          }
+        },
+        "build_cpu_s": 0.075
+      },
+      "clustered": {
+        "bytes": 1130496,
+        "objects": {
+          "audit_history": [
+            186,
+            761856
+          ],
+          "audit_history_lookup": [
+            45,
+            184320
+          ],
+          "audit_history_revision": [
+            40,
+            163840
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 553.8,
+            "p95_us": 1417.4,
+            "cpu_us": 555.7,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.9,
+            "p95_us": 42.5,
+            "cpu_us": 6.0,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 16.6,
+            "p95_us": 45.1,
+            "cpu_us": 16.8,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 6.0,
+            "cpu_us": 4.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.065,
+        "archive_segments": {
+          "json_bytes": 1179181,
+          "gzip_bytes": 150871,
+          "largest_segment_bytes": 15524,
+          "encode_cpu_s": 0.068,
+          "decode_verify_cpu_s": 0.031
+        }
+      },
+      "covering": {
+        "bytes": 1208320,
+        "objects": {
+          "audit_history": [
+            186,
+            761856
+          ],
+          "audit_history_lookup": [
+            64,
+            262144
+          ],
+          "audit_history_revision": [
+            40,
+            163840
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 1297.1,
+            "p95_us": 2650.2,
+            "cpu_us": 1299.0,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 8.5,
+            "p95_us": 913.6,
+            "cpu_us": 8.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 10.9,
+            "p95_us": 371.5,
+            "cpu_us": 11.1,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.9,
+            "p95_us": 91.5,
+            "cpu_us": 5.1,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 0.074
+      }
+    }
+  },
+  {
+    "matches": 100000,
+    "layouts": {
+      "legacy": {
+        "bytes": 24825856,
+        "objects": {
+          "history_pages": [
+            1352,
+            5537792
+          ],
+          "mmr_history": [
+            2628,
+            10764288
+          ],
+          "mmr_history_lookup": [
+            2080,
+            8519680
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 8110.1,
+            "p95_us": 18000.5,
+            "cpu_us": 8116.7,
+            "plan": [
+              "SEARCH mmr_history USING INDEX history_pages (player_id=? AND observed_at>?)"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 7.0,
+            "p95_us": 585.2,
+            "cpu_us": 7.2,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 1950.3,
+            "p95_us": 4324.2,
+            "cpu_us": 1955.3,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.7,
+            "p95_us": 7.7,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH mmr_history"
+            ]
+          }
+        }
+      },
+      "numeric": {
+        "bytes": 11247616,
+        "objects": {
+          "audit_history": [
+            1611,
+            6598656
+          ],
+          "audit_history_lookup": [
+            621,
+            2543616
+          ],
+          "audit_history_pages": [
+            509,
+            2084864
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 5213.3,
+            "p95_us": 20998.0,
+            "cpu_us": 5219.6,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING INDEX audit_history_pages (player=? AND observed_at>?)",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.7,
+            "p95_us": 61.4,
+            "cpu_us": 5.9,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 925.3,
+            "p95_us": 2114.1,
+            "cpu_us": 926.8,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.8,
+            "p95_us": 6.3,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH audit_history"
+            ]
+          }
+        },
+        "build_cpu_s": 1.209
+      },
+      "clustered": {
+        "bytes": 10895360,
+        "objects": {
+          "audit_history": [
+            1782,
+            7299072
+          ],
+          "audit_history_lookup": [
+            462,
+            1892352
+          ],
+          "audit_history_revision": [
+            411,
+            1683456
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 2867.3,
+            "p95_us": 6142.5,
+            "cpu_us": 2872.4,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 8.4,
+            "cpu_us": 5.4,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 129.8,
+            "p95_us": 362.7,
+            "cpu_us": 130.4,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.8,
+            "p95_us": 6.8,
+            "cpu_us": 5.0,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 1.008,
+        "archive_segments": {
+          "json_bytes": 11989292,
+          "gzip_bytes": 1505221,
+          "largest_segment_bytes": 15544,
+          "encode_cpu_s": 0.719,
+          "decode_verify_cpu_s": 0.381
+        }
+      },
+      "covering": {
+        "bytes": 12197888,
+        "objects": {
+          "audit_history": [
+            1782,
+            7299072
+          ],
+          "audit_history_lookup": [
+            780,
+            3194880
+          ],
+          "audit_history_revision": [
+            411,
+            1683456
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 3166.0,
+            "p95_us": 4772.7,
+            "cpu_us": 3171.4,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 9.5,
+            "cpu_us": 5.5,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 58.6,
+            "p95_us": 163.4,
+            "cpu_us": 58.8,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.9,
+            "p95_us": 18.4,
+            "cpu_us": 5.1,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 1.173
+      }
+    }
+  },
+  {
+    "matches": 1000000,
+    "layouts": {
+      "legacy": {
+        "bytes": 262541312,
+        "objects": {
+          "history_pages": [
+            13544,
+            55476224
+          ],
+          "mmr_history": [
+            26339,
+            107884544
+          ],
+          "mmr_history_lookup": [
+            24213,
+            99176448
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 6211.0,
+            "p95_us": 10352.6,
+            "cpu_us": 6216.2,
+            "plan": [
+              "SEARCH mmr_history USING INDEX history_pages (player_id=? AND observed_at>?)"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 11.3,
+            "p95_us": 17.4,
+            "cpu_us": 11.6,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 16956.3,
+            "p95_us": 28787.4,
+            "cpu_us": 16897.8,
+            "plan": [
+              "SEARCH mmr_history USING INDEX mmr_history_lookup (player_id=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.8,
+            "p95_us": 7.5,
+            "cpu_us": 4.9,
+            "plan": [
+              "SEARCH mmr_history"
+            ]
+          }
+        }
+      },
+      "numeric": {
+        "bytes": 128118784,
+        "objects": {
+          "audit_history": [
+            16359,
+            67006464
+          ],
+          "audit_history_lookup": [
+            9750,
+            39936000
+          ],
+          "audit_history_pages": [
+            5165,
+            21155840
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 6496.5,
+            "p95_us": 12640.7,
+            "cpu_us": 6502.4,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING INDEX audit_history_pages (player=? AND observed_at>?)",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 12.1,
+            "p95_us": 56.8,
+            "cpu_us": 12.8,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 29418.7,
+            "p95_us": 48452.3,
+            "cpu_us": 29426.6,
+            "plan": [
+              "SEARCH audit_history USING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 9.0,
+            "p95_us": 96.8,
+            "cpu_us": 9.4,
+            "plan": [
+              "SEARCH audit_history"
+            ]
+          }
+        },
+        "build_cpu_s": 10.246
+      },
+      "clustered": {
+        "bytes": 122585088,
+        "objects": {
+          "audit_history": [
+            17914,
+            73375744
+          ],
+          "audit_history_lookup": [
+            7816,
+            32014336
+          ],
+          "audit_history_revision": [
+            4193,
+            17174528
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 5039.5,
+            "p95_us": 8634.1,
+            "cpu_us": 5043.2,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.4,
+            "p95_us": 8.1,
+            "cpu_us": 5.5,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 3451.2,
+            "p95_us": 7517.0,
+            "cpu_us": 3454.5,
+            "plan": [
+              "SEARCH audit_history USING PRIMARY KEY (player=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.9,
+            "p95_us": 15.4,
+            "cpu_us": 5.1,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 9.165,
+        "archive_segments": {
+          "json_bytes": 120941825,
+          "gzip_bytes": 15122771,
+          "largest_segment_bytes": 15622,
+          "encode_cpu_s": 7.949,
+          "decode_verify_cpu_s": 4.714
+        }
+      },
+      "covering": {
+        "bytes": 136556544,
+        "objects": {
+          "audit_history": [
+            17914,
+            73375744
+          ],
+          "audit_history_lookup": [
+            11227,
+            45985792
+          ],
+          "audit_history_revision": [
+            4193,
+            17174528
+          ],
+          "audit_players": [
+            1,
+            4096
+          ],
+          "audit_seasons": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_players_1": [
+            1,
+            4096
+          ],
+          "sqlite_autoindex_audit_seasons_1": [
+            1,
+            4096
+          ],
+          "sqlite_schema": [
+            1,
+            4096
+          ]
+        },
+        "queries": {
+          "projected_page": {
+            "p50_us": 2472.0,
+            "p95_us": 3364.8,
+            "cpu_us": 2473.8,
+            "plan": [
+              "SEARCH p USING COVERING INDEX sqlite_autoindex_audit_players_1 (label=?)",
+              "SEARCH h USING PRIMARY KEY (player=? AND (observed_at,id)>(?,?))",
+              "SEARCH s USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN"
+            ]
+          },
+          "latest_state": {
+            "p50_us": 5.3,
+            "p95_us": 12.9,
+            "cpu_us": 5.5,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "aggregate": {
+            "p50_us": 790.8,
+            "p95_us": 1155.6,
+            "cpu_us": 792.3,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_lookup (player=? AND playlist_id=?)"
+            ]
+          },
+          "revision": {
+            "p50_us": 4.9,
+            "p95_us": 6.4,
+            "cpu_us": 5.1,
+            "plan": [
+              "SEARCH audit_history USING COVERING INDEX audit_history_revision"
+            ]
+          }
+        },
+        "build_cpu_s": 12.405
+      }
+    }
+  }
+]

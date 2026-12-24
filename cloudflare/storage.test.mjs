@@ -180,7 +180,12 @@ test("observer and backup reporter have separate minimal permissions",async()=>{
  const probe=(path,key,body)=>worker.fetch(new Request("https://fixture/internal/"+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+key},body:body&&JSON.stringify(body)}),bindings);
  assert.equal((await probe("auth","read")).status,401);
  assert.equal((await probe("monitor","write")).status,401);
- assert.equal((await probe("backup-receipt","read",{status:"ok"})).status,401);
+ for(const [key,body,status] of [["read",{status:"ok"},401],["write",null,405],["write",{status:"invalid"},400]]){
+  const response=await probe("backup-receipt",key,body);
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get("X-RLAPI-Receipt"),"v1");
+  assert.equal(response.headers.get("Cache-Control"),"no-store");
+ }
  assert.equal((await probe("backup-receipt","write",{status:"ok"})).status,200);
  const d=await (await probe("monitor","read")).json();
  assert.equal(d.collectors.find(c=>c.name==="backup").status,"ok");
@@ -238,4 +243,32 @@ test("scheduled collection rejects redirects without forwarding credentials",asy
  await worker.scheduled({scheduledTime:Date.UTC(2026,1,3,1,1)},env,{});
  assert.equal(requests,1);
  assert.equal(sql.prepare("SELECT status FROM collector_health WHERE name='mmr'").get().status,"http_307");
+});
+
+test("invalid full history cursors fail as client errors",async()=>{
+ for(const cursor of ["9007199254740992","1.9007199254740992","12.5.4","9007199254740992.1.2"]){
+  assert.equal((await call("/internal/history?player_id=large&cursor="+cursor)).status,400);
+ }
+});
+
+test("unchanged response excludes rows appended after the revision read",async t=>{
+ const prepare=DB.prepare.bind(DB);
+ let appended=false;
+ t.mock.method(DB,"prepare",query=>{
+  const stmt=prepare(query);
+  if(query.startsWith("SELECT COALESCE(MAX(id)")) {
+   const first=stmt.first;
+   stmt.first=async()=>{
+    const snapshot=await first();
+    sql.exec("INSERT INTO mmr_history(player_id,playlist_id,observed_at,mmr) VALUES('race',11,900,1500)");
+    appended=true;
+    return snapshot;
+   };
+  }
+  return stmt;
+ });
+ const revision=sql.prepare("SELECT COALESCE(MAX(id),0) AS high FROM mmr_history").get().high;
+ const result=await (await call("/internal/history?player_id=race&cursor="+revision)).json();
+ assert.ok(appended && result.unchanged);
+ assert.deepEqual(result.latest,[]);
 });

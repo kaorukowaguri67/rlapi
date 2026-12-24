@@ -31,23 +31,23 @@ func main() {
 
 	auth, err := egs.AuthenticateWithCode(authCode)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 
 	code, err := egs.GetExchangeCode(auth.AccessToken)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 
 	authToken, err := egs.ExchangeEOSToken(code)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 
 	psyNet := rlapi.NewPsyNet()
 	rpc, err := psyNet.AuthPlayer(authToken.AccessToken, auth.AccountID, auth.DisplayName)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(rlapi.PsyNetFailureCode(err))
 	}
 	defer rpc.Close()
 

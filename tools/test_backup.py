@@ -1,5 +1,10 @@
 """Ephemeral GPG recipient and SQLite fixtures only."""
+import hashlib
+import io
 import os
+import zipfile
+from contextlib import redirect_stderr
+import verify_d1_artifact as artifact
 from pathlib import Path
 import subprocess
 import tempfile
@@ -84,6 +89,25 @@ class Backup(unittest.TestCase):
                         record("sub", "", now + 86400, "e")])
                     preflight()
 
+    def test_download_error_is_private(self):
+        error = subprocess.CalledProcessError(1, "https://fixture.invalid/?sig=private")
+        with patch("verify_d1_artifact.subprocess.run", side_effect=error) as run, redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(artifact.main(["42"]), 1)
+            self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            self.assertNotIn("private", log.getvalue())
+
+    def test_artifact_checks_both_digests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "backup.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("history.sha256", "0"*64 + "  history.sql.gpg")
+                z.writestr("history.sql.gpg", "changed")
+            with self.assertRaisesRegex(ValueError, "archive digest"):
+                artifact.unpack(archive, "invalid", Path(folder) / "unused")
+            digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "ciphertext checksum"):
+                artifact.unpack(archive, digest, Path(folder) / "sealed")
+
     def test_restore(self):
         def run(*args):
             subprocess.run(args, check=True, capture_output=True)
@@ -101,7 +125,13 @@ class Backup(unittest.TestCase):
                 run("gpg","--armor","--output","recipient.asc","--export","test@example.invalid")
                 seal(source)
                 run("sha256sum","-c","history.sha256")
-                run("gpg","--batch","--output","copy.sql","--decrypt","history.sql.gpg")
+                archive = Path("fixture.zip")
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.write("history.sql.gpg")
+                    z.write("history.sha256")
+                digest = "sha256:" + hashlib.sha256(archive.read_bytes()).hexdigest()
+                artifact.unpack(archive, digest, Path("checked.gpg"))
+                artifact.restore(Path("checked.gpg"), Path("copy.sql"))
                 verify(Path("copy.sql"), EXPECTED)
                 self.assertEqual(source.read_bytes(),Path("copy.sql").read_bytes())
                 sealed = Path("history.sql.gpg")
