@@ -132,7 +132,7 @@ async function submitEgs(action,code=''){
    return;
   }
   if(action==='test'){
-   status.textContent='Connection successful. Verified competitive playlists: '+data.verified_playlists;
+   status.textContent='Connection successful. Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'');
    await loadEgs();
    return;
   }

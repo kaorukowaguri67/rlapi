@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -260,5 +261,28 @@ func TestNightbotRefreshCredentialValidation(t *testing.T) {
 	}
 	if validStoredNightbotCredential(rlapi.EpicDeviceAuth{AccountID: id}) {
 		t.Fatal("empty credentials accepted")
+	}
+}
+
+func TestVerifiedDiagnosticPlaylists(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		skills []rlapi.Skill
+		want   int
+		valid  bool
+	}{
+		{"complete", []rlapi.Skill{{Playlist: 10, MMR: 600}, {Playlist: 11, MMR: 1000}, {Playlist: 13, MMR: 900}}, 3, true},
+		{"partial", []rlapi.Skill{{Playlist: 11, MMR: 1000}, {Playlist: 99, MMR: 500}}, 1, true},
+		{"empty", nil, 0, false},
+		{"noncompetitive", []rlapi.Skill{{Playlist: 99, MMR: 500}}, 0, false},
+		{"duplicate", []rlapi.Skill{{Playlist: 11, MMR: 1000}, {Playlist: 11, MMR: 1010}}, 0, false},
+		{"invalid", []rlapi.Skill{{Playlist: 11, MMR: 1000}, {Playlist: 13, MMR: math.NaN()}}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := verifiedDiagnosticPlaylists(tc.skills)
+			if got != tc.want || ok != tc.valid {
+				t.Fatalf("got %d/%v, want %d/%v", got, ok, tc.want, tc.valid)
+			}
+		})
 	}
 }
