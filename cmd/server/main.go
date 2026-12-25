@@ -2224,6 +2224,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
    log.Print("Authentication shutdown incomplete")
   }
  }()
+ if standalone { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }

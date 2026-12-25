@@ -182,7 +182,7 @@ async function loadEgs(){
  const labels={linked:'Account linked',connected:'Session connected',unlinked:'No account linked',reauthorization_required:'Epic authorization expired — link again',lease_busy:'Session busy — retry shortly',recovering:'Recovering automatically',recovery_required:'Recovery required — session lock retained'};
  state.textContent=labels[data.status]||'Unknown state';
  state.dataset.tone=egsLocked||data.status==='reauthorization_required'?'warn':egsLinked?'good':'';
- note.textContent=data.status==='reauthorization_required'?'Epic rejected the saved credential. A new authorization is required.':data.status==='recovering'?'The dedicated connection closed unexpectedly. Saved credentials are retained. Nightbot can retry after '+data.store.retry_after_seconds+' seconds; no account relink needed unless Epic rejects the credential.':data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'Another session owns the credential slot. Refresh after '+data.store.remaining_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id+' · '+(data.credential_type==='device'?'Persistent device auth':'Refresh token'):'Link a separate Epic account to start.';
+ note.textContent=data.status==='reauthorization_required'?'Epic rejected the saved credential. A new authorization is required.':data.status==='recovering'?'Saved credentials are retained. Nightbot can retry after '+(data.store?.retry_after_seconds||0)+' seconds; no account relink needed unless Epic rejects the credential.':data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'The session is reconnecting or in use. Retry in '+data.store.retry_after_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id+' · '+(data.credential_type==='device'?'Persistent device auth':'Refresh token'):(egsLinked?'Saved credentials ready. The session opens on demand.':'Link a separate Epic account to start.');
  document.querySelector('#egs-link').href=data.authorization_url;
  clearTimeout(egsRefreshTimer);
  if(data.status==='recovering'||data.status==='lease_busy'){
@@ -209,7 +209,7 @@ async function submitEgs(action,code=''){
    return;
   }
   if(action==='test'){
-   status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+(data.session_released?' · Session closed safely.':' · Session closure unverified; the isolated service will retry after its cooldown.');
+   status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+' · Session ready; reused until idle.';
    await loadEgs();
    return;
   }

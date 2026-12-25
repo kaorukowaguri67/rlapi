@@ -56,6 +56,18 @@ export async function handleNightbotCredentials(request, env) {
             case "renew": return await change("expires=unixepoch()+60");
             case "arm": return await change("armed=1","AND armed=0");
             case "release": return await change("armed=0,owner='',expires=0");
+            // Persist only bounded, allowlisted delays, never arbitrary caller input.
+            // Preserve an armed socket's additional 120s safety window.
+            case "defer_network":
+            case "defer_duplicate":
+            case "defer_rate":
+            case "defer_auth":
+            case "defer_store":
+            case "defer_config": {
+              if (!automatic) return conflict();
+              const delay = {defer_network:15,defer_duplicate:180,defer_rate:120,defer_auth:300,defer_store:30,defer_config:600}[action];
+              return await change("owner='',expires=unixepoch()+?", "", delay);
+            }
             default: return conflict();
           }
         }

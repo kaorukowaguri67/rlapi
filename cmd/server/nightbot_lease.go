@@ -19,6 +19,7 @@ type botLease struct {
 	mu           sync.Mutex
 	deadline     time.Time
 	rpc          *rlapi.PsyNetRPC
+	admissionErr error
 }
 
 func acquireBotLease() (*botLease, error) {
@@ -29,6 +30,9 @@ func acquireBotLease() (*botLease, error) {
 	l := &botLease{owner: hex.EncodeToString(nonce[:])}
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	if !l.check("acquire") {
+		if l.admissionErr != nil {
+			return nil, l.admissionErr
+		}
 		return nil, errNightbotStore
 	}
 	go l.heartbeat()
@@ -43,6 +47,12 @@ func (l *botLease) heartbeat() {
 		case <-l.ctx.Done():
 			return
 		case <-ticker.C:
+			l.mu.Lock()
+			disconnected := l.rpc != nil && !l.rpc.IsConnected()
+			l.mu.Unlock()
+			if disconnected {
+				return
+			}
 			if !l.check("renew") {
 				return
 			}
@@ -59,6 +69,9 @@ func (l *botLease) check(action string) bool {
 	}
 	if action == "acquire" || start.Before(l.deadline) {
 		_, err := l.request("PATCH", action, nil)
+		if action == "acquire" {
+			l.admissionErr = err
+		}
 		if err == nil && time.Since(start) < 6*time.Second {
 			if action == "renew" || action == "acquire" {
 				l.deadline = start.Add(45 * time.Second)
@@ -94,5 +107,18 @@ func (l *botLease) finish(clean bool) bool {
 		return false
 	}
 	_, err := l.request("PATCH", "release", nil)
+	return err == nil
+}
+
+// retire records a bounded shared backoff without extending ownership. For an
+// uncertain socket the Worker retains armed=1 and adds its quarantine window.
+func (l *botLease) retire(action string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	defer l.cancel()
+	if l.ctx.Err() != nil || !time.Now().Before(l.deadline) {
+		return false
+	}
+	_, err := l.request("PATCH", action, nil)
 	return err == nil
 }

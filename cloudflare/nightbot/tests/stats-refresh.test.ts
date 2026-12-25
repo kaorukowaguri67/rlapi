@@ -39,3 +39,10 @@ test('reject provider URLs containing query parameters before requesting a lease
  await assert.rejects(getStats(db,'epic','player',{url:'https://example.org/stats?token=secret',key:'test'}),StatsUnavailable);
  assert.equal(calls.some(s=>s.includes('stats_refresh_leases')),false);
 });
+
+test('expired or invalid cached stats are not served during recovery',async()=>{
+ for(const row of [{...cached,stale_until:Math.floor(Date.now()/1000)-1},{...cached,payload:'{"2v2_mmr":"forged"}'}]){
+  const db={prepare(){return {bind(){return {async first(){return row}}}}}} as unknown as D1Database;
+  await assert.rejects(getStats(db,'epic','player',{}),StatsUnavailable);
+ }
+});

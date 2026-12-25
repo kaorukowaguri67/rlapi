@@ -79,7 +79,9 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 		result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
 
 		if err != nil || result == nil || !bot.lease.check("renew") {
-			bot.invalidate()
+			if r.Context().Err() == nil || !bot.session.rpc.IsConnected() {
+				bot.invalidate()
+			}
 			http.Error(w, "stats unavailable", 503)
 			return
 		}
@@ -116,6 +118,7 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "no verified stats", 503)
 			return
 		}
+		bot.lastVerified = time.Now()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})
