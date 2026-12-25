@@ -2,9 +2,9 @@ name: Dashboard browser smoke tests
 on:
   push:
     branches: [master, engineering/observer-busy-recovery, 'fix/**']
-    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
+    paths: ['cmd/server/web/**', 'cmd/server/nightbot_admin.go', 'tools/nightbot-admin-smoke.mjs', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
   pull_request:
-    paths: ['cmd/server/web/**', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
+    paths: ['cmd/server/web/**', 'cmd/server/nightbot_admin.go', 'tools/nightbot-admin-smoke.mjs', 'tools/dashboard-browser-smoke.mjs', 'tools/service-worker-smoke.mjs', 'tools/live-dashboard-regression.test.mjs', '.github/workflows/dashboard-browser-smoke.yml']
 jobs:
   browser:
     runs-on: ubuntu-24.04
@@ -19,3 +19,4 @@ jobs:
       - run: node tools/dashboard-browser-smoke.mjs
       - run: node --test tools/live-dashboard-regression.test.mjs
       - run: node tools/service-worker-smoke.mjs
+      - run: node tools/nightbot-admin-smoke.mjs

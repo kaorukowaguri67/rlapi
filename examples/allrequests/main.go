@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"strconv"
 	"time"
 
@@ -13,7 +14,18 @@ import (
 
 // Executes all available RPC requests to verify that each endpoint returns a valid response
 func main() {
-	slog.SetLogLoggerLevel(slog.LevelDebug)
+	// Retain operation names without dumping arbitrary upstream responses.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			switch attr.Key {
+			case slog.TimeKey, slog.LevelKey, slog.MessageKey:
+				return attr
+			default:
+				return slog.Attr{}
+			}
+		},
+	})))
 	rpc, playerID := setup.RPC()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

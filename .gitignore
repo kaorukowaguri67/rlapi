@@ -27,3 +27,5 @@ go.work
 ehthumbs.db
 Thumbs.db
 node_modules/
+
+/.selfhost/

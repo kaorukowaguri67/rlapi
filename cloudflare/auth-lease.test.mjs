@@ -49,3 +49,30 @@ test("Worker refresh and Render share the same lock",async()=>{
  const denied=await call({},"/internal/refresh");assert.equal(denied.status,503);
  await call({action:"release",lease:lease.lease});
 });
+
+test("session handoff fences stale renewals and releases independently of rotation",async()=>{
+ const {sql,call,seed}=fixture();seed();
+ const acquire=()=>call({action:"session-acquire"});
+ const a=await acquire();
+ assert.ok(a.lease);
+ assert.equal(a.refresh_token,undefined);
+ assert.equal((await acquire()).status,409);
+ assert.ok((await call({action:"session-renew",lease:a.lease})).success);
+ assert.equal((await call({action:"acquire"})).status,409);
+ assert.equal((await call({refresh_token:"legacy"},"/internal/auth")).status,503);
+ const rotation=await call({action:"acquire",session:a.lease});
+ assert.ok(rotation.lease);
+ sql.exec("UPDATE auth_refresh_lock SET locked_until=unixepoch() WHERE id=2");
+ assert.equal((await call({action:"session-renew",lease:a.lease})).status,409);
+ assert.equal((await acquire()).status,409);
+ await call({action:"release",lease:rotation.lease});
+ const b=await acquire();
+ assert.equal((await call({action:"acquire",session:a.lease})).status,409);
+ assert.ok(b.lease);
+ for(const lease of [a.lease,rotation.lease]){
+  assert.equal((await call({action:"session-release",lease})).status,409);
+ }
+ assert.equal((await acquire()).status,409);
+ assert.ok((await call({action:"session-release",lease:b.lease})).success);
+ assert.ok((await acquire()).success);
+});

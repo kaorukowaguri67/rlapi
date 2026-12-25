@@ -646,6 +646,7 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
   <div class="history-lifetime" id="historyLifetime" aria-live="polite"><span>🏆 Historical peak <strong id="historyLifetimeValue">—</strong></span><span class="history-lifetime-meta"><span id="historyLifetimeRange" class="history-peak-range">—</span><span id="historyLifetimeGap">—</span></span></div>
   <div class="history-recovery" id="historyRecovery" aria-live="polite">Recovery: —</div>
   <small id="historyCoverage" class="history-coverage" hidden></small>
+  <details id="historyStatsExplanation" class="history-coverage"><summary>Explain my stats · last 7 days</summary><p>Recorded competitive MMR changes, across all seasons. These are snapshots, not complete match logs.</p><ul id="historyStatsExplanationRows" aria-live="polite"><li>Waiting for recorded history.</li></ul></details>
   <div class="history-graph-layout"><div class="history-plot" id="historyPlot"><svg id="historySvg" role="img" aria-label="Recorded MMR progression"></svg>
     <div id="historyTooltip" class="history-tooltip" hidden></div>
   </div>
@@ -819,5 +820,21 @@ html.boot-recovered main,html.boot-recovered .reveal-item{opacity:1!important;vi
 </aside>
 <script defer src="/static/pwa.js"></script>
 <script defer src="/static/app.js"></script>
+<script id="rlStatsExplanation">
+(function(){
+ function explainRecordedWeek(result, label){
+  if(!result||!Number.isSafeInteger(result.matches)||result.matches<=0||!Number.isFinite(result.net))return label+": No verified match-related MMR changes in loaded history.";
+  const net=result.net, direction=net>0?"gained "+net.toLocaleString():net<0?"lost "+Math.abs(net).toLocaleString():"had no net change in";
+  const partial=[result.resetIntervals,result.unknownIntervals,result.boundaryIntervals].some(n=>Number.isSafeInteger(n)&&n>0);
+  return label+": "+direction+" MMR across "+result.matches.toLocaleString()+" observed match"+(result.matches===1?"":"es")+"."+(partial?" Reset, uncertain or boundary intervals are excluded; coverage may be partial.":" Actual match times and outcomes are not inferred here.");
+ }
+ document.addEventListener("rl:ranking-week-updated",function(){
+  const host=document.getElementById("historyStatsExplanationRows");
+  if(!host||typeof overviewWeekStats==="undefined")return;
+  const rows=[[10,"1v1"],[11,"2v2"],[13,"3v3"]].map(([id,label])=>{const row=document.createElement("li");row.textContent=explainRecordedWeek(overviewWeekStats.get(id),label);return row;});
+  host.replaceChildren(...rows);
+ });
+})();
+</script>
 </body>
 </html>

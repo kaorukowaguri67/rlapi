@@ -56,7 +56,11 @@ class ReceiptClassification(unittest.TestCase):
         headers = Message()
         headers["Content-Type"] = "application/json; charset=utf-8"
         error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
-        self.assertEqual(receipt_error_class(error), "worker-json")
+        self.assertEqual(receipt_error_class(error), "unmarked-json")
+        headers["X-RLAPI-Receipt"] = "v1"
+        self.assertEqual(receipt_error_class(error), "receipt-route-marked")
+        headers["cf-mitigated"] = "challenge"
+        self.assertEqual(receipt_error_class(error), "challenge-marked")
 
     def test_edge_response_class(self):
         for content_type in ("text/html", "text/plain", ""):
@@ -65,4 +69,22 @@ class ReceiptClassification(unittest.TestCase):
                 if content_type:
                     headers["Content-Type"] = content_type
                 error = HTTPError("https://example.invalid/internal/backup-receipt", 403, "Forbidden", headers, None)
-                self.assertEqual(receipt_error_class(error), "non-json-edge-or-proxy")
+                self.assertEqual(receipt_error_class(error), "unmarked-other")
+
+
+class ObserverIdentity(unittest.TestCase):
+    @patch("observer.build_opener")
+    def test_receipt_identifies_service_and_preserves_auth(self, opener):
+        from observer import NoRedirect, request
+        response = opener.return_value.open.return_value.__enter__.return_value
+        response.status = 200
+        response.read.return_value = b'{"success":true}'
+        result = request("https://fixture.invalid/internal/backup-receipt",
+                         "fixture", {"status": "ok"})
+        self.assertTrue(result["success"])
+        opener.assert_called_once_with(NoRedirect)
+        sent = opener.return_value.open.call_args.args[0]
+        self.assertEqual(sent.get_method(), "POST")
+        self.assertEqual(sent.get_header("User-agent"),
+                         "RLAPI-Observer/1.0 (+https://github.com/kaorukowaguri67/rlapi)")
+        self.assertEqual(sent.get_header("Authorization"), "Bearer fixture")

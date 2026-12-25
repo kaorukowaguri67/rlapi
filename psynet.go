@@ -2,6 +2,7 @@ package rlapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -41,6 +42,7 @@ func (e psyNetError) Error() string {
 }
 
 type PsyNet struct {
+	sessionContext context.Context
 	client      *http.Client
 	requestID   *requestIDCounter
 	logger      *slog.Logger
@@ -118,13 +120,15 @@ func (p *PsyNet) GetBuildSecret() string {
 }
 
 func (p *PsyNet) establishSocket(url string, playerID PlayerID, psyToken string, sessionID string) (*PsyNetRPC, error) {
-	p.logger.Debug("establishing websocket connection", slog.String("url", url))
+	p.logger.Debug("establishing websocket connection")
 
 	dialer := websocket.Dialer{
 		HandshakeTimeout: websocketTimeout,
 	}
 
-	conn, _, err := dialer.Dial(url, http.Header{
+	ctx := p.sessionContext
+	if ctx == nil { ctx = context.Background() }
+	conn, _, err := dialer.DialContext(ctx, url, http.Header{
 		"PsyBuildID":     []string{p.buildID},
 		"User-Agent":     []string{fmt.Sprintf("RL Win/%s gzip", p.gameVersion)},
 		"PsyEnvironment": []string{"Prod"},
@@ -146,7 +150,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 		return fmt.Errorf("failed to marshal params: %w", err)
 	}
 
-	p.logger.Debug("sending http request", slog.String("url", url))
+	p.logger.Debug("sending http request")
 
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -161,7 +165,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 	req.Header.Set("PsySig", generatePsySig(body))
 	req.Header.Set("PsyBuildSecret", p.buildSecret)
 
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(sessionRequest(req, p.sessionContext))
 	if err != nil {
 		return fmt.Errorf("failed to send request: %w", err)
 	}
@@ -179,7 +183,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 		return fmt.Errorf("PsyNet response exceeds size limit")
 	}
 
-	p.logger.Debug("received http response", slog.String("status", resp.Status))
+	p.logger.Debug("received http response", slog.Int("status", resp.StatusCode))
 
 	var wrapper struct {
 		Result json.RawMessage `json:"Result"`

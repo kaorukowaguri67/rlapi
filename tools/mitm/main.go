@@ -27,29 +27,20 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-func logHTTP(isResp bool, method, path, status string, headers http.Header, body []byte) {
-	if isResp {
-		log.Printf("<<< HTTP: %s", status)
-	} else {
-		log.Printf(">>> HTTP: %s %s", method, path)
-	}
-	if len(headers) > 0 {
-		log.Printf("    Headers:")
-		for k, v := range headers {
-			log.Printf("      %s: %s", k, strings.Join(v, ", "))
-		}
-	}
-	if len(body) > 0 {
-		log.Printf("    Body: %s", string(body))
-	}
+// Untrusted request paths, headers, payloads and close reasons can contain credentials.
+func logHTTP(response bool, status, size int) {
+	log.Printf("HTTP response=%t status=%d bytes=%d", response, status, size)
 }
 
-func logWS(isResp bool, msg []byte) {
-	if isResp {
-		log.Printf("<<< WS: %s", string(msg))
-	} else {
-		log.Printf(">>> WS: %s", string(msg))
-	}
+func logWS(response bool, msg []byte) {
+	log.Printf("WS response=%t bytes=%d", response, len(msg))
+}
+
+type transportLog struct{}
+
+func (transportLog) Write(data []byte) (int, error) {
+	log.Print("HTTP transport error")
+	return len(data), nil
 }
 
 func main() {
@@ -78,6 +69,7 @@ func main() {
 
 	// proxyURL, _ := url.Parse("http://127.0.0.1:8888")
 	proxy := &httputil.ReverseProxy{
+		ErrorLog: log.New(transportLog{}, "", 0),
 		Director: func(req *http.Request) {
 			req.URL.Scheme = target.Scheme
 			req.URL.Host = target.Host
@@ -88,7 +80,7 @@ func main() {
 				body, _ = io.ReadAll(req.Body)
 				req.Body = io.NopCloser(bytes.NewReader(body))
 			}
-			logHTTP(false, req.Method, req.URL.Path, "", req.Header, body)
+			logHTTP(false, 0, len(body))
 		},
 		Transport: &http.Transport{
 			// Proxy: http.ProxyURL(proxyURL),
@@ -129,7 +121,7 @@ func main() {
 			resp.ContentLength = int64(len(bodyBytes))
 			resp.Header.Set("Content-Length", fmt.Sprintf("%d", len(bodyBytes)))
 
-			logHTTP(true, "", "", resp.Status, resp.Header, bodyBytes)
+			logHTTP(true, resp.StatusCode, len(bodyBytes))
 			return nil
 		},
 	}
@@ -140,7 +132,7 @@ func main() {
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		clientConn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
-			log.Printf("WS upgrade error: %v", err)
+			log.Print("WS upgrade error")
 			return
 		}
 		defer clientConn.Close()
@@ -162,7 +154,7 @@ func main() {
 
 		serverConn, _, err := dialer.Dial(serverURL.String(), headers)
 		if err != nil {
-			log.Printf("WS upstream dial error: %v", err)
+			log.Print("WS upstream dial error")
 			return
 		}
 		defer serverConn.Close()
@@ -174,14 +166,14 @@ func main() {
 			for {
 				mt, msg, err := serverConn.ReadMessage()
 				if err != nil {
-					log.Printf("WS upstream read error: %v", err)
+					log.Print("WS upstream read error")
 					return
 				}
 
 				logWS(true, msg)
 
 				if err := clientConn.WriteMessage(mt, msg); err != nil {
-					log.Printf("WS client write error: %v", err)
+					log.Print("WS client write error")
 					return
 				}
 			}
@@ -190,14 +182,14 @@ func main() {
 		for {
 			mt, msg, err := clientConn.ReadMessage()
 			if err != nil {
-				log.Printf("WS client read error: %v", err)
+				log.Print("WS client read error")
 				break
 			}
 
 			logWS(false, msg)
 
 			if err := serverConn.WriteMessage(mt, msg); err != nil {
-				log.Printf("WS upstream write error: %v", err)
+				log.Print("WS upstream write error")
 				break
 			}
 		}
@@ -206,6 +198,7 @@ func main() {
 	})
 
 	server := &http.Server{
+		ErrorLog:  log.New(transportLog{}, "", 0),
 		Addr:      ":443",
 		Handler:   mux,
 		TLSConfig: tlsConfig,

@@ -28,7 +28,7 @@ func main() {
 	defer ticker.Stop()
 
 	if err := pollShops(rpc, &lastHash); err != nil {
-		slog.Error("Initial shop poll failed", slog.Any("error", err))
+		slog.Error("Initial shop poll failed", slog.String("cause", rlapi.PsyNetFailureCode(err)))
 	}
 
 	sigChan := make(chan os.Signal, 1)
@@ -38,7 +38,7 @@ func main() {
 		select {
 		case <-ticker.C:
 			if err := pollShops(rpc, &lastHash); err != nil {
-				slog.Error("Failed to poll shops", slog.Any("error", err))
+				slog.Error("Failed to poll shops", slog.String("cause", rlapi.PsyNetFailureCode(err)))
 			}
 		case <-sigChan:
 			slog.Info("Shutting down item shop monitor")

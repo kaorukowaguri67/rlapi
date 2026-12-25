@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery, fix/device-auth-polling, fix/psynet-diagnostics-restored, fix/season25-build-compatibility, fix/independent-upstream-version, fix/api-deployment-resilience, fix/shorter-duplicate-login-cooldown, fix/api-independent-health-monitor]
+    branches: [master, feature/optional-nightbot-selfhost, fix/pwa-social-return, fix/pwa-silent-tab-resume, fix/pwa-handoff-lifecycle, fix/pwa-resume-paint, fix/pwa-resume-data, fix/independent-connection-recovery, fix/independent-ranking-accuracy, fix/official-distribution-discovery, fix/device-auth-polling, fix/psynet-diagnostics-restored, fix/season25-build-compatibility, fix/independent-upstream-version, fix/api-deployment-resilience, fix/shorter-duplicate-login-cooldown, fix/api-independent-health-monitor]
   pull_request:
 
 permissions:
@@ -33,9 +33,11 @@ jobs:
             # Legacy unformatted files are tracked separately. New files
             # and files that were formatted at the merge base must stay clean.
             if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null; then
+              echo "Unformatted new Go file: $file"
               echo "::error file=$file::New Go file must be gofmt-clean"
               failed=1
             elif [ -z "$(git show "origin/$BASE_REF:$file" | gofmt -d)" ]; then
+              echo "Regressed Go formatting: $file"
               echo "::error file=$file::Previously formatted Go file regressed"
               failed=1
             else
@@ -65,9 +67,9 @@ jobs:
       - name: External return regression tests
         run: node --test tools/pwa-resume.test.mjs
       - name: Frontend regression tests
-        run: node --test tools/frontend-regression.test.mjs
+        run: node --test tools/frontend-regression.test.mjs tools/stats-explanation.test.mjs tools/selfhost-args.test.mjs
       - name: Worker history regression tests
-        run: node --test cloudflare/*.test.mjs
+        run: node --test cloudflare/*.test.mjs cloudflare/nightbot/tests/*.ts
       - name: Official distribution discovery regression tests
         run: node --test tools/official-distribution-discovery.test.mjs
       - name: Isolated recovery and monitor tests

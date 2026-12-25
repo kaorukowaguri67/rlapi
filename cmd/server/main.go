@@ -205,13 +205,15 @@ func currentSeason(now time.Time) string {
   seasonLookup.checkedAt=time.Now()
   number,err:=detectOfficialSeason(now)
   if number>0{seasonLookup.candidate=number}
-  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %v",err);seasonLookup.confirmedAt=time.Time{}}
+  if err==nil&&number>=seasonLookup.number{seasonLookup.number=number;seasonLookup.confirmedAt=now}else{log.Printf("Official season verification unavailable: %s", rlapi.PsyNetFailureCode(err));seasonLookup.confirmedAt=time.Time{}}
  }
  if seasonLookup.number>0&&!seasonLookup.confirmedAt.IsZero()&&!now.Before(seasonLookup.confirmedAt){return fmt.Sprintf("Season %d",seasonLookup.number)}
  return "Season unknown"
 }
 
 type App struct {
+	session sessionOwnership
+	standalone bool
 	stopping atomic.Bool
  deviceAuthResult string
 	stats statsCache
@@ -234,6 +236,7 @@ type App struct {
 	rotationLease string
 	pendingPrevious string
 	deviceDeadline time.Time
+	deviceCancel   context.CancelFunc
 	bridgeStatus string
 	epicStatus string
 	psyStatus string
@@ -372,12 +375,12 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 				c.peaks = peaks
 				c.mu.Unlock()
 			} else {
-				log.Printf("Could not load historical peaks: %v", err)
+				log.Printf("Could not load historical peaks: %s", rlapi.PsyNetFailureCode(err))
 			}
 			// Season lookup must never delay publication of already saved records.
 			saved, saveErr := saveHistoricalPeaks(rankPlayerID, snapshot.skills, snapshot.fetchedAt)
 			if saveErr != nil {
-				log.Printf("Could not save historical peaks: %v", saveErr)
+				log.Printf("Could not save historical peaks: %s", rlapi.PsyNetFailureCode(saveErr))
 			}
 			if saved {
 				updated, readErr := loadHistoricalPeaks(rankPlayerID)
@@ -385,7 +388,7 @@ func (a *App) cachedPeaks(snapshot *statsSnapshot) ([]HistoricalPeak, string) {
 					peaks, err = updated, nil
 				} else {
 					err = readErr
-					log.Printf("Could not reload historical peaks: %v", readErr)
+					log.Printf("Could not reload historical peaks: %s", rlapi.PsyNetFailureCode(readErr))
 				}
 			}
 			c.mu.Lock()
@@ -420,7 +423,7 @@ type HistoricalPeak struct {
 	FirstRecordedAt string  `json:"first_recorded_at"`
 }
 
-var bridgeClient = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var bridgeClient = &http.Client{Transport: accessTransport{next: http.DefaultTransport}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func bridge(method, token string) (output []byte, resultErr error) {
  start:=time.Now();defer func(){dependencyResult("Cloudflare auth bridge",start,resultErr)}()
@@ -509,7 +512,10 @@ func credentialLeaseRequestContext(ctx context.Context,payload map[string]string
 	if err != nil { return result, err }
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("credential lease HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusConflict && payload["action"] == "session-renew" {
+   return result, errStandby
+  }
+  return result, fmt.Errorf("credential lease HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 131073))
 	if err != nil || len(data)>131072 || json.Unmarshal(data,&result)!=nil || !result.Success {
@@ -517,12 +523,12 @@ func credentialLeaseRequestContext(ctx context.Context,payload map[string]string
 	}
 	return result,nil
 }
-func acquireCredentialLease() (credentialLease,error) {
-	return acquireCredentialLeaseContext(context.Background())
-}
-func acquireCredentialLeaseContext(ctx context.Context) (credentialLease,error) {
-	result,err:=credentialLeaseRequestContext(ctx,map[string]string{"action":"acquire"})
-	if err==nil && result.Lease=="" {err=fmt.Errorf("missing credential lease")}
+func (a *App) acquireCredentialLeaseContext(ctx context.Context) (credentialLease,error) {
+ if a.session.enabled && (a.session.id=="" || !time.Now().Before(a.session.until)) {
+  return credentialLease{},errStandby
+ }
+ result,err:=credentialLeaseRequestContext(ctx,map[string]string{"action":"acquire","session":a.session.id})
+ if err==nil && result.Lease=="" {err=fmt.Errorf("missing credential lease")}
 	return result,err
 }
 func releaseCredentialLease(id string) {
@@ -537,7 +543,7 @@ func (a *App) releaseRotationLockedContext(ctx context.Context) {
 	if id!="" {_,_=credentialLeaseRequestContext(ctx,map[string]string{"action":"release","lease":id})}
 }
 func (a *App) acquireRotationLocked() error {
-	lease,err:=acquireCredentialLease()
+	lease,err:=a.acquireCredentialLeaseContext(context.Background())
 	if err!=nil {return err}
 	if lease.AccountID!="" && a.accountID!="" && lease.AccountID!=a.accountID {
 		releaseCredentialLease(lease.Lease)
@@ -679,13 +685,19 @@ func (a *App) connectLocked() error {
 		psynet.SetBuildSecret(secret)
 	}
 
+	if err := a.ownSessionLocked(75*time.Second); err != nil { return err }
 	started:=time.Now()
 	rpc, err := psynet.AuthPlayer(a.accessToken, a.accountID, "")
 	dependencyResult("PsyNet login",started,err)
 	if err != nil {
 		return err
 	}
+	if a.stopping.Load() || (a.session.enabled && !time.Now().Before(a.session.until)) {
+		_ = rpc.Close()
+		return errStandby
+	}
 	a.rpc = rpc
+	a.armSessionLocked()
 	return nil
 }
 
@@ -732,7 +744,7 @@ func (a *App) persistLockedContext(ctx context.Context) {
 	// it. If an acknowledgment was lost, a later lease can observe the exact
 	// saved value and acknowledge it without repeating Epic rotation.
 	if a.rotationLease=="" {
-		lease,err:=acquireCredentialLeaseContext(ctx)
+		lease,err:=a.acquireCredentialLeaseContext(ctx)
 		if err!=nil {a.deferPersistenceLocked();return}
 		a.rotationLease=lease.Lease
 		if lease.AccountID!="" && lease.AccountID!=a.accountID {
@@ -867,7 +879,11 @@ func (a *App) clearStatsRetryAfterReconnect() {
 }
 
 func (a *App) ensureAuthLocked() error {
+	if a.standalone {
+		return fmt.Errorf("primary authentication disabled in standalone mode")
+	}
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
+	if err := a.ownSessionLocked(0); err != nil { return err }
 	// Manual device authorization owns the token lifecycle until it finishes.
 	if a.authState == "awaiting_authorization" && time.Now().After(a.deviceDeadline) {
 		a.device = nil
@@ -941,7 +957,11 @@ func (a *App) ensureAuthLocked() error {
 			return fmt.Errorf("manual Epic authorization required")
 		}
 		started:=time.Now()
-		token, err := a.egs.RefreshEOSToken(a.refreshToken)
+		if err := a.ownSessionLocked(45*time.Second); err != nil {
+			a.releaseRotationLocked()
+		return err
+		}
+	token, err := a.egs.RefreshEOSToken(a.refreshToken)
 		dependencyResult("Epic token refresh",started,err)
 		if err != nil {
 			a.releaseRotationLocked()
@@ -1150,7 +1170,7 @@ func themeResetBridge(method, theme string) ([]byte,error) {
 func themeResetResponse(w http.ResponseWriter,method,theme string){
  w.Header().Set("Cache-Control","no-store")
  data,err:=themeResetBridge(method,theme)
- if err!=nil{log.Printf("Theme reset bridge failed: %v",err);message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
+ if err!=nil{log.Printf("Theme reset bridge failed: %s", rlapi.PsyNetFailureCode(err));message:="Theme reset storage unavailable";if method==http.MethodPost&&strings.HasPrefix(err.Error(),"theme reset bridge HTTP "){message=err.Error()};writeJSON(w,503,map[string]string{"error":message});return}
  w.Header().Set("Content-Type","application/json");_,_=w.Write(data)
 }
 
@@ -1277,7 +1297,7 @@ func playerProfileHandler(w http.ResponseWriter, r *http.Request) {
 			profileCache = info
 			profileFetched = time.Now()
 		} else {
-			log.Printf("Could not refresh Steam profile: %v", err)
+			log.Printf("Could not refresh Steam profile: %s", rlapi.PsyNetFailureCode(err))
 			profileFetched = time.Now().Add(-25 * time.Minute) // retry in ~5 minutes
 		}
 	}
@@ -1620,18 +1640,35 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 }
 
 func main() {
+	standalone := os.Getenv("RLAPI_STANDALONE") == "true"
+	if standalone {
+		if err := validateStandaloneConfig(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	app := &App{
-		egs:       rlapi.NewEGS(),
+		standalone: standalone,
 		authState: "not_authenticated",
 	}
-	go app.maintainAuth(lifecycle)
+	if !standalone {
+		app.egs = rlapi.NewEGS()
+		app.session.enabled = os.Getenv("PSYNET_SESSION_LEASE") == "1"
+		go app.maintainAuth(lifecycle)
+	}
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
+	if !standalone {
+		registerAdminControlCenter(mux)
+	}
+	registerNightbotIdentity(mux, app)
+	registerNightbotStats(mux, app)
+ registerNightbotAdmin(mux)
+ registerNightbotAuthorization(mux, app)
 	if err := registerBeta(mux); err != nil {
-		log.Printf("Dark Crimson beta unavailable: %v", err)
+		log.Printf("Dark Crimson beta unavailable: %s", rlapi.PsyNetFailureCode(err))
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "Beta temporarily unavailable", http.StatusServiceUnavailable)
 		}
@@ -1892,14 +1929,15 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"online": true, "authenticated": connected, "game_build": healthGameBuild})
 	})
 
+	if !standalone {
 	mux.HandleFunc("GET /auth/manage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
-		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Epic authentication recovery</title><style>body{font:16px system-ui;background:#10131b;color:#f5f5f5;max-width:560px;margin:40px auto;padding:20px}button{padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#a6c8ff}</style><h1>Epic authentication recovery</h1><p>Use the same Epic account as the existing API. Keep this page open until authorization completes.</p><button id="start">1. Start authorization</button><div id="verification"></div><button id="complete" disabled>2. Complete authorization</button><button id="status">Check status</button><pre id="result" role="status"></pre><script>
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Epic authentication recovery</title><style>body{font:16px system-ui;background:#10131b;color:#f5f5f5;max-width:560px;margin:40px auto;padding:20px}button{padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#a6c8ff}</style><h1>Epic authentication recovery</h1><a href="/auth/nightbot?view=1">Nightbot controls</a><p>Use the same Epic account as the existing API. Keep this page open until authorization completes.</p><button id="start">1. Start authorization</button><div id="verification"></div><button id="complete" disabled>2. Complete authorization</button><button id="status">Check status</button><pre id="result" role="status"></pre><script>
 const result=document.getElementById('result'),complete=document.getElementById('complete'),verification=document.getElementById('verification');
 async function request(path,method='GET'){try{const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||('HTTP '+r.status));return data}catch(e){result.textContent=String(e);return null}}
-document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const d=await request('/auth/start');if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
+document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const start=document.getElementById('start');start.disabled=true;const d=await request('/auth/start');start.disabled=false;if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
 complete.onclick=async()=>{complete.disabled=true;const d=await request('/auth/complete','POST');if(d)result.textContent=JSON.stringify(d,null,2)+'\\nTap Check status after a few seconds.'};
 document.getElementById('status').onclick=async()=>{const d=await request('/auth/status');if(d)result.textContent=JSON.stringify(d,null,2)};
 </script></html>`)
@@ -1907,17 +1945,28 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 
 	mux.HandleFunc("GET /auth/start", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
-		if app.authState == "processing" || app.authState == "starting" {
+		if app.ownSessionLocked(45*time.Second) != nil {
+   app.mu.Unlock()
+   writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Session owner unavailable"})
+   return
+  }
+  if app.authState == "processing" || app.authState == "starting" {
 			app.mu.Unlock()
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Authorization already in progress"})
 			return
 		}
+		owner := app.session.id
 		app.authState = "starting"
 		app.deviceAuthResult = "starting"
 		app.device = nil
 		app.mu.Unlock()
 		device, err := app.egs.AuthenticateWithDevice()
 		app.mu.Lock()
+		if !app.currentDeviceOwnerLocked(owner) {
+			app.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Authorization owner changed"})
+			return
+		}
 		if err != nil {
 			app.authState = "failed"
 			app.authError = "Could not start device authorization"
@@ -1941,7 +1990,12 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 
 	mux.HandleFunc("POST /auth/complete", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
-		device := app.device
+		if app.ownSessionLocked(45*time.Second) != nil {
+   app.mu.Unlock()
+   writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Session owner unavailable"})
+   return
+  }
+  device := app.device
 		if device == nil || app.authState != "awaiting_authorization" || time.Now().After(app.deviceDeadline) {
 			app.mu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Start authentication first"})
@@ -1949,15 +2003,20 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 		}
 		app.authState = "processing"
 		app.deviceAuthResult = "processing"
-		deadline := app.deviceDeadline
+		owner := app.session.id
+		ctx, cancel := context.WithDeadline(lifecycle, app.deviceDeadline)
+		app.deviceCancel = cancel
 		app.mu.Unlock()
 
 		go func() {
-			ctx,cancel := context.WithDeadline(context.Background(),deadline)
 			defer cancel()
 			token, err := app.egs.WaitForDeviceAuthorizationContext(ctx,device)
 			app.mu.Lock()
 			defer app.mu.Unlock()
+			if !app.currentDeviceOwnerLocked(owner) || app.device != device {
+				return
+			}
+			app.deviceCancel = nil
 			app.device = nil
 			if err != nil {
     app.deviceAuthResult=rlapi.DeviceAuthorizationFailureCode(err)
@@ -1970,6 +2029,11 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
     app.deviceAuthResult="account_mismatch"
     app.authState="recovering"
     app.authError="Authorize the existing Epic account"
+    return
+   }
+   if app.ownSessionLocked(45*time.Second) != nil || app.session.id != owner {
+    app.deviceAuthResult="session_lost"
+    app.authState="recovering"
     return
    }
    app.persistLocked()
@@ -2014,6 +2078,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 			"expires_at": app.expiresAt, "retry_at": app.authRetry,
 		})
 	}))
+	}
 
  mux.HandleFunc("POST /internal/collect-mmr", func(w http.ResponseWriter,r *http.Request) {
   secret := os.Getenv("AUTH_BRIDGE_SECRET")
@@ -2139,8 +2204,10 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 		port = "8080"
 	}
 	log.Printf("Rocket League API listening on port %s", port)
+	var handler http.Handler = mux
+ if os.Getenv("RLAPI_STANDALONE")=="true"{handler=standaloneHandler(mux)}
 	server := &http.Server{
-  Addr: ":"+port, Handler: perfMiddleware(mux),
+  Addr: ":"+port, Handler: perfMiddleware(handler),
   ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
  }
  shutdownDone := make(chan struct{})
@@ -2152,18 +2219,12 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
   ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
   defer cancel()
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
-  // Do not block termination on a slow remote dependency.
-  if app.mu.TryLock(){
-   if app.persistPending {
-    app.persistRetry=time.Time{}
-    saveCtx,saveCancel:=context.WithTimeout(context.Background(),5*time.Second)
-    app.persistLockedContext(saveCtx)
-    saveCancel()
-   }
-   if app.rpc!=nil{_ = app.rpc.Close(); app.rpc=nil}
-   app.mu.Unlock()
+  if bot.TryLock(){bot.invalidate();bot.Unlock()}
+  if err := app.drainAuth(ctx); err != nil {
+   log.Print("Authentication shutdown incomplete")
   }
  }()
+ if standalone { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }
