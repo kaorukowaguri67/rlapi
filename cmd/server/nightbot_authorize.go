@@ -309,7 +309,6 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				if bot.lease != nil {
 					bot.invalidate()
 				}
-				bot.retry = time.Time{}
 			}()
 			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 			defer cancel()
