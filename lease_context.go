@@ -30,7 +30,15 @@ func NewSessionPsyNet(ctx context.Context) *PsyNet {
 // This says nothing about provider-side token revocation.
 func (p *PsyNetRPC) Drain() bool {
 	defer p.Close()
-	if !p.IsConnected() || p.peerClosed == nil {
+	if p.peerClosed == nil {
+		return false
+	}
+	select {
+	case <-p.peerClosed:
+		return true
+	default:
+	}
+	if !p.IsConnected() {
 		return false
 	}
 	deadline := time.Now().Add(3 * time.Second)

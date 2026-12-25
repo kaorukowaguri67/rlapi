@@ -21,7 +21,7 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 	handler := adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Query().Get("view") == "1" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'")
 			io.WriteString(w, nightbotAdminPage)
 			return
 		}
@@ -107,8 +107,14 @@ func nightbotAdminRoute(method string, params url.Values) (string, string, bool)
 }
 
 const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Nightbot controls</title><h1>Nightbot controls</h1><a href="/auth/manage">Authentication settings</a>
-<section><h2>Dedicated Epic account</h2><p id="egs-status">Checking authorization…</p>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0c101b"><title>Nightbot • Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#0c101b;--panel:#151b2b;--line:#293349;--text:#f1f4fa;--muted:#a6b1c6;--accent:#b9a4ff;--green:#6ee7b7;--amber:#ffcc80;--red:#ff9caa}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}a{color:var(--accent);text-underline-offset:3px}button,input,select{font:inherit}button,input,select{border:1px solid var(--line);border-radius:10px}button{min-height:44px;padding:9px 15px;background:#242d43;color:var(--text);font-weight:650;cursor:pointer}button:hover{background:#35415b}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}input:not([type=checkbox]),select{display:block;width:100%;min-height:44px;margin:5px 0 0;background:#101626;color:var(--text);padding:9px 12px}input[type=checkbox]{accent-color:#a78bfa;width:19px;height:19px;vertical-align:middle;margin-right:9px}label{display:block;color:var(--muted);font-weight:500}h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.045em;line-height:1.1}h2{font-size:19px;letter-spacing:-.025em}h3{font-size:15px;margin-top:16px}p{color:var(--muted);margin-top:8px}header{max-width:1120px;margin:auto;padding:30px max(18px,env(safe-area-inset-left)) 20px}header .eyebrow{color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;margin-bottom:9px}nav{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}nav a{border:1px solid var(--line);border-radius:9px;padding:9px 13px;text-decoration:none;color:var(--text)}main{max-width:1120px;margin:auto;padding:0 max(18px,env(safe-area-inset-left)) calc(28px + env(safe-area-inset-bottom))}section,.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin:0 0 16px;scroll-margin-top:16px}.layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}.layout>section{margin-bottom:0}.layout{margin-bottom:16px}form{display:grid;gap:13px;margin-top:15px}fieldset{padding:0;border:0;min-width:0;display:grid;gap:14px}legend{font-size:19px;font-weight:720;margin-bottom:12px}fieldset label{padding:10px 0;border-bottom:1px solid var(--line);color:var(--text)}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.primary,#egs-test,#egs-review,#egs-confirm{background:#ab94f7;color:#161125;border-color:transparent}.primary:hover,#egs-test:hover,#egs-review:hover{background:#c9b8ff}#egs-disconnect{color:var(--red)}.state{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#101626;color:var(--muted);font-weight:650}.state[data-tone=good]{color:var(--green);border-color:#245b4b}.state[data-tone=warn]{color:var(--amber);border-color:#805a2d}.state[data-tone=bad]{color:var(--red);border-color:#713948}.state-note{font-size:13px;margin-bottom:12px}.status-banner{position:sticky;bottom:0;z-index:2;background:#202940;border:1px solid var(--line);padding:12px 14px;border-radius:12px;color:var(--text);box-shadow:0 5px 25px #0005}.status-banner:empty{display:none}details{border:1px solid var(--line);border-radius:12px;padding:13px;margin-top:14px}summary{cursor:pointer;font-weight:650}details[open] summary{margin-bottom:12px}ul{margin:10px 0;padding-left:20px;color:var(--muted)}#commands-list,#channels-list,#command-channels{list-style:none;padding:0;display:grid;gap:7px}#commands-list li,#channels-list li,#command-channels li{background:#101626;border:1px solid var(--line);border-radius:10px;padding:10px}#commands-list li:has(button){padding:0}#commands-list button{width:100%;text-align:left;background:#101626;border:0;font-weight:500}#commands-list button[aria-pressed=true]{outline:2px solid var(--accent);color:var(--accent)}.inventory{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.notice{font-size:13px;color:var(--muted)}[hidden]{display:none!important}button{touch-action:manipulation}
+@media(max-width:720px){.layout,.inventory{grid-template-columns:1fr}section,.panel{padding:16px;border-radius:14px}header{padding-top:24px}nav a{flex:1;text-align:center}.actions button{flex:1}input:not([type=checkbox]),select{font-size:16px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style><body><header><div class="eyebrow">RLAPI / Owner access</div><h1>Nightbot administration</h1><p>Dedicated account · command policies · usage</p><nav aria-label="Administration"><a href="#account">Account</a><a href="#service">Service</a><a href="#inventory">Commands</a><a href="#channel-panel">Channels</a></nav></header><main><div class="layout">
+<section id="account"><h2>Dedicated Epic account</h2><p id="egs-status" class="state" role="status">Checking authorization…</p><p id="egs-note" class="state-note"></p><div class="actions"><button id="egs-test" type="button">Test connection</button><button id="egs-refresh" type="button">Refresh status</button><button id="egs-disconnect" type="button">Disconnect</button></div><details id="egs-link-panel"><summary>Link or change Epic account</summary>
 <p>Epic may automatically select the account already signed in to your browser.</p>
 <p><a href="https://www.epicgames.com/id/logout" target="_blank" rel="noopener noreferrer">1. Sign out of Epic to switch accounts</a><br>
 <a href="https://www.epicgames.com/id/login" target="_blank" rel="noopener noreferrer">2. Sign in with your dedicated Nightbot account</a><br>
@@ -119,32 +125,26 @@ const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <div id="egs-confirmation" hidden><p id="egs-preview"></p>
 <p>Confirm only if this is your dedicated Nightbot account. This replaces the currently linked Nightbot account.</p>
 <button id="egs-confirm" type="button">Confirm and link</button> <button id="egs-cancel" type="button">Cancel</button></div>
-<button id="egs-test" type="button">Test Connection</button> <button id="egs-disconnect" type="button">Disconnect</button></section>
-<form id="controls"><fieldset disabled><legend>Service switches</legend>
+</details></section>
+<section id="service"><h2>Service availability</h2><p id="service-state" class="state" role="status">Loading switches…</p><form id="controls"><fieldset disabled><legend>Service switches</legend>
 <label><input type="checkbox" name="generator"> Public command generator</label><br>
 <label><input type="checkbox" name="personal"> Personal Nightbot service</label><br>
 <label><input type="checkbox" name="public"> Public Nightbot service</label><br>
 <label><input type="checkbox" name="emergency"> Emergency shutdown</label><br>
-<button>Save switches</button></fieldset></form>
-<form id="classification"><label>Command token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
-<label><input type="checkbox" name="owner"> Personal command</label><button>Save classification</button></form>
-<section><h2>Command inventory</h2>
-<p>Channel identities are reported by Nightbot and are not independent proof of ownership. Raw command tokens are never displayed.</p>
-<button id="commands-refresh">Refresh</button> <button id="commands-prev">Previous</button> <button id="commands-next">Next</button>
-<p id="commands-page"></p><ul id="commands-list"></ul>
+<button class="primary">Save switches</button></fieldset></form></section></div>
+<section id="inventory"><h2>Command inventory</h2><p class="notice">Channel identities are reported by Nightbot, not verified ownership. Raw tokens are never displayed.</p><div class="inventory"><div><div class="actions"><button id="commands-refresh">Refresh</button> <button id="commands-prev">Previous</button> <button id="commands-next">Next</button></div><p id="commands-page"></p><ul id="commands-list"></ul><h3>Selected command channels</h3><ul id="command-channels"></ul></div><div><h3>Manage selected command</h3><p id="selection-note">Select a command to populate its policy forms.</p><details><summary>Personal classification</summary><form id="classification"><label>Command token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
+<label><input type="checkbox" name="owner"> Personal command</label><button>Save classification</button></form></details><details open><summary>Command state</summary>
 <form id="command-state"><label>Token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
 <label>State <select name="state"><option value="active">Reactivate</option><option value="suspended">Suspend</option><option value="revoked">Permanently revoke</option></select></label>
 <label>Suspension minutes (blank = indefinite) <input name="minutes" type="number" min="1" max="43200"></label>
-<label>Reason <input name="reason" maxlength="180"></label><button>Save state</button></form>
+<label>Reason <input name="reason" maxlength="180"></label><button>Save state</button></form></details><details><summary>Custom alias</summary>
 <form id="command-alias"><label>Token hash <input name="token_hash" required pattern="[a-f0-9]{64}"></label>
-<label>Alias <input name="alias" required pattern="[a-z0-9_-]{3,32}"></label><button>Save alias</button></form>
-<h3>Selected command channels</h3><ul id="command-channels"></ul>
-<h3>All reported channels</h3><button id="channels-refresh">Refresh</button> <button id="channels-prev">Previous</button> <button id="channels-next">Next</button><p id="channels-page"></p><ul id="channels-list"></ul>
-<form id="account-policy"><h3>Player restrictions and VIP policy</h3>
+<label>Alias <input name="alias" required pattern="[a-z0-9_-]{3,32}"></label><button>Save alias</button></form></details><details><summary>Player restrictions and VIP policy</summary>
+<form id="account-policy">
 <label>Platform <select name="platform"><option value="epic">Epic</option><option value="steam">Steam</option></select></label>
 <label>Account ID <input name="id" required></label>
-<label><input name="restricted" type="checkbox"> Restricted</label><label><input name="vip" type="checkbox"> VIP</label><button>Save policy</button></form></section>
-<p id="status" role="status"></p>
+<label><input name="restricted" type="checkbox"> Restricted</label><label><input name="vip" type="checkbox"> VIP</label><button>Save policy</button></form></details></div></div></section>
+<section id="channel-panel"><h2>Reported channels</h2><div class="actions"><button id="channels-refresh">Refresh</button> <button id="channels-prev">Previous</button> <button id="channels-next">Next</button></div><p id="channels-page"></p><ul id="channels-list"></ul></section><p id="status" class="status-banner" role="status"></p></main>
 <script>
 const form=document.querySelector('#controls'), status=document.querySelector('#status');
 const fields=[...form.querySelectorAll('input')], fieldset=form.querySelector('fieldset');
@@ -157,7 +157,7 @@ async function request(path, payload) {
  }
  return response.json();
 }
-let egsNonce='', egsBusy=false, egsPending=false;
+let egsNonce='', egsBusy=false, egsPending=false, egsLocked=true, egsLinked=false;
 const egsForm=document.querySelector('#egs'), egsCode=document.querySelector('#egs-code');
 const egsReview=document.querySelector('#egs-review'), egsConfirm=document.querySelector('#egs-confirm');
 const egsCancel=document.querySelector('#egs-cancel'), egsDisconnect=document.querySelector('#egs-disconnect');
@@ -165,26 +165,36 @@ const egsConfirmation=document.querySelector('#egs-confirmation'), egsPreview=do
 function updateEgsControls(){
  egsForm.hidden=egsPending;
  egsConfirmation.hidden=!egsPending;
- egsReview.disabled=egsBusy;
- egsCode.disabled=egsBusy;
+ egsReview.disabled=egsBusy||egsLocked;
+ egsCode.disabled=egsBusy||egsLocked;
  egsConfirm.disabled=egsBusy;
  egsCancel.disabled=egsBusy;
- egsDisconnect.disabled=egsBusy||egsPending;
- document.querySelector("#egs-test").disabled=egsBusy||egsPending;
+ egsDisconnect.disabled=egsBusy||egsPending||egsLocked||!egsLinked;
+ document.querySelector("#egs-test").disabled=egsBusy||egsPending||egsLocked||!egsLinked;
+ document.querySelector("#egs-refresh").disabled=egsBusy||egsPending;
 }
 async function loadEgs(){
  const data=await request('/auth/nightbot/egs');
  egsNonce=data.nonce;
- document.querySelector('#egs-status').textContent='Status: '+data.status+(data.account_id?' — Account ID: '+data.account_id:'');
+ const state=document.querySelector('#egs-status'),note=document.querySelector('#egs-note');
+ egsLocked=!['linked','connected','unlinked'].includes(data.status);
+ egsLinked=['linked','connected'].includes(data.status);
+ const labels={linked:'Account linked',connected:'Session connected',unlinked:'No account linked',lease_busy:'Session busy — retry shortly',recovery_required:'Recovery required — session lock retained'};
+ state.textContent=labels[data.status]||'Unknown state';
+ state.dataset.tone=egsLocked?'warn':egsLinked?'good':'';
+ note.textContent=data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'Another session owns the credential slot. Refresh after '+data.store.remaining_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id:'Link a separate Epic account to start.';
  document.querySelector('#egs-link').href=data.authorization_url;
+ updateEgsControls();
 }
 egsBusy=true;updateEgsControls();
-loadEgs().catch(error=>document.querySelector('#egs-status').textContent=error.message).finally(()=>{egsBusy=false;updateEgsControls();});
+function refreshEgs(){egsBusy=true;egsLocked=true;updateEgsControls();return loadEgs().catch(error=>{document.querySelector('#egs-status').textContent=error.message;document.querySelector('#egs-status').dataset.tone='bad';document.querySelector('#egs-note').textContent='Could not verify credential store status. No changes made.';}).finally(()=>{egsBusy=false;updateEgsControls();});}
+refreshEgs();
+document.querySelector('#egs-refresh').onclick=refreshEgs;
 async function submitEgs(action,code=''){
  if(egsBusy)return;
  egsBusy=true;updateEgsControls();
  try{
-  if(action==='preview'||action==='disconnect'||action==='test')await loadEgs();
+  if(action==='preview'||action==='disconnect'||action==='test'){await loadEgs();if(egsLocked)throw Error('Session unavailable. See account status.');}
   const data=await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});
   if(action==='preview'){
    egsNonce=data.nonce;
@@ -194,7 +204,7 @@ async function submitEgs(action,code=''){
    return;
   }
   if(action==='test'){
-   status.textContent='Connection successful. Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'');
+   status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+(data.session_released?' · Session closed safely.':' · Session closure unverified; recovery required.');
    await loadEgs();
    return;
   }
@@ -205,7 +215,7 @@ async function submitEgs(action,code=''){
  }catch(error){
   egsPending=false;
   egsPreview.textContent='';
-  status.textContent=error.message.includes('(409)')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message;
+  status.textContent=error.message.startsWith('Account conflict')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message;
   await loadEgs().catch(()=>{});
  }finally{
   egsCode.value='';egsBusy=false;updateEgsControls();
@@ -216,14 +226,16 @@ document.querySelector('#egs-test').onclick=()=>submitEgs('test');
 egsConfirm.onclick=()=>submitEgs('confirm');
 egsCancel.onclick=()=>submitEgs('cancel');
 egsDisconnect.onclick=()=>{if(window.confirm('Disconnect the dedicated Nightbot Epic account?'))submitEgs('disconnect');};
+function renderService(data){const node=document.querySelector('#service-state');node.textContent=data.emergency?'Emergency shutdown active':data.public||data.personal||data.generator?'Service features enabled':'Service paused';node.dataset.tone=data.emergency?'warn':data.public||data.personal?'good':'';}
 request('/auth/nightbot').then(data=>{
+ renderService(data);
  for(const field of fields)field.checked=!!data[field.name];
  fieldset.disabled=false;
 }).catch(error=>status.textContent=error.message);
 form.onsubmit=async event=>{
  event.preventDefault();
  fieldset.disabled=true;
- try{await request('/auth/nightbot',Object.fromEntries(fields.map(field=>[field.name,field.checked])));status.textContent='Switches saved.';}
+ try{const data=Object.fromEntries(fields.map(field=>[field.name,field.checked]));await request('/auth/nightbot',data);renderService(await request('/auth/nightbot'));status.textContent='Switches saved.';}
  catch(error){status.textContent=error.message;}
  finally{fieldset.disabled=false;}
 };
@@ -245,6 +257,8 @@ const rows=(id,items,render)=>{
 let commandPage=0,channelPage=0,selectedHash='';
 async function selectCommand(item){
  selectedHash=item.token_hash;
+ byId('selection-note').textContent='Selected: '+(item.alias||item.player_name||item.player_id);
+ for(const button of byId('commands-list').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.hash===selectedHash));
  for(const id of ['classification','command-state','command-alias'])byId(id).elements.token_hash.value=selectedHash;
  byId('classification').elements.owner.checked=!!item.owner_token;
  byId('account-policy').elements.platform.value=item.player_platform;
@@ -263,7 +277,7 @@ async function loadCommands(page=commandPage){
   const button=document.createElement('button');button.type='button';
   button.textContent=(c.alias?c.alias+' — ':'')+(c.player_name||c.player_id)+' · '+c.state+' · '+c.use_count+' uses · '+c.reported_channel_count+' channels · last '+formatTime(c.last_used_at);
   if(c.suspended_until)button.textContent+=' · until '+formatTime(c.suspended_until);
-  button.onclick=()=>selectCommand(c).catch(reportError);li.append(button);
+  button.dataset.hash=c.token_hash;button.setAttribute('aria-pressed',String(c.token_hash===selectedHash));button.onclick=()=>selectCommand(c).catch(reportError);li.append(button);
  });
 }
 async function loadChannels(page=channelPage){
@@ -289,4 +303,4 @@ byId('account-policy').onsubmit=async e=>{
  try{await request(adminPath+'account',{platform:f.platform.value,id:f.id.value.trim(),restricted:f.restricted.checked,vip:f.vip.checked});status.textContent='Account policy saved.';await loadCommands();}catch(e){reportError(e);}
 };
 loadCommands().catch(reportError);loadChannels().catch(reportError);
-</script></html>`
+</script></body></html>`

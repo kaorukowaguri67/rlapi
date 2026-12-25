@@ -223,6 +223,15 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			}
 			bot.Unlock()
 			if err != nil {
+				state, statusErr := readNightbotStoreStatus(r.Context())
+				if statusErr == nil && (state.Armed == 1 || state.Remaining > 0) {
+					status := "lease_busy"
+					if state.Armed == 1 && state.Remaining == 0 {
+						status = "recovery_required"
+					}
+					json.NewEncoder(w).Encode(map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state})
+					return
+				}
 				http.Error(w, "Credential store unavailable", 503)
 				return
 			}
@@ -295,6 +304,13 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				return
 			}
 			defer release()
+			// An owner test should not leave an otherwise unused socket open.
+			defer func() {
+				if bot.lease != nil {
+					bot.invalidate()
+				}
+				bot.retry = time.Time{}
+			}()
 			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 			defer cancel()
 			stop := context.AfterFunc(bot.lease.ctx, cancel)
@@ -310,7 +326,15 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Connected; no valid competitive playlist evidence", 503)
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"status": "connected", "verified_playlists": count})
+			released := bot.invalidate()
+			if released {
+				bot.retry = time.Time{}
+			}
+			status := "verified"
+			if !released {
+				status = "recovery_required"
+			}
+			json.NewEncoder(w).Encode(map[string]any{"status": status, "verified_playlists": count, "session_released": released})
 			return
 		}
 		var token *rlapi.TokenResponse

@@ -17,7 +17,7 @@ function fixture(t) {
  const env={NIGHTBOT_DB:db,NIGHTBOT_CREDENTIAL_STORE_KEY:key};
  function client(id,fence){
    return (action,body,secret=key)=>{
-     const method=['GET','POST','DELETE'].includes(action)?action:'PATCH';
+     const method=action==='status'?'GET':['GET','POST','DELETE'].includes(action)?action:'PATCH';
      const headers={Authorization:'Bearer '+secret,'Nightbot-Owner':id.repeat(64),'Nightbot-Fence':String(fence),'Nightbot-Action':action};
      return preview.fetch(new Request('https://stage.example/internal/nightbot-credentials',{method,headers,body}),env);
    };
@@ -73,6 +73,10 @@ test('expired in-flight authentication or socket requires verified recovery',asy
  for(const action of ['renew','release','DELETE','POST'])
    assert.equal((await a(action,action==='POST'?'old':undefined)).status,409);
  assert.equal((await b('acquire')).status,409);
+ const status=await (await b('status')).json();
+ assert.deepEqual(status,{configured:1,armed:1,fence:1,remaining_seconds:0});
+ assert.equal((await b('status',undefined,'bad')).status,401);
+ assert.equal((await b('acquire')).status,409); // diagnosis never unlocks
  sql.exec("UPDATE nightbot_credentials SET armed=0 WHERE fence=1 AND expires<=unixepoch()");
  assert.equal((await b('acquire')).status,200);
  sql.exec('DROP TABLE nightbot_credentials');
