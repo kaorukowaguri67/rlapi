@@ -67,6 +67,9 @@ type DeviceAuthResponse struct {
 
 // Persistent Epic Account Device Auth credentials.
 type EpicDeviceAuth struct {
+    // Nightbot-only marker: avoid repeated device creation when Epic rejects it.
+    NightbotDeviceAttempted bool `json:"nightbot_device_attempted,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 	AccountID   string `json:"account_id"`
 	DeviceID    string `json:"device_id"`
 	DeviceSecret string `json:"device_secret"`
@@ -74,6 +77,7 @@ type EpicDeviceAuth struct {
 
 // EGS provides Epic Games authentication.
 type EGS struct {
+	sessionContext context.Context
 	client *http.Client
 }
 
@@ -148,22 +152,25 @@ func (e *EGS) CreateDeviceAuth(
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, fmt.Errorf("device auth request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > 128*1024 {
+		return nil, fmt.Errorf("Epic device credential response exceeds 128 KiB")
+	}
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, fmt.Errorf(
 			"device auth creation failed: %s: %s",
 			resp.Status,
-			string(body),
+			redactOAuthErrorBody(body),
 		)
 	}
 
@@ -177,12 +184,15 @@ func (e *EGS) CreateDeviceAuth(
 		return nil, err
 	}
 
+	if !strings.EqualFold(result.AccountID, accountID) {
+		return nil, fmt.Errorf("Epic returned mismatched device account identity")
+	}
 	if result.DeviceID == "" || result.Secret == "" {
 		return nil, fmt.Errorf("Epic returned incomplete device credentials")
 	}
 
 	return &EpicDeviceAuth{
-		AccountID:    accountID,
+		AccountID:    result.AccountID,
 		DeviceID:     result.DeviceID,
 		DeviceSecret: result.Secret,
 	}, nil
@@ -256,7 +266,7 @@ func (e *EGS) requestToken(params map[string]string) (*TokenResponse, error) {
 
 	req.Header.Set("Authorization", "Basic "+auth)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}
@@ -302,7 +312,7 @@ func (e *EGS) GetExchangeCode(accessToken string) (string, error) {
 	req.Header.Set("Authorization", "bearer "+accessToken)
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return "", err
 	}
@@ -385,7 +395,7 @@ func (e *EGS) requestEOSTokenContext(ctx context.Context, params map[string]stri
 	req.Header.Set("Authorization", "Basic "+auth)
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +442,7 @@ func (e *EGS) AuthenticateWithDevice() (*DeviceAuthResponse, error) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +522,7 @@ func (e *EGS) RevokeEOSToken(accessToken string) error {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", egsUserAgent)
 
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(sessionRequest(req, e.sessionContext))
 	if err != nil {
 		return err
 	}
