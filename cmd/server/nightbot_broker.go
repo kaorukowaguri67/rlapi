@@ -21,6 +21,7 @@ type nightbotBroker struct {
 	sync.Mutex
 	session        nightbotSession
 	retry          time.Time
+	reauthRequired bool
 	directoryToken string
 	lease          *botLease
 	idle           *time.Timer
@@ -76,6 +77,42 @@ func exchangeBotAccess(e botIssuer, t *rlapi.TokenResponse, account, primary str
 	return cfg, t.AccessToken, nil
 }
 
+// Persist the returned credential before using it. A lost write response is
+// reconciled by reading the exact stored credential while the same fence owns it.
+func persistBotCredential(l *botLease, credential *rlapi.EpicDeviceAuth) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if !l.check("renew") {
+			return errNightbotStore
+		}
+		_, _ = l.request("POST", "", credential)
+		saved, err := l.request("GET", "", nil)
+		if err == nil && saved != nil && *saved == *credential {
+			return nil
+		}
+	}
+	return errNightbotStore
+}
+
+type botDeviceCreator interface {
+	botIssuer
+	CreateDeviceAuth(string, string) (*rlapi.EpicDeviceAuth, error)
+}
+
+func tryDurableNightbot(e botDeviceCreator, t *rlapi.TokenResponse, primary string) (*rlapi.EpicDeviceAuth, nightbotAccountConfig, string, error) {
+	if t == nil || !nbEpicID.MatchString(primary) || !nbEpicID.MatchString(t.AccountID) || strings.EqualFold(t.AccountID, primary) || t.AccessToken == "" {
+		return nil, nightbotAccountConfig{}, "", unavailable
+	}
+	d, err := e.CreateDeviceAuth(t.AccessToken, t.AccountID)
+	if err != nil || d == nil || !strings.EqualFold(d.AccountID, t.AccountID) || !validStoredNightbotCredential(*d) || d.RefreshToken != "" {
+		return nil, nightbotAccountConfig{}, "", unavailable
+	}
+	cfg, token, err := issueBotCredentials(e, *d, primary)
+	if err != nil {
+		return nil, nightbotAccountConfig{}, "", err
+	}
+	return d, cfg, token, nil
+}
+
 func (b *nightbotBroker) invalidate() bool {
 	released := true
 	if b.idle != nil {
@@ -102,8 +139,9 @@ func (b *nightbotBroker) scheduleDrain() {
 		b.Lock()
 		defer b.Unlock()
 		if b.idle == timer {
-			b.invalidate()
-			b.retry = time.Time{}
+			if b.invalidate() {
+				b.retry = time.Time{}
+			}
 		}
 	})
 	b.idle = timer
@@ -111,7 +149,7 @@ func (b *nightbotBroker) scheduleDrain() {
 
 func (b *nightbotBroker) ready(primary string) bool {
 	if b.lease != nil {
-		if b.lease.check("renew") && b.session.rpc.IsConnected() &&
+		if b.lease.check("renew") && b.session.rpc != nil && b.session.rpc.IsConnected() &&
 			time.Now().Add(30*time.Second).Before(b.session.expiresAt) &&
 			nbEpicID.MatchString(primary) && !strings.EqualFold(primary, b.session.accountID) {
 			return true
@@ -119,7 +157,7 @@ func (b *nightbotBroker) ready(primary string) bool {
 		b.invalidate()
 		return false
 	}
-	if time.Now().Before(b.retry) {
+	if b.reauthRequired || time.Now().Before(b.retry) {
 		return false
 	}
 	l, err := acquireBotLease()
@@ -138,20 +176,30 @@ func (b *nightbotBroker) ready(primary string) bool {
 		var refreshed *rlapi.TokenResponse
 		refreshed, err = egs.AuthenticateWithRefreshToken(device.RefreshToken)
 		if err != nil || refreshed == nil || !strings.EqualFold(refreshed.AccountID, device.AccountID) || refreshed.RefreshToken == "" {
+			if err != nil && invalidRefresh(err) {
+				b.reauthRequired = true
+				log.Print("Nightbot saved refresh credential rejected by Epic; relink required")
+			}
 			err = errors.New("refresh_authentication")
 		} else {
-			rotated := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, RefreshToken: refreshed.RefreshToken}
-			if !l.check("renew") {
-				return false
-			}
-			if _, err = l.request("POST", "", rotated); err == nil {
-				var saved *rlapi.EpicDeviceAuth
-				saved, err = l.request("GET", "", nil)
-				if err == nil && (saved == nil || *saved != *rotated) {
-					err = errNightbotStore
+			// Keep the fresh refresh token before an optional device-auth
+			// upgrade. A rejected device creation must never destroy working auth.
+			attemptDevice := !device.NightbotDeviceAttempted
+			rotated := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, RefreshToken: refreshed.RefreshToken, NightbotDeviceAttempted: true}
+			err = persistBotCredential(l, rotated)
+			if err == nil && attemptDevice {
+				durable, deviceCfg, deviceToken, deviceErr := tryDurableNightbot(egs, refreshed, primary)
+				if deviceErr == nil {
+					err = persistBotCredential(l, durable)
+					if err == nil {
+						cfg, token = deviceCfg, deviceToken
+						log.Print("Nightbot persistent device authentication verified and saved")
+					}
+				} else {
+					log.Print("Nightbot persistent device auth unavailable; retained refreshed credential")
 				}
 			}
-			if err == nil {
+			if err == nil && cfg.AccessToken == "" {
 				cfg, token, err = exchangeBotAccess(egs, refreshed, device.AccountID, primary)
 			}
 		}
@@ -219,7 +267,12 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 		bot.Unlock()
 	}
 	if !bot.ready(primary) {
+		reauth := bot.reauthRequired
 		done()
+		if reauth {
+			http.Error(w, "Epic credential expired or revoked; relink required", 503)
+			return
+		}
 		http.Error(w, "Nightbot unavailable", 503)
 		return nil, false
 	}

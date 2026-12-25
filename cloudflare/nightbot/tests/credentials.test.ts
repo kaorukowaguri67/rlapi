@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import preview from '../preview.js';
 
-function fixture(t) {
+function fixture(t, automatic=false) {
  const sql=new DatabaseSync(':memory:');
  for(const migration of ['0009_credentials','0010_session']){
    sql.exec(readFileSync(new URL('../migrations/'+migration+'.sql',import.meta.url),'utf8'));
@@ -14,7 +14,7 @@ function fixture(t) {
    bind(...args){params=args;return this},async first(){return stmt.get(...params)}
  }}};
  const key='x'.repeat(32);
- const env={NIGHTBOT_DB:db,NIGHTBOT_CREDENTIAL_STORE_KEY:key};
+ const env={NIGHTBOT_DB:db,NIGHTBOT_CREDENTIAL_STORE_KEY:key,NIGHTBOT_BOUNDED_RECOVERY:automatic};
  function client(id,fence){
    return (action,body,secret=key)=>{
      const method=action==='status'?'GET':['GET','POST','DELETE'].includes(action)?action:'PATCH';
@@ -74,7 +74,7 @@ test('expired in-flight authentication or socket requires verified recovery',asy
    assert.equal((await a(action,action==='POST'?'old':undefined)).status,409);
  assert.equal((await b('acquire')).status,409);
  const status=await (await b('status')).json();
- assert.deepEqual(status,{configured:1,armed:1,fence:1,remaining_seconds:0});
+ assert.deepEqual(status,{configured:1,armed:1,fence:1,remaining_seconds:0,retry_after_seconds:0,automatic_recovery:0});
  assert.equal((await b('status',undefined,'bad')).status,401);
  assert.equal((await b('acquire')).status,409); // diagnosis never unlocks
  sql.exec("UPDATE nightbot_credentials SET armed=0 WHERE fence=1 AND expires<=unixepoch()");
@@ -82,4 +82,30 @@ test('expired in-flight authentication or socket requires verified recovery',asy
  sql.exec('DROP TABLE nightbot_credentials');
  for(const action of ['acquire','renew','release','GET','DELETE'])
    assert.equal((await b(action)).status,503);
+});
+
+test('isolated restart recovers after cooldown without changing credentials, and rejects stale owners',async t=>{
+ const {sql,client,expire}=fixture(t,true);
+ const a=client('a',1),b=client('b',2),c=client('c',2);
+ assert.equal((await a('acquire')).status,200);
+ assert.equal((await a('POST','bmV3')).status,204);
+ assert.equal((await a('arm')).status,204);
+ assert.equal((await b('acquire')).status,409);
+ expire();
+ const state=await (await b('status')).json();
+ assert.equal(state.automatic_recovery,1);assert.equal(state.armed,1);
+ assert.ok(state.retry_after_seconds>0&&state.retry_after_seconds<=120);
+ assert.equal((await b('acquire')).status,409);
+ sql.exec("UPDATE nightbot_credentials SET expires=unixepoch()-119");
+ assert.equal((await b('acquire')).status,409);
+ sql.exec("UPDATE nightbot_credentials SET expires=unixepoch()-86400*365");
+ const responses=await Promise.all([b('acquire'),c('acquire')]);
+ assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+ const winner=responses[0].status===200?b:c;
+ assert.equal((await winner('status')).status,200);
+ assert.deepEqual(await (await winner('GET')).json(),{ciphertext:'bmV3'});
+ for(const action of ['renew','arm','release','GET','DELETE','POST'])
+   assert.equal((await a(action,action==='POST'?'old':undefined)).status,409);
+ assert.equal((await winner('arm')).status,204);
+ assert.equal((await winner('release')).status,204);
 });

@@ -129,6 +129,8 @@ type nightbotStoreStatus struct {
 	Armed      int   `json:"armed"`
 	Fence      int64 `json:"fence"`
 	Remaining  int64 `json:"remaining_seconds"`
+	RetryAfter int64 `json:"retry_after_seconds"`
+	Automatic  int   `json:"automatic_recovery"`
 }
 
 func readNightbotStoreStatus(ctx context.Context) (nightbotStoreStatus, error) {
@@ -152,7 +154,7 @@ func readNightbotStoreStatus(ctx context.Context) (nightbotStoreStatus, error) {
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1025))
-	if err != nil || resp.StatusCode != 200 || len(raw) > 1024 || json.Unmarshal(raw, &state) != nil || state.Armed < 0 || state.Armed > 1 || state.Configured < 0 || state.Configured > 1 || state.Remaining < 0 || state.Remaining > 60 || state.Fence < 0 {
+	if err != nil || resp.StatusCode != 200 || len(raw) > 1024 || json.Unmarshal(raw, &state) != nil || state.Armed < 0 || state.Armed > 1 || state.Configured < 0 || state.Configured > 1 || state.Remaining < 0 || state.Remaining > 60 || state.Fence < 0 || state.Automatic < 0 || state.Automatic > 1 || state.RetryAfter < 0 || state.RetryAfter > 180 {
 		return state, errNightbotStore
 	}
 	return state, nil

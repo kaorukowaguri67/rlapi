@@ -321,3 +321,35 @@ func TestNightbotExpiredArmedStatusIsReadOnly(t *testing.T) {
 		t.Fatalf("wrong diagnostic: %d %s", out.Code, out.Body.String())
 	}
 }
+
+func TestNightbotRotatedCredentialReconcilesLostWriteResponse(t *testing.T) {
+	t.Setenv("NIGHTBOT_ADMIN_ORIGIN", "https://staging.example")
+	t.Setenv("NIGHTBOT_CREDENTIAL_STORE_KEY", strings.Repeat("k", 32))
+	t.Setenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	old := bridgeClient.Transport
+	defer func() { bridgeClient.Transport = old }()
+	var stored string
+	writes := 0
+	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response, error) {
+		switch r.Method {
+		case "PATCH":
+			return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader(""))}, nil
+		case "POST":
+			writes++
+			data, _ := io.ReadAll(r.Body)
+			stored = string(data)
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("lost acknowledgement"))}, nil
+		case "GET":
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ciphertext":"` + stored + `"}`))}, nil
+		}
+		t.Fatal("unexpected HTTP method")
+		return nil, nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l := &botLease{owner: strings.Repeat("a", 64), fence: "1", ctx: ctx, cancel: cancel, deadline: time.Now().Add(time.Minute)}
+	d := &rlapi.EpicDeviceAuth{AccountID: strings.Repeat("b", 32), RefreshToken: "rotated", NightbotDeviceAttempted: true}
+	if err := persistBotCredential(l, d); err != nil || writes != 1 {
+		t.Fatalf("lost acknowledgement not recovered: %v writes=%d", err, writes)
+	}
+}

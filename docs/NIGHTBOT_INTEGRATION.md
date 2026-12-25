@@ -252,10 +252,18 @@ stop on bridge loss. A quiet socket drains after 45 seconds or during shutdown.
 Only a normal peer Close reply permits clean socket handoff. A local close,
 duplicate login, timeout or expired lease cannot establish upstream logout.
 
-An unarmed crash recovers after expiry. An armed crash or ambiguous login
-blocks automatic takeover. Stop **all** old processes, prevent restarts,
-verify the provider has terminated the old session and any pending login,
-and revoke credentials if needed. If uncertain leave the slot blocked.
+An unarmed crash recovers after expiry. The signed standalone dedicated
+Worker permits a single atomic takeover after the 60-second lease expires
+plus a 120-second safety cooldown. It advances the fence and clears the armed
+flag without changing ciphertext. Old owners cannot renew, use or overwrite
+the store. This does not prove upstream logout: a stale provider session may
+still cause a rejected login; the broker backs off and never uses the primary
+account as fallback. A new request (or owner diagnostic) connects on demand,
+including after a free-tier sleep. The non-standalone Worker retains the strict
+manual interlock. Public serving remains disabled until live staging evidence
+is accepted. For manual recovery of a strict lock, stop **all** old processes,
+prevent restarts, verify the provider has terminated the old session and any
+pending login, and revoke credentials if needed. If uncertain leave it blocked.
 In the isolated database inspect only `fence,armed,expires,unixepoch()` from
 `nightbot_credentials WHERE id=1`. After confirmation bind the observed
 generation to the following statement and require exactly one returned row.
@@ -279,3 +287,11 @@ linked environment groups. In Render select rlapi-nightbot → Environment and
 remove any production environment group. Under Settings → Build & Deploy,
 select feature/optional-nightbot-selfhost and leave auto-deploy off. For standalone staging, use the
 [setup guide](./standalone-setup.md). Access is optional.
+
+A successful refresh is encrypted and read back before use. The broker attempts
+a persistent device credential upgrade once per linked refresh credential when
+Epic permits creation and verified device login; otherwise the rotated refresh
+credential remains authoritative. Neither mechanism is guaranteed perpetual:
+Epic may expire or revoke credentials, and a provider-side rotation lost before
+any durable write may require owner reauthorization. No passwords or tokens are
+logged.

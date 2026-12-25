@@ -84,7 +84,8 @@ func (l *botLease) attach(rpc *rlapi.PsyNetRPC) bool {
 	return true
 }
 
-// Never clear the durable interlock after an uncertain upstream outcome.
+// Clean handoff releases immediately. An uncertain outcome leaves the durable
+// armed interlock for the isolated Worker to expire through its cooldown.
 func (l *botLease) finish(clean bool) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
