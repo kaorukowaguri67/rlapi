@@ -70,3 +70,41 @@ func TestNightbotDirectory(t *testing.T) {
 		}
 	}
 }
+
+type fakeDurableIssuer struct {
+	fakeBotIssuer
+	fail     bool
+	mismatch bool
+}
+
+func (f *fakeDurableIssuer) CreateDeviceAuth(_ string, account string) (*rlapi.EpicDeviceAuth, error) {
+	if f.fail {
+		return nil, unavailable
+	}
+	if f.mismatch {
+		account = strings.Repeat("3", 32)
+	}
+	return &rlapi.EpicDeviceAuth{AccountID: account, DeviceID: "device", DeviceSecret: "secret"}, nil
+}
+func TestNightbotDurableCredentialUpgrade(t *testing.T) {
+	primary := strings.Repeat("1", 32)
+	dedicated := strings.Repeat("2", 32)
+	f := &fakeDurableIssuer{fakeBotIssuer: fakeBotIssuer{id: dedicated, end: time.Now().Add(time.Hour).Format(time.RFC3339)}}
+	token := &rlapi.TokenResponse{AccountID: dedicated, AccessToken: "access", RefreshToken: "refresh"}
+	d, cfg, dir, err := tryDurableNightbot(f, token, primary)
+	if err != nil || d == nil || d.AccountID != dedicated || cfg.AccountID != dedicated || dir == "" {
+		t.Fatal("valid persistent device rejected")
+	}
+	f.fail = true
+	if d, _, _, err = tryDurableNightbot(f, token, primary); err == nil || d != nil {
+		t.Fatal("failed creation accepted")
+	}
+	f.fail = false
+	f.mismatch = true
+	if d, _, _, err = tryDurableNightbot(f, token, primary); err == nil || d != nil {
+		t.Fatal("mismatched device accepted")
+	}
+	if d, _, _, err = tryDurableNightbot(f, token, dedicated); err == nil || d != nil {
+		t.Fatal("primary identity accepted")
+	}
+}

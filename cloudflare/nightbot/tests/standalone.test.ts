@@ -19,7 +19,7 @@ test('clean standalone install authorizes signed requests without Access', async
    async batch(stmts){return stmts.map(stmt=>stmt.run());}
  };
  const secret = 'a'.repeat(64);
- const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,ADMIN_API_KEY:'c'.repeat(64),NIGHTBOT_ENABLED:'true'};
+ const env = {NIGHTBOT_DB:db,AUTH_BRIDGE_SECRET:secret,ADMIN_API_KEY:'c'.repeat(64),NIGHTBOT_CREDENTIAL_STORE_KEY:'d'.repeat(64),NIGHTBOT_ENABLED:'true'};
  const url = new URL('https://new-install.example/internal/adapter-nonce');
  const call = (method, headers, body, target=url) => standalone.fetch(new Request(target,{method,headers,body}),env);
  try {
@@ -46,6 +46,18 @@ test('clean standalone install authorizes signed requests without Access', async
    assert.equal((await call('POST',headers,body)).status,204);
    assert.equal((await call('POST',headers,body)).status,429);
    assert.equal((await call('POST',await signedHeaders('POST',url,secret,body),body)).status,429);
+   // Exercise the actual standalone signed path, not just the credential helper.
+   sql.exec("UPDATE nightbot_credentials SET armed=1,expires=unixepoch()-121,fence=54,ciphertext='bmV3'");
+   const target=new URL('/internal/nightbot-credentials',url);
+   const time=String(Math.floor(Date.now()/1000)),nonce='e'.repeat(32),owner='f'.repeat(64);
+   const enc=new TextEncoder(),hex=bytes=>Buffer.from(bytes).toString('hex');
+   const hash=hex(await crypto.subtle.digest('SHA-256',enc.encode('')));
+   const macKey=await crypto.subtle.importKey('raw',enc.encode(env.NIGHTBOT_CREDENTIAL_STORE_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+   const sig=hex(await crypto.subtle.sign('HMAC',macKey,enc.encode(JSON.stringify(['PATCH',target.pathname,time,nonce,owner,'','acquire',hash]))));
+   const acquire=await call('PATCH',{'X-RL-Time':time,'X-RL-Nonce':nonce,'X-RL-Signature':sig,'Nightbot-Owner':owner,'Nightbot-Action':'acquire'},undefined,target);
+   assert.equal(acquire.status,200);
+   assert.deepEqual(await acquire.json(),{fence:55});
+   assert.deepEqual({...sql.prepare('SELECT armed,ciphertext FROM nightbot_credentials WHERE id=1').get()},{armed:0,ciphertext:'bmV3'});
    sql.exec('DROP TABLE nightbot_request_nonces');
    assert.equal((await call('POST',await signedHeaders('POST',url,secret,body),body)).status,503);
  } finally {sql.close();}

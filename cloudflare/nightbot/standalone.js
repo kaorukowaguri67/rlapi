@@ -50,7 +50,7 @@ export default {
       const admitted = await admit(request, env.NIGHTBOT_DB, secret);
       if (admitted instanceof Response) response = admitted;
       else if (path === "/internal/adapter-nonce") response = await claimAdapterNonce(admitted, env.NIGHTBOT_DB);
-      else response = await preview.fetch(admitted, env, ctx);
+      else response = await preview.fetch(admitted, path === "/internal/nightbot-credentials" ? {...env, NIGHTBOT_BOUNDED_RECOVERY:true} : env, ctx);
     } else {
       response = await preview.fetch(request, {...env, SIGNED_ADAPTERS: "true"}, ctx);
     }

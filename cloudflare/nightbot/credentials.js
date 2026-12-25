@@ -12,6 +12,10 @@ export async function handleNightbotCredentials(request, env) {
       }
       if (!env.NIGHTBOT_DB) return new Response("Unavailable", {status:503});
       try {
+        // Only the isolated standalone adapter opts into bounded recovery.
+        // A cooldown is a retry policy, not a claim of provider logout.
+        const automatic = env.NIGHTBOT_BOUNDED_RECOVERY === true;
+        const cooldown = automatic ? 120 : 0;
         const db = env.NIGHTBOT_DB;
         const owner = request.headers.get("Nightbot-Owner") || "";
         const fence = request.headers.get("Nightbot-Fence") || "";
@@ -22,17 +26,22 @@ export async function handleNightbotCredentials(request, env) {
         // Signed read-only diagnostic: never returns ciphertext, owner or account ID.
         if (request.method === "GET" && action === "status") {
           const row = await db.prepare(`SELECT CASE WHEN length(ciphertext)>0 THEN 1 ELSE 0 END AS configured,
-            armed, fence, MAX(0,expires-unixepoch()) AS remaining_seconds
-            FROM nightbot_credentials WHERE id=1`).first();
+            armed, fence, MAX(0,expires-unixepoch()) AS remaining_seconds,
+            CASE WHEN armed=1 AND ?=1 THEN MAX(0,expires+?-unixepoch()) ELSE MAX(0,expires-unixepoch()) END AS retry_after_seconds,
+            ? AS automatic_recovery
+            FROM nightbot_credentials WHERE id=1`).bind(+automatic,cooldown,+automatic).first();
           return row ? json(row) : new Response("Unavailable",{status:503});
         }
         if (request.method === "GET" && !owner) return conflict();
         if (!/^[a-f0-9]{64}$/.test(owner)) return conflict();
         if (request.method === "PATCH" && action === "acquire") {
-          // An expired timer alone cannot prove a prior socket or login ended.
+          // Atomically fence every stale owner. Armed crashes get an additional
+          // cooldown, but only in the isolated dedicated-account deployment.
           const row = await db.prepare(`UPDATE nightbot_credentials
-            SET owner=?, fence=fence+1, expires=unixepoch()+60
-            WHERE id=1 AND expires<=unixepoch() AND armed=0 RETURNING fence`).bind(owner).first();
+            SET owner=?, fence=fence+1, expires=unixepoch()+60, armed=0
+            WHERE id=1 AND expires<=unixepoch()
+              AND (armed=0 OR (?=1 AND expires+?<=unixepoch()))
+            RETURNING fence`).bind(owner,+automatic,cooldown).first();
           return row ? json(row) : conflict();
         }
         if (!/^[1-9][0-9]*$/.test(fence)) return conflict();

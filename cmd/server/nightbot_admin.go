@@ -152,12 +152,12 @@ async function request(path, payload) {
  const response=await fetch(path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{});
  if(!response.ok){
   const detail=(await response.text()).trim();
-  const allowed=['Credential store unavailable','Nightbot lease unavailable','Primary identity unavailable','Authorization failed','Account verification failed','Account conflict','Authorization expired','Credential verification failed','Authorization or device verification failed','Live stats unavailable','Nightbot unavailable','Nightbot busy','Invalid request','Forbidden','Unavailable'];
+  const allowed=['Credential store unavailable','Epic credential expired or revoked; relink required','Nightbot lease unavailable','Primary identity unavailable','Authorization failed','Account verification failed','Account conflict','Authorization expired','Credential verification failed','Authorization or device verification failed','Live stats unavailable','Nightbot unavailable','Nightbot busy','Invalid request','Forbidden','Unavailable'];
   throw Error((allowed.includes(detail)?detail:'Nightbot controls unavailable')+' ('+response.status+')');
  }
  return response.json();
 }
-let egsNonce='', egsBusy=false, egsPending=false, egsLocked=true, egsLinked=false;
+let egsNonce='', egsBusy=false, egsPending=false, egsLocked=true, egsLinked=false, egsRefreshTimer;
 const egsForm=document.querySelector('#egs'), egsCode=document.querySelector('#egs-code');
 const egsReview=document.querySelector('#egs-review'), egsConfirm=document.querySelector('#egs-confirm');
 const egsCancel=document.querySelector('#egs-cancel'), egsDisconnect=document.querySelector('#egs-disconnect');
@@ -177,13 +177,18 @@ async function loadEgs(){
  const data=await request('/auth/nightbot/egs');
  egsNonce=data.nonce;
  const state=document.querySelector('#egs-status'),note=document.querySelector('#egs-note');
- egsLocked=!['linked','connected','unlinked'].includes(data.status);
+ egsLocked=!['linked','connected','unlinked','reauthorization_required'].includes(data.status);
  egsLinked=['linked','connected'].includes(data.status);
- const labels={linked:'Account linked',connected:'Session connected',unlinked:'No account linked',lease_busy:'Session busy — retry shortly',recovery_required:'Recovery required — session lock retained'};
+ const labels={linked:'Account linked',connected:'Session connected',unlinked:'No account linked',reauthorization_required:'Epic authorization expired — link again',lease_busy:'Session busy — retry shortly',recovering:'Recovering automatically',recovery_required:'Recovery required — session lock retained'};
  state.textContent=labels[data.status]||'Unknown state';
- state.dataset.tone=egsLocked?'warn':egsLinked?'good':'';
- note.textContent=data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'Another session owns the credential slot. Refresh after '+data.store.remaining_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id:'Link a separate Epic account to start.';
+ state.dataset.tone=egsLocked||data.status==='reauthorization_required'?'warn':egsLinked?'good':'';
+ note.textContent=data.status==='reauthorization_required'?'Epic rejected the saved credential. A new authorization is required.':data.status==='recovering'?'The dedicated connection closed unexpectedly. Saved credentials are retained. Nightbot can retry after '+data.store.retry_after_seconds+' seconds; no account relink needed unless Epic rejects the credential.':data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'Another session owns the credential slot. Refresh after '+data.store.remaining_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id+' · '+(data.credential_type==='device'?'Persistent device auth':'Refresh token'):'Link a separate Epic account to start.';
  document.querySelector('#egs-link').href=data.authorization_url;
+ clearTimeout(egsRefreshTimer);
+ if(data.status==='recovering'||data.status==='lease_busy'){
+  const seconds=data.store?.retry_after_seconds||data.store?.remaining_seconds||1;
+  egsRefreshTimer=setTimeout(()=>{if(!egsBusy&&!egsPending)refreshEgs();},Math.max(3000,Math.min(15000,seconds*1000)));
+ }
  updateEgsControls();
 }
 egsBusy=true;updateEgsControls();
@@ -204,7 +209,7 @@ async function submitEgs(action,code=''){
    return;
   }
   if(action==='test'){
-   status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+(data.session_released?' · Session closed safely.':' · Session closure unverified; recovery required.');
+   status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+(data.session_released?' · Session closed safely.':' · Session closure unverified; the isolated service will retry after its cooldown.');
    await loadEgs();
    return;
   }
