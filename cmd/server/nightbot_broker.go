@@ -271,7 +271,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 		done()
 		if reauth {
 			http.Error(w, "Epic credential expired or revoked; relink required", 503)
-			return
+			return nil, false
 		}
 		http.Error(w, "Nightbot unavailable", 503)
 		return nil, false
