@@ -19,6 +19,13 @@ export async function handleNightbotCredentials(request, env) {
         const conflict = () => new Response("Lease unavailable", {status:409});
         const ok = () => new Response(null, {status:204});
         const json = row => Response.json(row, {headers:{"Cache-Control":"no-store"}});
+        // Signed read-only diagnostic: never returns ciphertext, owner or account ID.
+        if (request.method === "GET" && action === "status") {
+          const row = await db.prepare(`SELECT CASE WHEN length(ciphertext)>0 THEN 1 ELSE 0 END AS configured,
+            armed, fence, MAX(0,expires-unixepoch()) AS remaining_seconds
+            FROM nightbot_credentials WHERE id=1`).first();
+          return row ? json(row) : new Response("Unavailable",{status:503});
+        }
         if (request.method === "GET" && !owner) return conflict();
         if (!/^[a-f0-9]{64}$/.test(owner)) return conflict();
         if (request.method === "PATCH" && action === "acquire") {

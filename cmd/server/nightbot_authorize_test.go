@@ -286,3 +286,38 @@ func TestVerifiedDiagnosticPlaylists(t *testing.T) {
 		})
 	}
 }
+
+func TestNightbotExpiredArmedStatusIsReadOnly(t *testing.T) {
+	t.Setenv("WEBADMIN_PASSWORD", "owner-password")
+	t.Setenv("NIGHTBOT_ADMIN_ORIGIN", "https://staging.example")
+	t.Setenv("NIGHTBOT_CREDENTIAL_STORE_KEY", strings.Repeat("k", 32))
+	t.Setenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	previous := bridgeClient.Transport
+	defer func() { bridgeClient.Transport = previous }()
+	calls := 0
+	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 && r.Header.Get("Nightbot-Action") == "acquire" {
+			return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader("Lease unavailable"))}, nil
+		}
+		if calls == 2 && r.Method == "GET" && r.Header.Get("Nightbot-Action") == "status" && r.Header.Get("Nightbot-Owner") == "" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"configured":1,"armed":1,"fence":54,"remaining_seconds":0}`))}, nil
+		}
+		t.Fatalf("unexpected request %s %s", r.Method, r.Header.Get("Nightbot-Action"))
+		return nil, nil
+	})
+	mux := http.NewServeMux()
+	registerNightbotAuthorization(mux, &App{})
+	req := httptest.NewRequest("GET", "https://site.example/auth/nightbot/egs", nil)
+	out := httptest.NewRecorder()
+	mux.ServeHTTP(out, req)
+	if out.Code != 401 || calls != 0 {
+		t.Fatal("unauthorized status reached store")
+	}
+	req.SetBasicAuth("owner", "owner-password")
+	out = httptest.NewRecorder()
+	mux.ServeHTTP(out, req)
+	if out.Code != 200 || !strings.Contains(out.Body.String(), `"status":"recovery_required"`) || !strings.Contains(out.Body.String(), `"fence":54`) || calls != 2 {
+		t.Fatalf("wrong diagnostic: %d %s", out.Code, out.Body.String())
+	}
+}

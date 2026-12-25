@@ -122,3 +122,38 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 func validStoredNightbotCredential(d rlapi.EpicDeviceAuth) bool {
 	return nbEpicID.MatchString(d.AccountID) && ((d.RefreshToken != "" && len(d.RefreshToken) <= 4096 && d.DeviceID == "" && d.DeviceSecret == "") || (d.RefreshToken == "" && d.DeviceID != "" && d.DeviceSecret != ""))
 }
+
+// A diagnostic never reads credentials or acquires a new session slot.
+type nightbotStoreStatus struct {
+	Configured int   `json:"configured"`
+	Armed      int   `json:"armed"`
+	Fence      int64 `json:"fence"`
+	Remaining  int64 `json:"remaining_seconds"`
+}
+
+func readNightbotStoreStatus(ctx context.Context) (nightbotStoreStatus, error) {
+	var state nightbotStoreStatus
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	base := strings.TrimRight(os.Getenv("NIGHTBOT_ADMIN_ORIGIN"), "/")
+	key := os.Getenv("NIGHTBOT_CREDENTIAL_STORE_KEY")
+	if _, err := bridgeOrigin(base); err != nil || len(key) < 32 || key == os.Getenv("AUTH_BRIDGE_SECRET") || key == os.Getenv("NIGHTBOT_ADMIN_API_KEY") || key == os.Getenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY") {
+		return state, errNightbotStore
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/internal/nightbot-credentials", nil)
+	if err != nil {
+		return state, errNightbotStore
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Nightbot-Action", "status")
+	resp, err := bridgeClient.Do(req)
+	if err != nil {
+		return state, errNightbotStore
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1025))
+	if err != nil || resp.StatusCode != 200 || len(raw) > 1024 || json.Unmarshal(raw, &state) != nil || state.Armed < 0 || state.Armed > 1 || state.Configured < 0 || state.Configured > 1 || state.Remaining < 0 || state.Remaining > 60 || state.Fence < 0 {
+		return state, errNightbotStore
+	}
+	return state, nil
+}

@@ -76,19 +76,21 @@ func exchangeBotAccess(e botIssuer, t *rlapi.TokenResponse, account, primary str
 	return cfg, t.AccessToken, nil
 }
 
-func (b *nightbotBroker) invalidate() {
+func (b *nightbotBroker) invalidate() bool {
+	released := true
 	if b.idle != nil {
 		b.idle.Stop()
 		b.idle = nil
 	}
 	if b.lease != nil {
 		clean := b.session.rpc != nil && b.session.rpc.Drain()
-		b.lease.finish(clean)
+		released = b.lease.finish(clean)
 		b.lease = nil
 	}
 	b.session.close()
 	b.directoryToken = ""
 	b.retry = time.Now().Add(time.Minute)
+	return released
 }
 
 func (b *nightbotBroker) scheduleDrain() {
