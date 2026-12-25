@@ -2186,6 +2186,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
    app.mu.Unlock()
   }
  }()
+ if standalone { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }

@@ -109,3 +109,34 @@ test('isolated restart recovers after cooldown without changing credentials, and
  assert.equal((await winner('arm')).status,204);
  assert.equal((await winner('release')).status,204);
 });
+
+test('shared error-specific quarantine survives restart and never lets old owner write',async t=>{
+ const {sql,client}=fixture(t,true);
+ const a=client('a',1),b=client('b',2);
+ assert.equal((await a('acquire')).status,200);
+ assert.equal((await a('POST','bmV3')).status,204);
+ assert.equal((await a('arm')).status,204);
+ assert.equal((await a('defer_duplicate')).status,204);
+ const state=await (await b('status')).json();
+ assert.equal(state.armed,1);
+ assert.ok(state.retry_after_seconds>=299 && state.retry_after_seconds<=300);
+ for(const action of ['renew','release','arm','POST','DELETE','defer_network'])
+  assert.equal((await a(action,action==='POST'?'old':undefined)).status,409);
+ assert.equal((await b('acquire')).status,409);
+ sql.exec("UPDATE nightbot_credentials SET expires=unixepoch()-121");
+ assert.equal((await b('acquire')).status,200);
+ assert.deepEqual(await (await b('GET')).json(),{ciphertext:'bmV3'});
+ assert.equal((await b('defer_rate')).status,204);
+ const next=await (await b('status')).json();
+ assert.equal(next.armed,0);
+ assert.ok(next.retry_after_seconds>=119 && next.retry_after_seconds<=120);
+ assert.equal((await client('c',3)('acquire')).status,409);
+});
+
+test('non-isolated store does not accept automatic backoff actions',async t=>{
+ const {client}=fixture(t);
+ const a=client('a',1);
+ assert.equal((await a('acquire')).status,200);
+ assert.equal((await a('defer_duplicate')).status,409);
+ assert.equal((await a('release')).status,204);
+});

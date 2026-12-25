@@ -21,6 +21,7 @@ import (
 )
 
 var errNightbotStore = errors.New("Nightbot credential store unavailable")
+var errNightbotLeaseBusy = errors.New("Nightbot session ownership unavailable")
 
 func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) (*rlapi.EpicDeviceAuth, error) {
 	if l == nil {
@@ -72,6 +73,9 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 		return nil, errNightbotStore
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict && action == "acquire" {
+		return nil, errNightbotLeaseBusy
+	}
 	if resp.StatusCode >= 400 {
 		log.Printf("Nightbot store rejected: method=%s action=%s status=%d", method, action, resp.StatusCode)
 	}
@@ -154,7 +158,7 @@ func readNightbotStoreStatus(ctx context.Context) (nightbotStoreStatus, error) {
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1025))
-	if err != nil || resp.StatusCode != 200 || len(raw) > 1024 || json.Unmarshal(raw, &state) != nil || state.Armed < 0 || state.Armed > 1 || state.Configured < 0 || state.Configured > 1 || state.Remaining < 0 || state.Remaining > 60 || state.Fence < 0 || state.Automatic < 0 || state.Automatic > 1 || state.RetryAfter < 0 || state.RetryAfter > 180 {
+	if err != nil || resp.StatusCode != 200 || len(raw) > 1024 || json.Unmarshal(raw, &state) != nil || state.Armed < 0 || state.Armed > 1 || state.Configured < 0 || state.Configured > 1 || state.Remaining < 0 || state.Remaining > 600 || state.Fence < 0 || state.Automatic < 0 || state.Automatic > 1 || state.RetryAfter < 0 || state.RetryAfter > 720 {
 		return state, errNightbotStore
 	}
 	return state, nil

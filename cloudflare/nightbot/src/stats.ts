@@ -80,7 +80,7 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
  const cached=await db.prepare('SELECT payload,expires_at,stale_until FROM stats_cache WHERE platform=? AND player_id=?').bind(platform,id).first<CacheRow>();
  const read=()=>cached?validateStats(JSON.parse(cached.payload)):null;
  if(cached && cached.expires_at>n) {try{return {values:read()!,stale:false};}catch{}}
- if(config.waitUntil&&cached&&cached.stale_until>n){
+ if(config.waitUntil&&cached&&cached.stale_until>Math.floor(Date.now()/1000)){
   try {
    const values=read()!;
    config.waitUntil(refresh().catch(()=>{}));
@@ -90,7 +90,7 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
  return refresh();
  async function refresh():Promise<{values:Stats;stale:boolean}>{
  if(!config.url||!config.key) {
-  if(cached&&cached.stale_until>n) {try{return {values:read()!,stale:true};}catch{}}
+  if(cached&&cached.stale_until>Math.floor(Date.now()/1000)) {try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Stats provider not configured');
  }
  let url:URL;
@@ -103,11 +103,11 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
  try {
   lease=await db.prepare("INSERT INTO stats_refresh_leases(platform,player_id,owner,expires_at) VALUES(?,?,?,?) ON CONFLICT(platform,player_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE stats_refresh_leases.expires_at<=? RETURNING owner").bind(platform,id,owner,n+12,n).first<{owner:string}>();
  }catch{
-  if(cached&&cached.stale_until>n){try{return {values:read()!,stale:true};}catch{}}
+  if(cached&&cached.stale_until>Math.floor(Date.now()/1000)){try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Refresh coordination unavailable');
  }
  if(lease?.owner!==owner) {
-  if(cached&&cached.stale_until>n){try{return {values:read()!,stale:true};}catch{}}
+  if(cached&&cached.stale_until>Math.floor(Date.now()/1000)){try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Stats refresh in progress');
  }
  let slot:number|null=null;
@@ -135,7 +135,7 @@ export async function getStats(db:D1Database,platform:string,id:string,config:{u
   }catch{/* Serve the verified result even when cache persistence is unavailable. */}
   return {values,stale:false};
  }catch{
-  if(cached&&cached.stale_until>n){try{return {values:read()!,stale:true};}catch{}}
+  if(cached&&cached.stale_until>Math.floor(Date.now()/1000)){try{return {values:read()!,stale:true};}catch{}}
   throw new StatsUnavailable('Stats temporarily unavailable');
  }finally{if(timer!==null)clearTimeout(timer);if(slot!==null){try{await releaseUpstreamSlot(db,slot,owner);}catch{/* Slot expires automatically. */}}try{await db.prepare('DELETE FROM stats_refresh_leases WHERE platform=? AND player_id=? AND owner=?').bind(platform,id,owner).run();}catch{/* Lease expires automatically. */}}
 }

@@ -200,6 +200,37 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				return
 			}
 			nightbotAuthorization.reset(value)
+			if app.standalone {
+				state, err := readNightbotStoreStatus(r.Context())
+				if err != nil {
+					http.Error(w, "Credential store unavailable", 503)
+					return
+				}
+				data := map[string]any{"nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state}
+				status := "unlinked"
+				if state.Configured == 1 {
+					status = "linked"
+				}
+				if state.RetryAfter > 0 {
+					status = "recovering"
+				}
+				if bot.TryLock() {
+					if state.Configured == 1 && bot.lease != nil && bot.lease.ctx.Err() == nil && bot.session.rpc != nil && bot.session.rpc.IsConnected() {
+						status = "connected"
+					}
+					if bot.reauthRequired {
+						status = "reauthorization_required"
+					}
+					data["failure"] = bot.failure
+					data["last_verified"] = bot.lastVerified
+					data["credential_type"] = bot.credentialType
+					data["account_id"] = bot.credentialAccount
+					bot.Unlock()
+				}
+				data["status"] = status
+				json.NewEncoder(w).Encode(data)
+				return
+			}
 			bot.Lock()
 			l := bot.lease
 			connected := l != nil
@@ -222,6 +253,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				err = unavailable
 			}
 			reauth := bot.reauthRequired
+			failure, retry, lastVerified := bot.failure, bot.retry, bot.lastVerified
 			bot.Unlock()
 			if err != nil {
 				state, statusErr := readNightbotStoreStatus(r.Context())
@@ -233,7 +265,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 							status = "recovering"
 						}
 					}
-					json.NewEncoder(w).Encode(map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state})
+					json.NewEncoder(w).Encode(map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state, "failure": failure, "last_verified": lastVerified})
 					return
 				}
 				http.Error(w, "Credential store unavailable", 503)
@@ -249,7 +281,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			if reauth {
 				status = "reauthorization_required"
 			}
-			data := map[string]string{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL()}
+			data := map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "failure": failure, "last_verified": lastVerified, "retry_at": retry}
 			if device != nil {
 				data["account_id"] = device.AccountID
 				data["credential_type"] = "device"
@@ -315,12 +347,6 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				return
 			}
 			defer release()
-			// An owner test should not leave an otherwise unused socket open.
-			defer func() {
-				if bot.lease != nil {
-					bot.invalidate()
-				}
-			}()
 			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 			defer cancel()
 			stop := context.AfterFunc(bot.lease.ctx, cancel)
@@ -336,16 +362,9 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Connected; no valid competitive playlist evidence", 503)
 				return
 			}
-			released := bot.invalidate()
-			if released {
-				bot.retry = time.Time{}
-			}
-			status := "verified"
-			if !released {
-				status = "recovering"
-			}
-			log.Printf("Nightbot live diagnostic: verified_playlists=%d session_released=%t", count, released)
-			json.NewEncoder(w).Encode(map[string]any{"status": status, "verified_playlists": count, "session_released": released})
+			bot.lastVerified = time.Now()
+			log.Printf("Nightbot live diagnostic: verified_playlists=%d session_reused=true", count)
+			json.NewEncoder(w).Encode(map[string]any{"status": "verified", "verified_playlists": count, "session_reused": true})
 			return
 		}
 		var token *rlapi.TokenResponse
@@ -433,6 +452,11 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Credential store unavailable", 503)
 				return
 			}
+			bot.failure = ""
+			bot.lastVerified = time.Time{}
+			bot.credentialType = ""
+			bot.credentialAccount = ""
+			bot.retry = time.Time{}
 			bot.reauthRequired = false
 			json.NewEncoder(w).Encode(map[string]string{"status": "unlinked"})
 			return
@@ -481,8 +505,15 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			http.Error(w, "Credential verification failed", 503)
 			return
 		}
+		bot.failure = ""
+		bot.lastVerified = time.Time{}
 		bot.reauthRequired = false
 		bot.retry = time.Time{}
+		bot.credentialAccount = device.AccountID
+		bot.credentialType = "device"
+		if device.RefreshToken != "" {
+			bot.credentialType = "refresh"
+		}
 		json.NewEncoder(w).Encode(map[string]string{"status": "linked"})
 	})
 	mux.HandleFunc("GET /auth/nightbot/egs", handler)
