@@ -1002,6 +1002,15 @@ func adminOnly(next http.HandlerFunc) http.HandlerFunc {
             http.Error(w, "Same-origin administration required", http.StatusForbidden)
             return
         }
+        // Unified admin requests use an explicit same-origin intent header. Legacy Basic auth stays supported.
+        if r.Header.Get("X-RL-Admin") == "1" {
+            if !adminAPIAuthorized(r) {
+                writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Admin session required"})
+                return
+            }
+            next(w, r)
+            return
+        }
         got,want:=sha256.Sum256([]byte(password)),sha256.Sum256([]byte(expected))
         if expected == "" || !ok || subtle.ConstantTimeCompare(got[:],want[:])!=1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rocket League API"`)
@@ -1462,7 +1471,7 @@ func debugAuthorized(r *http.Request) bool {
 }
 func ownerDashboardOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !debugAuthorized(r) {
+		if !debugAuthorized(r) && !adminAPIAuthorized(r) {
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Owner sign-in required"})
 			return
@@ -1630,6 +1639,7 @@ func main() {
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
+	registerAdmin(mux)
 	if err := registerBeta(mux); err != nil {
 		log.Printf("Dark Crimson beta unavailable: %v", err)
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
@@ -1872,7 +1882,7 @@ func main() {
   writeJSON(w,200,data)
  }))
 	mux.HandleFunc("GET /debug/performance",func(w http.ResponseWriter,r *http.Request){
-	 if !debugAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
+	 if !debugAuthorized(r) && !adminAPIAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
 	 writeJSON(w,http.StatusOK,perfSnapshot(app))
 	})
 	healthGameBuild, _ := rlapi.NewPsyNet().GetVersion()
@@ -1892,18 +1902,10 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"online": true, "authenticated": connected, "game_build": healthGameBuild})
 	})
 
-	mux.HandleFunc("GET /auth/manage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	mux.HandleFunc("GET /auth/manage", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
-		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Epic authentication recovery</title><style>body{font:16px system-ui;background:#10131b;color:#f5f5f5;max-width:560px;margin:40px auto;padding:20px}button{padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#a6c8ff}</style><h1>Epic authentication recovery</h1><p>Use the same Epic account as the existing API. Keep this page open until authorization completes.</p><button id="start">1. Start authorization</button><div id="verification"></div><button id="complete" disabled>2. Complete authorization</button><button id="status">Check status</button><pre id="result" role="status"></pre><script>
-const result=document.getElementById('result'),complete=document.getElementById('complete'),verification=document.getElementById('verification');
-async function request(path,method='GET'){try{const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||('HTTP '+r.status));return data}catch(e){result.textContent=String(e);return null}}
-document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const d=await request('/auth/start');if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
-complete.onclick=async()=>{complete.disabled=true;const d=await request('/auth/complete','POST');if(d)result.textContent=JSON.stringify(d,null,2)+'\\nTap Check status after a few seconds.'};
-document.getElementById('status').onclick=async()=>{const d=await request('/auth/status');if(d)result.textContent=JSON.stringify(d,null,2)};
-</script></html>`)
-	}))
+		http.Redirect(w, r, "/admin#authentication", http.StatusSeeOther)
+	})
 
 	mux.HandleFunc("GET /auth/start", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
