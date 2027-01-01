@@ -30,6 +30,10 @@ jobs:
             if [ -z "$(gofmt -l "$file")" ]; then
               continue
             fi
+            # Show the precise formatter diff for actionable CI diagnostics.
+            if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null || [ -z "$(git show "origin/$BASE_REF:$file" | gofmt -d)" ]; then
+              gofmt -d "$file"
+            fi
             # Legacy unformatted files are tracked separately. New files
             # and files that were formatted at the merge base must stay clean.
             if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null; then
