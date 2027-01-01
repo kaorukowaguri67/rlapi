@@ -1,6 +1,14 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
+  const themes = {bw:"#050505",kaoruko:"#24151e",naruto:"#030303",purple:"#0d0913"};
+  function syncTheme() {
+    let theme = "purple";
+    try { const value = localStorage.getItem("rlTheme"); if (Object.hasOwn(themes,value)) theme = value; } catch {}
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content",themes[theme]);
+  }
+  syncTheme(); window.addEventListener("storage", event => { if (event.key === "rlTheme") syncTheme(); });
   const human = value => value == null || value === "" ? "Unknown" : String(value).replaceAll("_", " ");
   const stamp = value => {
     if (!value || String(value).startsWith("0001-")) return "—";
@@ -100,9 +108,9 @@
   $("auth-status").addEventListener("click", () => authAction(authStatus));
   const num = value => typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "—";
   function renderPerf(data) {
-    const seconds = Number(data.uptime_seconds);
+    const seconds = data.uptime_seconds;
     text("overview-uptime", Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds / 3600) + "h " + Math.floor(seconds % 3600 / 60) + "m" : "—");
-    text("overview-memory", typeof data.runtime_sys_bytes === "number" ? (data.runtime_sys_bytes / 1048576).toFixed(1) + " MiB" : "—");
+    text("overview-memory", typeof data.runtime_sys_bytes === "number" && Number.isFinite(data.runtime_sys_bytes) && data.runtime_sys_bytes >= 0 ? (data.runtime_sys_bytes / 1048576).toFixed(1) + " MiB" : "—");
     text("overview-requests", num(data.requests)); text("overview-errors", "Server errors: " + num(data.server_errors));
     raw("diagnostic-raw", data);
   }
@@ -137,6 +145,16 @@
       notice("theme-status", "Theme unlocks revoked.", "good");
     }, "theme-status");
   });
+  async function nightbotCapabilities() {
+    const button = $("load-nightbot");
+    button.disabled = true;
+    try {
+      const capability = await request("/admin/capabilities");
+      const ready = capability.nightbot_available === true;
+      text("nightbot-state", ready ? "Configured. Load controls to check the dedicated Epic session and service switches." : "Not configured on this installation.");
+      button.disabled = !ready || !!$("nightbot-container").querySelector("iframe");
+    } catch (error) { text("nightbot-state", "Configuration unavailable: " + error.message); }
+  }
   $("load-nightbot").addEventListener("click", () => {
     if ($("nightbot-container").querySelector("iframe")) return;
     const frame = document.createElement("iframe"); frame.title = "Nightbot account and service controls"; frame.src = "/admin/nightbot";
@@ -145,7 +163,7 @@
   $("logout").addEventListener("click", () => busy($("logout"), async () => {
     await request("/admin/logout", "POST"); location.replace("/admin");
   }));
-  async function refreshTab(tab) {
+  async function refreshTab(tab, force = false) {
     const token = ++generation; notice("page-status");
     let tasks = [];
     if (tab === "overview") tasks = [authStatus(), perf()];
@@ -154,7 +172,8 @@
     else if (tab === "settings") tasks = [perf()];
     else if (tab === "nightbot") {
       const frame = $("nightbot-container").querySelector("iframe");
-      if (frame) frame.src = "/admin/nightbot";
+      if (!frame) await nightbotCapabilities();
+      else if (force) frame.src = "/admin/nightbot";
       return;
     }
     const results = await Promise.allSettled(tasks);
@@ -170,7 +189,7 @@
     for (const el of tabs) if (el.dataset.tab === tab) {el.setAttribute("aria-current","page"); text("page-title",el.textContent);} else el.removeAttribute("aria-current");
     refreshTab(tab);
   }
-  $("refresh").addEventListener("click", () => busy($("refresh"), () => refreshTab(current)));
+  $("refresh").addEventListener("click", () => busy($("refresh"), () => refreshTab(current, true)));
   window.addEventListener("hashchange", navigate);
   navigate();
 })();

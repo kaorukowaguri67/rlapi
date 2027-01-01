@@ -7,8 +7,10 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -54,7 +56,7 @@ func adminAPIAuthorized(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/auth/start", "/auth/complete", "/auth/status",
+	case "/admin/capabilities", "/auth/start", "/auth/complete", "/auth/status", "/auth/nightbot", "/auth/nightbot/egs",
 		"/debug/performance", "/debug/collector-health", "/debug/history-integrity", "/debug/theme-resets":
 		return true
 	}
@@ -79,6 +81,11 @@ func serveAdminFile(w http.ResponseWriter, name, contentType string) {
 	_, _ = w.Write(data)
 }
 
+// The capability describes configured routing, not a successful Epic login.
+func adminNightbotAvailable() bool {
+	return sharedNightbotMode() && validateSharedNightbotConfig() == nil
+}
+
 func registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
 		if !adminSessionAuthorized(r) {
@@ -98,13 +105,29 @@ func registerAdmin(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /admin/login", adminLogin)
 	mux.HandleFunc("POST /admin/logout", adminLogout)
+	mux.HandleFunc("GET /admin/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		adminHeaders(w)
+		if !adminAPIAuthorized(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Admin session required"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"nightbot_available": adminNightbotAvailable()})
+	})
 	mux.HandleFunc("GET /admin/nightbot", func(w http.ResponseWriter, r *http.Request) {
 		adminHeaders(w)
 		if !adminSessionAuthorized(r) {
 			http.Error(w, "Admin session required", http.StatusUnauthorized)
 			return
 		}
-		http.Error(w, "Nightbot is not enabled in this release.", http.StatusServiceUnavailable)
+		if !adminNightbotAvailable() {
+			http.Error(w, "Nightbot is not configured on this instance.", http.StatusServiceUnavailable)
+			return
+		}
+		// Reuse the tested owner controls; the legacy standalone view is unchanged.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		page := strings.Replace(nightbotAdminPage, "headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{}", "headers:{'Content-Type':'application/json','X-RL-Admin':'1'},body:JSON.stringify(payload)}:{headers:{'X-RL-Admin':'1'}}", 1)
+		_, _ = io.WriteString(w, page)
 	})
 }
 

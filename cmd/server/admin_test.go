@@ -8,10 +8,8 @@ import (
 )
 
 func TestUnifiedAdminAccess(t *testing.T) {
+	sharedTestEnv(t)
 	t.Setenv("WEBADMIN_PASSWORD", "test-owner-password")
-	t.Setenv("NIGHTBOT_ENABLED", "true")
-	t.Setenv("NIGHTBOT_ADMIN_ORIGIN", "https://worker.example")
-	t.Setenv("NIGHTBOT_ADMIN_API_KEY", strings.Repeat("a", 64))
 	mux := http.NewServeMux()
 	registerAdmin(mux)
 	mux.HandleFunc("GET /auth/status", adminOnly(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
@@ -70,8 +68,21 @@ func TestUnifiedAdminAccess(t *testing.T) {
 			t.Errorf("%s %s: got %d want %d", tc.method, tc.path, w.Code, tc.status)
 		}
 	}
+	if w := call("GET", "/admin/capabilities", "", "", "1", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), `"nightbot_available":true`) {
+		t.Fatal("configured Nightbot capability missing")
+	}
+	if w := call("GET", "/admin/capabilities", "", "", "", cookie); w.Code != 401 {
+		t.Fatal("capabilities must require admin intent")
+	}
+	if w := call("GET", "/admin/nightbot", "", "", "", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "'X-RL-Admin':'1'") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+		t.Fatal("embedded Nightbot controls missing authenticated request header")
+	}
+	t.Setenv("NIGHTBOT_SHARED_INSTANCE", "false")
+	if w := call("GET", "/admin/capabilities", "", "", "1", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), `"nightbot_available":false`) {
+		t.Fatal("disabled Nightbot capability incorrect")
+	}
 	if w := call("GET", "/admin/nightbot", "", "", "", cookie); w.Code != 503 {
-		t.Fatal("Nightbot must remain inactive on production")
+		t.Fatal("disabled Nightbot controls exposed")
 	}
 	if w := call("POST", "/admin/logout", "", "https://api.example", "1", cookie); w.Code != 200 {
 		t.Fatal("logout failed")

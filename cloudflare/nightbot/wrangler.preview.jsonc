@@ -1,0 +1,23 @@
+{
+  "name": "rlapi-nightbot-preview",
+  "main": "preview.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "NIGHTBOT_ENABLED": "true",
+    "ENABLE_CREATION": "false",
+    "COMMAND_SERVING_ENABLED": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "NIGHTBOT_DB",
+      "database_name": "rlapi-nightbot-preview",
+      "database_id": "47a55afe-480a-4b5a-89ed-9257c6c30866",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}

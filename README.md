@@ -313,3 +313,6 @@ The WebSocket endpoint URL is returned by the authentication endpoint, it is cur
     - [Metrics/RecordMetrics v1](REQUESTS.md#metricsrecordmetrics-v1)
     - [Party/System](REQUESTS.md#partysystem)
     - [PsyPing](REQUESTS.md#psyping)
+
+For a standalone Free-tier installation with optional Nightbot and Cloudflare
+Access, see the [guided setup](docs/standalone-setup.md).

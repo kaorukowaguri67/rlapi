@@ -212,6 +212,7 @@ func currentSeason(now time.Time) string {
 }
 
 type App struct {
+	standalone bool
 	stopping atomic.Bool
  deviceAuthResult string
 	stats statsCache
@@ -420,7 +421,7 @@ type HistoricalPeak struct {
 	FirstRecordedAt string  `json:"first_recorded_at"`
 }
 
-var bridgeClient = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var bridgeClient = &http.Client{Transport: accessTransport{next: http.DefaultTransport}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func bridge(method, token string) (output []byte, resultErr error) {
  start:=time.Now();defer func(){dependencyResult("Cloudflare auth bridge",start,resultErr)}()
@@ -539,7 +540,7 @@ func (a *App) releaseRotationLockedContext(ctx context.Context) {
 func (a *App) acquireRotationLocked() error {
 	lease,err:=acquireCredentialLease()
 	if err!=nil {return err}
-	if lease.AccountID!="" && a.accountID!="" && lease.AccountID!=a.accountID {
+	if lease.AccountID!="" && ((a.accountID!="" && lease.AccountID!=a.accountID) || (sharedNightbotMode() && !strings.EqualFold(lease.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID"))))) {
 		releaseCredentialLease(lease.Lease)
 		return fmt.Errorf("saved Epic account mismatch")
 	}
@@ -695,7 +696,7 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 	if token == nil || token.RefreshToken == "" || token.AccessToken == "" || token.AccountID == "" {
 		return fmt.Errorf("Epic returned incomplete credentials")
 	}
-	if a.accountID != "" && token.AccountID != a.accountID {
+	if (a.accountID != "" && token.AccountID != a.accountID) || (sharedNightbotMode() && !strings.EqualFold(token.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID")))) {
 		return fmt.Errorf("Epic account mismatch")
 	}
 	if a.rpc != nil {
@@ -867,6 +868,9 @@ func (a *App) clearStatsRetryAfterReconnect() {
 }
 
 func (a *App) ensureAuthLocked() error {
+	if a.standalone {
+		return fmt.Errorf("primary authentication disabled in standalone mode")
+	}
 	if a.stopping.Load() { return fmt.Errorf("server shutting down") }
 	// Manual device authorization owns the token lifecycle until it finishes.
 	if a.authState == "awaiting_authorization" && time.Now().After(a.deviceDeadline) {
@@ -1629,17 +1633,35 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 }
 
 func main() {
+	standalone := os.Getenv("RLAPI_STANDALONE") == "true"
+	if standalone {
+		if err := validateStandaloneConfig(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if sharedNightbotMode() {
+		if err := validateSharedNightbotConfig(); err != nil { log.Fatal(err) }
+	}
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	app := &App{
-		egs:       rlapi.NewEGS(),
+		standalone: standalone,
 		authState: "not_authenticated",
 	}
-	go app.maintainAuth(lifecycle)
+	if !standalone {
+		app.egs = rlapi.NewEGS()
+		go app.maintainAuth(lifecycle)
+	}
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
-	registerAdmin(mux)
+	if !standalone { registerAdmin(mux) }
+	if standalone || sharedNightbotMode() {
+		registerNightbotIdentity(mux, app)
+		registerNightbotStats(mux, app)
+		registerNightbotAdmin(mux)
+		registerNightbotAuthorization(mux, app)
+	}
 	if err := registerBeta(mux); err != nil {
 		log.Printf("Dark Crimson beta unavailable: %v", err)
 		unavailable := func(w http.ResponseWriter, _ *http.Request) {
@@ -1714,7 +1736,7 @@ func main() {
 	}
 
 	registerPWA(mux, versionedHTML)
-	mux.HandleFunc("GET /", dashboardHandler)
+	mux.HandleFunc("GET /{$}", dashboardHandler)
 	mux.HandleFunc("GET /stats", dashboardHandler)
 	mux.HandleFunc("GET /debug", dashboardHandler)
 	mux.HandleFunc("GET /debug/test", dashboardHandler)
@@ -1902,6 +1924,7 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"online": true, "authenticated": connected, "game_build": healthGameBuild})
 	})
 
+	if !standalone {
 	mux.HandleFunc("GET /auth/manage", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, "/admin#authentication", http.StatusSeeOther)
@@ -1968,7 +1991,7 @@ func main() {
     app.authError="Device authorization failed: "+app.deviceAuthResult
     return
    }
-   if app.accountID!="" && token.AccountID!=app.accountID{
+   if (app.accountID!="" && token.AccountID!=app.accountID) || (sharedNightbotMode() && !strings.EqualFold(token.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID")))){
     app.deviceAuthResult="account_mismatch"
     app.authState="recovering"
     app.authError="Authorize the existing Epic account"
@@ -2016,6 +2039,7 @@ func main() {
 			"expires_at": app.expiresAt, "retry_at": app.authRetry,
 		})
 	}))
+	}
 
  mux.HandleFunc("POST /internal/collect-mmr", func(w http.ResponseWriter,r *http.Request) {
   secret := os.Getenv("AUTH_BRIDGE_SECRET")
@@ -2141,8 +2165,10 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("Rocket League API listening on port %s", port)
+	var handler http.Handler = mux
+ if standalone {handler=standaloneHandler(mux)} else if sharedNightbotMode() {handler=sharedNightbotHandler(mux)}
 	server := &http.Server{
-  Addr: ":"+port, Handler: perfMiddleware(mux),
+  Addr: ":"+port, Handler: perfMiddleware(handler),
   ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
  }
  shutdownDone := make(chan struct{})
@@ -2154,6 +2180,7 @@ func main() {
   ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second)
   defer cancel()
   if err:=server.Shutdown(ctx);err!=nil{_ = server.Close()}
+  if bot.TryLock(){bot.invalidate();bot.Unlock()}
   // Do not block termination on a slow remote dependency.
   if app.mu.TryLock(){
    if app.persistPending {
@@ -2166,6 +2193,7 @@ func main() {
    app.mu.Unlock()
   }
  }()
+ if standalone || sharedNightbotMode() { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }
