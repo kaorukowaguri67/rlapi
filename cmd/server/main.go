@@ -1006,6 +1006,15 @@ func adminOnly(next http.HandlerFunc) http.HandlerFunc {
             http.Error(w, "Same-origin administration required", http.StatusForbidden)
             return
         }
+        // Unified admin requests use an explicit same-origin intent header. Legacy Basic auth stays supported.
+        if r.Header.Get("X-RL-Admin") == "1" {
+            if !adminAPIAuthorized(r) {
+                writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Admin session required"})
+                return
+            }
+            next(w, r)
+            return
+        }
         got,want:=sha256.Sum256([]byte(password)),sha256.Sum256([]byte(expected))
         if expected == "" || !ok || subtle.ConstantTimeCompare(got[:],want[:])!=1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rocket League API"`)
@@ -1466,7 +1475,7 @@ func debugAuthorized(r *http.Request) bool {
 }
 func ownerDashboardOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !debugAuthorized(r) {
+		if !debugAuthorized(r) && !adminAPIAuthorized(r) {
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Owner sign-in required"})
 			return
@@ -1643,6 +1652,7 @@ func main() {
 
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
+	if !standalone { registerAdmin(mux) }
 	registerNightbotIdentity(mux, app)
 	registerNightbotStats(mux, app)
  registerNightbotAdmin(mux)
@@ -1721,7 +1731,7 @@ func main() {
 	}
 
 	registerPWA(mux, versionedHTML)
-	mux.HandleFunc("GET /", dashboardHandler)
+	mux.HandleFunc("GET /{$}", dashboardHandler)
 	mux.HandleFunc("GET /stats", dashboardHandler)
 	mux.HandleFunc("GET /debug", dashboardHandler)
 	mux.HandleFunc("GET /debug/test", dashboardHandler)
@@ -1889,7 +1899,7 @@ func main() {
   writeJSON(w,200,data)
  }))
 	mux.HandleFunc("GET /debug/performance",func(w http.ResponseWriter,r *http.Request){
-	 if !debugAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
+	 if !debugAuthorized(r) && !adminAPIAuthorized(r){writeJSON(w,401,map[string]string{"error":"Debug login required"});return}
 	 writeJSON(w,http.StatusOK,perfSnapshot(app))
 	})
 	healthGameBuild, _ := rlapi.NewPsyNet().GetVersion()

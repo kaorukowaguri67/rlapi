@@ -20,3 +20,4 @@ jobs:
       - run: node --test tools/live-dashboard-regression.test.mjs
       - run: node tools/service-worker-smoke.mjs
       - run: node tools/nightbot-admin-smoke.mjs
+      - run: node tools/unified-admin-smoke.mjs
