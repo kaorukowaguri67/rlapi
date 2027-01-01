@@ -28,7 +28,7 @@ type ownerReply struct {
 	Generation   int64  `json:"generation"`
 }
 
-var ownerHTTP = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var ownerHTTP = &http.Client{Transport: accessTransport{next: http.DefaultTransport}, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func ownerDBConfigured() bool {
 	return os.Getenv("AUTH_BRIDGE_URL") != "" || os.Getenv("AUTH_BRIDGE_SECRET") != ""
