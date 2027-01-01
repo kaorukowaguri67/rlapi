@@ -53,7 +53,9 @@ func TestSharedNightbotConfigurationAndPrimaryPin(t *testing.T) {
 		t.Fatal("primary bridge key reused")
 	}
 	t.Setenv("NIGHTBOT_SHARED_INSTANCE", "false")
-	if sharedNightbotMode() { t.Fatal("opt-out ignored") }
+	if sharedNightbotMode() {
+		t.Fatal("opt-out ignored")
+	}
 }
 
 func TestSharedNightbotSignedRoutesAndSeparateBridge(t *testing.T) {
@@ -63,7 +65,7 @@ func TestSharedNightbotSignedRoutesAndSeparateBridge(t *testing.T) {
 	replayCalls := 0
 	bridgeClient.Transport = accessTransport{next: accessRoundTrip(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host == "main.example" {
-			if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a",64) || r.Header.Get("X-RL-Signature") != "" {
+			if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Header.Get("X-RL-Signature") != "" {
 				t.Fatal("primary bridge authentication modified")
 			}
 		} else if r.URL.Host == "bot.example" {
@@ -71,34 +73,47 @@ func TestSharedNightbotSignedRoutesAndSeparateBridge(t *testing.T) {
 				t.Fatal("nightbot nonce request not signed or wrong host")
 			}
 			body, _ := io.ReadAll(r.Body)
-			if !strings.Contains(string(body), "nonce") { t.Fatal("missing nonce") }
+			if !strings.Contains(string(body), "nonce") {
+				t.Fatal("missing nonce")
+			}
 			replayCalls++
-		} else { t.Fatal("unexpected origin") }
-		return &http.Response{StatusCode:204, Body:io.NopCloser(strings.NewReader(""))},nil
+		} else {
+			t.Fatal("unexpected origin")
+		}
+		return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
 	mainReq := httptest.NewRequest("POST", "https://main.example/internal/auth", strings.NewReader("{}"))
-	mainReq.Header.Set("Authorization", "Bearer "+strings.Repeat("a",64))
-	if _, err := bridgeClient.Transport.RoundTrip(mainReq); err != nil { t.Fatal(err) }
+	mainReq.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 64))
+	if _, err := bridgeClient.Transport.RoundTrip(mainReq); err != nil {
+		t.Fatal(err)
+	}
 	handler := sharedNightbotHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/internal/nightbot/") && r.Header.Get("Authorization") != "Bearer "+strings.Repeat("d",64) {
+		if strings.HasPrefix(r.URL.Path, "/internal/nightbot/") && r.Header.Get("Authorization") != "Bearer "+strings.Repeat("d", 64) {
 			t.Fatal("adapter authentication missing")
 		}
 		w.WriteHeader(200)
 	}))
 	check := func(r *http.Request, want int) {
 		t.Helper()
-		w := httptest.NewRecorder(); handler.ServeHTTP(w,r)
-		if w.Code != want { t.Fatalf("%s: %d want %d",r.URL,w.Code,want) }
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d want %d", r.URL, w.Code, want)
+		}
 	}
-	check(httptest.NewRequest("GET","https://render.example/auth/status",nil),200)
-	req := httptest.NewRequest("POST","https://render.example/internal/nightbot/identity",strings.NewReader("{}"))
-	req.Header.Set("Authorization","Bearer "+strings.Repeat("d",64))
-	check(req,401)
-	req = httptest.NewRequest("POST","https://render.example/internal/nightbot/identity",strings.NewReader("{}"))
-	req.Header.Set("Authorization","Bearer "+strings.Repeat("d",64))
-	if err := signStandalone(req); err != nil { t.Fatal(err) }
-	check(req,200)
-	if replayCalls != 1 { t.Fatalf("nonce calls = %d",replayCalls) }
+	check(httptest.NewRequest("GET", "https://render.example/auth/status", nil), 200)
+	req := httptest.NewRequest("POST", "https://render.example/internal/nightbot/identity", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+strings.Repeat("d", 64))
+	check(req, 401)
+	req = httptest.NewRequest("POST", "https://render.example/internal/nightbot/identity", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+strings.Repeat("d", 64))
+	if err := signStandalone(req); err != nil {
+		t.Fatal(err)
+	}
+	check(req, 200)
+	if replayCalls != 1 {
+		t.Fatalf("nonce calls = %d", replayCalls)
+	}
 }
 
 func TestSharedNightbotReadOnlyStatus(t *testing.T) {
@@ -106,15 +121,20 @@ func TestSharedNightbotReadOnlyStatus(t *testing.T) {
 	old := bridgeClient.Transport
 	defer func() { bridgeClient.Transport = old }()
 	calls := 0
-	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response,error) {
+	bridgeClient.Transport = accessRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
-		if r.URL.Host != "bot.example" || r.Method != "GET" || r.Header.Get("Nightbot-Action") != "status" || r.Header.Get("Nightbot-Owner") != "" { t.Fatal("status mutated ownership") }
-		return &http.Response{StatusCode:200, Body:io.NopCloser(strings.NewReader(`{"configured":1,"armed":1,"fence":9,"remaining_seconds":0,"retry_after_seconds":119,"automatic_recovery":1}`))},nil
+		if r.URL.Host != "bot.example" || r.Method != "GET" || r.Header.Get("Nightbot-Action") != "status" || r.Header.Get("Nightbot-Owner") != "" {
+			t.Fatal("status mutated ownership")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"configured":1,"armed":1,"fence":9,"remaining_seconds":0,"retry_after_seconds":119,"automatic_recovery":1}`))}, nil
 	})
-	mux:=http.NewServeMux()
-	registerNightbotAuthorization(mux,&App{})
-	req:=httptest.NewRequest("GET","https://render.example/auth/nightbot/egs",nil)
-	req.SetBasicAuth("owner","owner-password")
-	w:=httptest.NewRecorder(); mux.ServeHTTP(w,req)
-	if w.Code!=200 || !strings.Contains(w.Body.String(), `"status":"recovering"`) || calls!=1 { t.Fatalf("status %d calls %d %s",w.Code,calls,w.Body.String()) }
+	mux := http.NewServeMux()
+	registerNightbotAuthorization(mux, &App{})
+	req := httptest.NewRequest("GET", "https://render.example/auth/nightbot/egs", nil)
+	req.SetBasicAuth("owner", "owner-password")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"recovering"`) || calls != 1 {
+		t.Fatalf("status %d calls %d %s", w.Code, calls, w.Body.String())
+	}
 }

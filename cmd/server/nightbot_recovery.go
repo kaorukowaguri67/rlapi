@@ -63,7 +63,7 @@ func (b *nightbotBroker) fail(code string, l *botLease, uncertain bool) {
 		b.retry = b.retry.Add(120 * time.Second)
 	}
 	if l != nil {
-		if (os.Getenv("RLAPI_STANDALONE") == "true" || sharedNightbotMode()) {
+		if os.Getenv("RLAPI_STANDALONE") == "true" || sharedNightbotMode() {
 			_ = l.retire(f.action) // On failure, the existing lease expires safely.
 		} else {
 			l.finish(!uncertain)
@@ -109,9 +109,13 @@ func (a *App) verifyNightbotStartup(ctx context.Context) {
 	}
 	bot.Lock()
 	defer bot.Unlock()
-	if ctx.Err() != nil || a.stopping.Load() { return }
+	if ctx.Err() != nil || a.stopping.Load() {
+		return
+	}
 	// Never block primary authentication for a startup diagnostic.
-	if !a.mu.TryLock() { return }
+	if !a.mu.TryLock() {
+		return
+	}
 	primary := a.nightbotPrimaryID()
 	a.mu.Unlock()
 	if !nbEpicID.MatchString(primary) || !bot.ready(primary) {

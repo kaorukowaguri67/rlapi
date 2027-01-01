@@ -164,7 +164,9 @@ func (b *nightbotBroker) scheduleDrain() {
 
 func (b *nightbotBroker) ready(primary string) bool {
 	if !nbEpicID.MatchString(primary) {
-		if b.lease != nil { b.invalidate() }
+		if b.lease != nil {
+			b.invalidate()
+		}
 		return false
 	}
 	if b.lease != nil {

@@ -208,7 +208,7 @@ func validateSharedNightbotConfig() error {
 	if err != nil || len(raw) != 32 {
 		return fmt.Errorf("configure NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY")
 	}
-	seen := map[string]bool{os.Getenv("AUTH_BRIDGE_SECRET"):true, os.Getenv("WEBADMIN_PASSWORD"):true, enc:true}
+	seen := map[string]bool{os.Getenv("AUTH_BRIDGE_SECRET"): true, os.Getenv("WEBADMIN_PASSWORD"): true, enc: true}
 	for _, name := range []string{"NIGHTBOT_ADMIN_API_KEY", "NIGHTBOT_CREDENTIAL_STORE_KEY", "NIGHTBOT_IDENTITY_KEY", "NIGHTBOT_STATS_KEY", "NIGHTBOT_ADAPTER_NONCE_KEY"} {
 		key := os.Getenv(name)
 		if !standaloneSecret.MatchString(key) || seen[key] {
