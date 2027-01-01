@@ -138,3 +138,33 @@ func TestSharedNightbotReadOnlyStatus(t *testing.T) {
 		t.Fatalf("status %d calls %d %s", w.Code, calls, w.Body.String())
 	}
 }
+
+func TestUnifiedWorkerSameOriginSignsOnlyNightbot(t *testing.T) {
+	sharedTestEnv(t)
+	t.Setenv("NIGHTBOT_ADMIN_ORIGIN", "https://main.example")
+	if err := validateSharedNightbotConfig(); err != nil {
+		t.Fatal(err)
+	}
+	transport := accessTransport{next: accessRoundTrip(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/internal/auth", "/internal/auth-lease":
+			if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Header.Get("X-RL-Signature") != "" {
+				t.Fatal("primary auth was signed as Nightbot")
+			}
+		case "/internal/nightbot-credentials", "/internal/adapter-nonce", "/nightbot/api/admin/controls":
+			if r.Header.Get("Authorization") != "" || r.Header.Get("X-RL-Signature") == "" {
+				t.Fatal("Nightbot request not signed")
+			}
+		default:
+			t.Fatal("unexpected route")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	for _, path := range []string{"/internal/auth", "/internal/auth-lease", "/internal/nightbot-credentials", "/internal/adapter-nonce", "/nightbot/api/admin/controls"} {
+		req := httptest.NewRequest("GET", "https://main.example"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 64))
+		if _, err := transport.RoundTrip(req); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

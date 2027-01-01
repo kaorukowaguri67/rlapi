@@ -149,7 +149,7 @@ func standaloneHandler(next http.Handler) http.Handler {
 	})
 }
 
-// Shared mode keeps the existing Nightbot Worker and its signing keys.
+// Shared mode supports one Worker with separate signed Nightbot routes.
 func sharedNightbotMode() bool {
 	return os.Getenv("RLAPI_STANDALONE") != "true" && os.Getenv("NIGHTBOT_ENABLED") == "true" && os.Getenv("NIGHTBOT_SHARED_INSTANCE") == "true"
 }
@@ -198,10 +198,10 @@ func validateSharedNightbotConfig() error {
 	if !nbEpicID.MatchString(strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID"))) {
 		return fmt.Errorf("configure PRIMARY_EPIC_ACCOUNT_ID for shared Nightbot")
 	}
-	main, mainErr := bridgeOrigin(os.Getenv("AUTH_BRIDGE_URL"))
+	_, mainErr := bridgeOrigin(os.Getenv("AUTH_BRIDGE_URL"))
 	nightbot, botErr := bridgeOrigin(os.Getenv("NIGHTBOT_ADMIN_ORIGIN"))
-	if mainErr != nil || botErr != nil || strings.EqualFold(main.Host, nightbot.Host) || (nightbot.Path != "" && nightbot.Path != "/") {
-		return fmt.Errorf("shared Nightbot requires a separate HTTPS credential Worker origin")
+	if mainErr != nil || botErr != nil || (nightbot.Path != "" && nightbot.Path != "/") {
+		return fmt.Errorf("shared Nightbot requires valid HTTPS bridge URLs and a Nightbot origin without a path")
 	}
 	enc := os.Getenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY")
 	raw, err := base64.StdEncoding.DecodeString(enc)

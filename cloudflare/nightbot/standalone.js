@@ -1,4 +1,5 @@
-import preview from "./preview.js";
+import nightbot from "./src/index.ts";
+import {handleNightbotCredentials} from "./credentials.js";
 import {admit} from "./signing.js";
 
 const authRoutes = new Map([
@@ -50,9 +51,10 @@ export default {
       const admitted = await admit(request, env.NIGHTBOT_DB, secret);
       if (admitted instanceof Response) response = admitted;
       else if (path === "/internal/adapter-nonce") response = await claimAdapterNonce(admitted, env.NIGHTBOT_DB);
-      else response = await preview.fetch(admitted, path === "/internal/nightbot-credentials" ? {...env, NIGHTBOT_BOUNDED_RECOVERY:true} : env, ctx);
+      else if (path === "/internal/nightbot-credentials") response = await handleNightbotCredentials(admitted, {...env, NIGHTBOT_BOUNDED_RECOVERY:true});
+      else response = await nightbot.fetch(admitted, env, ctx);
     } else {
-      response = await preview.fetch(request, {...env, SIGNED_ADAPTERS: "true"}, ctx);
+      response = await nightbot.fetch(request, {...env, SIGNED_ADAPTERS: "true"}, ctx);
     }
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
