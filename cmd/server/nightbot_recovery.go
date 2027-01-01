@@ -59,11 +59,11 @@ func (b *nightbotBroker) fail(code string, l *botLease, uncertain bool) {
 	f := recoveryPolicy(code)
 	b.failure = f.code
 	b.retry = time.Now().Add(f.delay)
-	if uncertain && os.Getenv("RLAPI_STANDALONE") == "true" {
+	if uncertain && (os.Getenv("RLAPI_STANDALONE") == "true" || sharedNightbotMode()) {
 		b.retry = b.retry.Add(120 * time.Second)
 	}
 	if l != nil {
-		if os.Getenv("RLAPI_STANDALONE") == "true" {
+		if os.Getenv("RLAPI_STANDALONE") == "true" || sharedNightbotMode() {
 			_ = l.retire(f.action) // On failure, the existing lease expires safely.
 		} else {
 			l.finish(!uncertain)
@@ -84,11 +84,11 @@ func (b *nightbotBroker) reportUnavailable(w http.ResponseWriter) {
 	http.Error(w, msg, 503)
 }
 
-// Once per standalone process, try the saved credential without depending on
+// Once per enabled standalone or shared process, try the saved credential without depending on
 // public commands or an owner browser. This does not keep free Render awake.
 // The normal idle timer drains the session; subsequent requests reconnect.
 func (a *App) verifyNightbotStartup(ctx context.Context) {
-	if !a.standalone || os.Getenv("NIGHTBOT_ENABLED") != "true" {
+	if (!a.standalone && !sharedNightbotMode()) || os.Getenv("NIGHTBOT_ENABLED") != "true" {
 		return
 	}
 	if ctx.Err() != nil || a.stopping.Load() {
@@ -109,7 +109,16 @@ func (a *App) verifyNightbotStartup(ctx context.Context) {
 	}
 	bot.Lock()
 	defer bot.Unlock()
-	if ctx.Err() != nil || a.stopping.Load() || !bot.ready(a.nightbotPrimaryID()) {
+	if ctx.Err() != nil || a.stopping.Load() {
+		return
+	}
+	// Never block primary authentication for a startup diagnostic.
+	if !a.mu.TryLock() {
+		return
+	}
+	primary := a.nightbotPrimaryID()
+	a.mu.Unlock()
+	if !nbEpicID.MatchString(primary) || !bot.ready(primary) {
 		return
 	}
 	defer bot.scheduleDrain()

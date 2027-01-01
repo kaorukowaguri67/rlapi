@@ -200,7 +200,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				return
 			}
 			nightbotAuthorization.reset(value)
-			if app.standalone {
+			if app.standalone || sharedNightbotMode() {
 				state, err := readNightbotStoreStatus(r.Context())
 				if err != nil {
 					http.Error(w, "Credential store unavailable", 503)
@@ -222,6 +222,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 						status = "reauthorization_required"
 					}
 					data["failure"] = bot.failure
+					data["retry_at"] = bot.retry
 					data["last_verified"] = bot.lastVerified
 					data["credential_type"] = bot.credentialType
 					data["account_id"] = bot.credentialAccount

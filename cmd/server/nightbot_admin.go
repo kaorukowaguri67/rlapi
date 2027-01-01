@@ -61,7 +61,14 @@ func registerNightbotAdmin(mux *http.ServeMux) {
 		w.WriteHeader(response.StatusCode)
 		w.Write(data)
 	})
-	mux.HandleFunc("GET /auth/nightbot", handler)
+	mux.HandleFunc("GET /auth/nightbot", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("view") == "1" && os.Getenv("RLAPI_STANDALONE") != "true" {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/admin#nightbot", http.StatusSeeOther)
+			return
+		}
+		handler(w, r)
+	})
 	mux.HandleFunc("POST /auth/nightbot", handler)
 }
 
