@@ -1638,13 +1638,24 @@ func dashboardVisitorMode(path string, debugRequested, authorized bool) (classNa
 
 func main() {
 	standalone := os.Getenv("RLAPI_STANDALONE") == "true"
+	var managedRetry bool
+	if !standalone {
+		if _, err := hydrateManagedNightbot(context.Background()); err != nil {
+			log.Print("Managed runtime configuration unavailable; retrying in background")
+			managedRetry = true
+		}
+	}
 	if standalone {
 		if err := validateStandaloneConfig(); err != nil {
 			log.Fatal(err)
 		}
 	}
 	if sharedNightbotMode() {
-		if err := validateSharedNightbotConfig(); err != nil { log.Fatal(err) }
+		if err := validateSharedNightbotConfig(); err != nil {
+			log.Print("Nightbot configuration unavailable; keeping the primary API online")
+			_ = os.Setenv("NIGHTBOT_ENABLED", "false")
+			managedRetry = true
+		}
 	}
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -1660,11 +1671,30 @@ func main() {
 	limiter := newUnlockLimiter()
 	mux := http.NewServeMux()
 	if !standalone { registerAdmin(mux) }
-	if standalone || sharedNightbotMode() {
+	registerNightbotRoutes := func() {
 		registerNightbotIdentity(mux, app)
 		registerNightbotStats(mux, app)
 		registerNightbotAdmin(mux)
 		registerNightbotAuthorization(mux, app)
+	}
+	if standalone || sharedNightbotMode() {
+		registerNightbotRoutes()
+		managedRetry = false
+	}
+	if managedRetry {
+		go func() {
+			ticker := time.NewTicker(15*time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-lifecycle.Done(): return
+				case <-ticker.C:
+					if _, err := hydrateManagedNightbot(lifecycle); err == nil {
+						if sharedNightbotMode() { registerNightbotRoutes(); go app.verifyNightbotStartup(lifecycle) }; return
+					}
+				}
+			}
+		}()
 	}
 	if err := registerBeta(mux); err != nil {
 		log.Printf("Dark Crimson beta unavailable: %v", err)
@@ -2170,7 +2200,7 @@ func main() {
 	}
 	log.Printf("Rocket League API listening on port %s", port)
 	var handler http.Handler = mux
- if standalone {handler=standaloneHandler(mux)} else if sharedNightbotMode() {handler=sharedNightbotHandler(mux)}
+ if standalone {handler=standaloneHandler(mux)} else {handler=sharedNightbotHandler(mux)}
 	server := &http.Server{
   Addr: ":"+port, Handler: perfMiddleware(handler),
   ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
@@ -2197,10 +2227,11 @@ func main() {
    app.mu.Unlock()
   }
  }()
- if standalone || sharedNightbotMode() { go app.verifyNightbotStartup(lifecycle) }
+ if !managedRetry && (standalone || sharedNightbotMode()) { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }
  <-shutdownDone
 }
+
 
