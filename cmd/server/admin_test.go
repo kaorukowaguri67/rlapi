@@ -9,8 +9,7 @@ import (
 
 func TestUnifiedAdminAccess(t *testing.T) {
 	sharedTestEnv(t)
-	t.Setenv("AUTH_BRIDGE_URL", "")
-	t.Setenv("AUTH_BRIDGE_SECRET", "")
+	mockOwnerDB(t, "test-owner-password")
 	t.Setenv("WEBADMIN_PASSWORD", "test-owner-password")
 	mux := http.NewServeMux()
 	registerAdmin(mux)

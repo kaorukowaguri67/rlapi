@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -119,4 +120,52 @@ func TestOwnerBridgeMigrationAndLogin(t *testing.T) {
 	if w.Code != 401 {
 		t.Fatal("old environment password still accepted")
 	}
+}
+
+// mockOwnerDB keeps existing admin and shared Nightbot tests on the database
+// authentication path without contacting a real worker.
+func mockOwnerDB(t *testing.T, password string) {
+	t.Helper()
+	salt, hash, err := ownerVerifier(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := ownerReply{PasswordSalt: salt, PasswordHash: hash, Generation: 1}
+	sessions := map[string]bool{}
+	old := ownerHTTP
+	t.Cleanup(func() { ownerHTTP = old })
+	ownerHTTP = &http.Client{Transport: accessRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/internal/owner-auth" || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
+			t.Fatal("unexpected owner database request")
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		status := 200
+		var result any = map[string]bool{"ok": true}
+		token, _ := body["token"].(string)
+		switch body["op"] {
+		case "attempt":
+			result = verifier
+		case "grant":
+			sessions[token] = true
+		case "session":
+			if !sessions[token] {
+				status = 401
+			} else {
+				result = ownerReply{Generation: 1}
+			}
+		case "logout":
+			delete(sessions, token)
+		case "verified":
+		default:
+			t.Fatal("unexpected owner database operation")
+		}
+		payload, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(string(payload)))}, nil
+	})}
 }
