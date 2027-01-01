@@ -23,7 +23,15 @@ func bridgeOrigin(raw string) (*url.URL, error) {
 }
 
 func (t accessTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if os.Getenv("RLAPI_STANDALONE") == "true" {
+	signed := os.Getenv("RLAPI_STANDALONE") == "true"
+	if sharedNightbotMode() {
+		origin, err := bridgeOrigin(os.Getenv("NIGHTBOT_ADMIN_ORIGIN"))
+		if err == nil && req.URL.Scheme == "https" && strings.EqualFold(req.URL.Host, origin.Host) {
+			path := req.URL.Path
+			signed = path == "/internal/nightbot-credentials" || path == "/internal/adapter-nonce" || strings.HasPrefix(path, "/nightbot/api/admin/")
+		}
+	}
+	if signed {
 		req = req.Clone(req.Context())
 		if err := signStandalone(req); err != nil {
 			return nil, err

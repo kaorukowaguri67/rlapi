@@ -163,6 +163,10 @@ func (b *nightbotBroker) scheduleDrain() {
 }
 
 func (b *nightbotBroker) ready(primary string) bool {
+	if !nbEpicID.MatchString(primary) {
+		if b.lease != nil { b.invalidate() }
+		return false
+	}
 	if b.lease != nil {
 		if b.session.rpc != nil && b.session.rpc.IsConnected() && b.lease.check("renew") &&
 			time.Now().Add(30*time.Second).Before(b.session.expiresAt) &&

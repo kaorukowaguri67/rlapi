@@ -45,7 +45,7 @@
       event.preventDefault(); const button = $("login").querySelector("button");
       busy(button, async () => {
         const password = $("password").value; $("password").value = "";
-        await request("/admin/login", "POST", {password}); location.replace("/admin");
+        await request("/admin/login", "POST", {password}); location.replace("/admin" + location.hash);
       }, "login-status");
     });
     return;

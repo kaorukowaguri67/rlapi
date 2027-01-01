@@ -540,7 +540,7 @@ func (a *App) releaseRotationLockedContext(ctx context.Context) {
 func (a *App) acquireRotationLocked() error {
 	lease,err:=acquireCredentialLease()
 	if err!=nil {return err}
-	if lease.AccountID!="" && a.accountID!="" && lease.AccountID!=a.accountID {
+	if lease.AccountID!="" && ((a.accountID!="" && lease.AccountID!=a.accountID) || (sharedNightbotMode() && !strings.EqualFold(lease.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID"))))) {
 		releaseCredentialLease(lease.Lease)
 		return fmt.Errorf("saved Epic account mismatch")
 	}
@@ -696,7 +696,7 @@ func (a *App) installTokenLocked(token *rlapi.EOSTokenResponse) error {
 	if token == nil || token.RefreshToken == "" || token.AccessToken == "" || token.AccountID == "" {
 		return fmt.Errorf("Epic returned incomplete credentials")
 	}
-	if a.accountID != "" && token.AccountID != a.accountID {
+	if (a.accountID != "" && token.AccountID != a.accountID) || (sharedNightbotMode() && !strings.EqualFold(token.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID")))) {
 		return fmt.Errorf("Epic account mismatch")
 	}
 	if a.rpc != nil {
@@ -1639,6 +1639,9 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if sharedNightbotMode() {
+		if err := validateSharedNightbotConfig(); err != nil { log.Fatal(err) }
+	}
 	lifecycle, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	app := &App{
@@ -1920,18 +1923,10 @@ func main() {
 	})
 
 	if !standalone {
-	mux.HandleFunc("GET /auth/manage", adminOnly(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	mux.HandleFunc("GET /auth/manage", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")
-		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Epic authentication recovery</title><style>body{font:16px system-ui;background:#10131b;color:#f5f5f5;max-width:560px;margin:40px auto;padding:20px}button{padding:12px 18px;margin:8px 8px 8px 0;border:0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#a6c8ff}</style><h1>Epic authentication recovery</h1><a href="/auth/nightbot?view=1">Nightbot controls</a><p>Use the same Epic account as the existing API. Keep this page open until authorization completes.</p><button id="start">1. Start authorization</button><div id="verification"></div><button id="complete" disabled>2. Complete authorization</button><button id="status">Check status</button><pre id="result" role="status"></pre><script>
-const result=document.getElementById('result'),complete=document.getElementById('complete'),verification=document.getElementById('verification');
-async function request(path,method='GET'){try{const r=await fetch(path,{method,credentials:'same-origin',cache:'no-store'});const data=await r.json();if(!r.ok)throw Error(data.error||('HTTP '+r.status));return data}catch(e){result.textContent=String(e);return null}}
-document.getElementById('start').onclick=async()=>{complete.disabled=true;verification.replaceChildren();const d=await request('/auth/start');if(!d)return;const p=document.createElement('p');p.textContent='Code: '+d.user_code+' (expires in '+d.expires_in+' seconds)';const a=document.createElement('a');a.href=d.verification_url;a.textContent='Open Epic verification';a.target='_blank';a.rel='noopener noreferrer';verification.append(p,a);complete.disabled=false;result.textContent='Approve the code with Epic, then tap Complete authorization.'};
-complete.onclick=async()=>{complete.disabled=true;const d=await request('/auth/complete','POST');if(d)result.textContent=JSON.stringify(d,null,2)+'\\nTap Check status after a few seconds.'};
-document.getElementById('status').onclick=async()=>{const d=await request('/auth/status');if(d)result.textContent=JSON.stringify(d,null,2)};
-</script></html>`)
-	}))
+		http.Redirect(w, r, "/admin#authentication", http.StatusSeeOther)
+	})
 
 	mux.HandleFunc("GET /auth/start", adminOnly(func(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
@@ -1994,7 +1989,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
     app.authError="Device authorization failed: "+app.deviceAuthResult
     return
    }
-   if app.accountID!="" && token.AccountID!=app.accountID{
+   if (app.accountID!="" && token.AccountID!=app.accountID) || (sharedNightbotMode() && !strings.EqualFold(token.AccountID, strings.TrimSpace(os.Getenv("PRIMARY_EPIC_ACCOUNT_ID")))){
     app.deviceAuthResult="account_mismatch"
     app.authState="recovering"
     app.authError="Authorize the existing Epic account"
@@ -2169,7 +2164,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
 	}
 	log.Printf("Rocket League API listening on port %s", port)
 	var handler http.Handler = mux
- if os.Getenv("RLAPI_STANDALONE")=="true"{handler=standaloneHandler(mux)}
+ if standalone {handler=standaloneHandler(mux)} else if sharedNightbotMode() {handler=sharedNightbotHandler(mux)}
 	server := &http.Server{
   Addr: ":"+port, Handler: perfMiddleware(handler),
   ReadHeaderTimeout: 10*time.Second, IdleTimeout: 90*time.Second,
@@ -2196,7 +2191,7 @@ document.getElementById('status').onclick=async()=>{const d=await request('/auth
    app.mu.Unlock()
   }
  }()
- if standalone { go app.verifyNightbotStartup(lifecycle) }
+ if standalone || sharedNightbotMode() { go app.verifyNightbotStartup(lifecycle) }
  if err:=server.ListenAndServe();err!=nil&&err!=http.ErrServerClosed{
   log.Fatal(err)
  }
