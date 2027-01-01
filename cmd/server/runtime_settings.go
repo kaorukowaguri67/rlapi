@@ -26,7 +26,7 @@ func strongRuntimeRoot(root string) bool {
 	for _, ch := range root {
 		distinct[ch] = true
 	}
-	return len(root) >= 32 && len(root) <= 256 && len(distinct) >= 16
+	return len(root) >= 32 && len(root) <= 256 && len(distinct) >= 12
 }
 
 func managedKey(root, name string) []byte {

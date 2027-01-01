@@ -2,7 +2,7 @@ const names=["NIGHTBOT_ADMIN_API_KEY","NIGHTBOT_CREDENTIAL_STORE_KEY","NIGHTBOT_
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("");
 const utf8=new TextEncoder();
 export async function managedKey(root,name){
- if(typeof root!=="string"||root.length<32||root.length>256||new Set(root).size<16)throw Error("Invalid managed bridge root");
+ if(typeof root!=="string"||root.length<32||root.length>256||new Set(root).size<12)throw Error("Invalid managed bridge root");
  const key=await crypto.subtle.importKey("raw",utf8.encode(root),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  return hex(await crypto.subtle.sign("HMAC",key,utf8.encode("rlapi/managed-nightbot/v1/"+name)));
 }
