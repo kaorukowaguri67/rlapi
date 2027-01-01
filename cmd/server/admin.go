@@ -155,7 +155,10 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "Invalid login"})
 		return
 	}
-	if ownerDBConfigured() { databaseAdminLogin(w,r,body.Password); return }
+	if ownerDBConfigured() {
+		databaseAdminLogin(w, r, body.Password)
+		return
+	}
 	adminSessions.Lock()
 	defer adminSessions.Unlock()
 	now := time.Now()
@@ -205,7 +208,12 @@ func adminLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ownerDBConfigured() {
-		if token := ownerCookieHash(r); token != "" {if _,status:=ownerCall(r.Context(),map[string]any{"op":"logout","token":token});status!=200 {ownerError(w,status);return}}
+		if token := ownerCookieHash(r); token != "" {
+			if _, status := ownerCall(r.Context(), map[string]any{"op": "logout", "token": token}); status != 200 {
+				ownerError(w, status)
+				return
+			}
+		}
 	} else if cookie, err := r.Cookie(adminCookie); err == nil {
 		adminSessions.Lock()
 		delete(adminSessions.tokens, sha256.Sum256([]byte(cookie.Value)))
@@ -214,4 +222,3 @@ func adminLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: adminCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeJSON(w, 200, map[string]bool{"authenticated": false})
 }
-

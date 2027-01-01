@@ -32,7 +32,7 @@ jobs:
             fi
             # Show the precise formatter diff for actionable CI diagnostics.
             if ! git cat-file -e "origin/$BASE_REF:$file" 2>/dev/null || [ -z "$(git show "origin/$BASE_REF:$file" | gofmt -d)" ]; then
-              gofmt -d "$file"
+              gofmt -d "$file" || true
             fi
             # Legacy unformatted files are tracked separately. New files
             # and files that were formatted at the merge base must stay clean.
