@@ -1,3 +1,4 @@
+import {isNightbotPath, unifiedNightbot, backendOrigin} from "./nightbot/unified.js";
 // Nullable additive migration: old rows are preserved and never assigned invented stats.
 const historyFields = Object.freeze({
   raw_mmr:"REAL",tier:"INTEGER",division:"INTEGER",matches_played:"INTEGER",
@@ -553,7 +554,7 @@ async function collectDailyRankings(env){
  const claim=await env.DB.prepare("INSERT INTO ranking_daily_job(id,attempted_at) VALUES(1,unixepoch()) ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at WHERE ranking_daily_job.attempted_at<=unixepoch()-86400 RETURNING attempted_at").first();
  if(!claim)return;
  try {
- const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-rankings",{redirect:"manual",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
+ const response=await fetch(backendOrigin(env)+"/internal/collect-rankings",{redirect:"manual",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(100000)});
  if(!response.ok){await safeCollectorHealth(env.DB,"rankings",claim.attempted_at,"http_"+response.status);throw Error("Ranking collector HTTP "+response.status);}
  const result=await response.json();
  const complete=[10,11,13].every(id=>result[String(id)]==="recorded");
@@ -604,8 +605,9 @@ async function safeCollectorHealth(db,name,at,status){
 }
 
 export default {
-  async fetch(request,env) {
+  async fetch(request,env,ctx) {
     const url = new URL(request.url);
+    if (isNightbotPath(url.pathname)) return unifiedNightbot(request,env,ctx);
     const corsHeaders = url.pathname.startsWith("/internal/")||["/test-db","/add-player","/players"].includes(url.pathname)?{}:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
     const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...corsHeaders}});
     if (request.method === "OPTIONS") return new Response(null,{headers:corsHeaders});
@@ -890,7 +892,7 @@ export default {
       const claim=await env.DB.prepare("INSERT INTO mmr_schedule VALUES(1,?,unixepoch()) ON CONFLICT(id) DO UPDATE SET tick=excluded.tick,started=excluded.started WHERE tick<excluded.tick AND started<=unixepoch()-55 RETURNING tick").bind(at).first();
       if(!claim){status="skipped";return;}
       status="network_error";
-      const response=await fetch("https://rocket-league-api.onrender.com/internal/collect-mmr",{
+      const response=await fetch(backendOrigin(env)+"/internal/collect-mmr",{
         redirect:"manual",method:"POST",headers:{Authorization:"Bearer "+env.AUTH_BRIDGE_SECRET},signal:AbortSignal.timeout(55000)
       });
       if(!response.ok){status="http_"+response.status;return;}

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-const source=fs.readFileSync(new URL("./worker.js",import.meta.url),"utf8");
+// The history helper slice is intentionally evaluated independently of routing imports.
+const source=fs.readFileSync(new URL("./worker.js",import.meta.url),"utf8").replace(/^import[^\n]+\n/gm,"");
 const helpers=new Function(source.slice(0,source.indexOf("async function refreshEOS"))+";return {normalizeHistoryRecord,historyEvents,historyInsert,historyConfirm};")();
 const {normalizeHistoryRecord,historyEvents,historyInsert,historyConfirm}=helpers;
 test("legacy fields remain unknown",()=>{const r=normalizeHistoryRecord({playlist_id:11,mmr:1500});assert.equal(r.matches_played,null);assert.equal(r.tier,null);});
