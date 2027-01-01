@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const files = new Map(await Promise.all(["index.html","login.html","admin.css","admin.js"].map(async name => [name, await readFile(new URL("../cmd/server/web/admin/"+name, import.meta.url))])));
-let authorized = false, awaiting = false;
+let authorized = false, awaiting = false, nightbotAvailable = true;
 const calls = [];
 const server = createServer(async (req,res) => {
   const path = new URL(req.url,"http://localhost").pathname;
@@ -17,6 +17,7 @@ const server = createServer(async (req,res) => {
   if (path === "/admin/login") {authorized=true; return json({authenticated:true});}
   if (path === "/admin/logout") {authorized=false; return json({authenticated:false});}
   if (!authorized) return json({error:"Unauthorized"},401);
+  if (path === "/admin/capabilities") return json({nightbot_available:nightbotAvailable});
   if (path === "/auth/status") return json({status:awaiting?"awaiting_authorization":"authenticated",connected:!awaiting,epic:"authenticated",psynet:"connected",bridge:"saved",device_authorization:awaiting?"awaiting_authorization":"authorized",manual_required:awaiting,token_save_pending:false});
   if (path === "/auth/start") {awaiting=true; return json({verification_url:"https://www.epicgames.com/activate",user_code:"TESTCODE",expires_in:600});}
   if (path === "/auth/complete") {awaiting=false;return json({status:"processing"});}
@@ -29,8 +30,8 @@ const server = createServer(async (req,res) => {
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try {
-  for (const viewport of [{width:1280,height:900},{width:390,height:844}]) {
-    authorized=false; awaiting=false; calls.length=0;
+  for (const viewport of [{width:1280,height:900},{width:834,height:1194},{width:390,height:844}]) {
+    authorized=false; awaiting=false; nightbotAvailable=viewport.width!==390; calls.length=0;
     const page = await browser.newPage({viewport});
     const errors=[]; page.on("pageerror",error=>errors.push(error.message));
     await page.goto("http://127.0.0.1:"+server.address().port+"/admin");
@@ -38,6 +39,13 @@ try {
     await page.getByRole("button",{name:"Sign in"}).click();
     await page.waitForFunction(()=>document.querySelector("#overview-epic")?.textContent==="Connected");
     assert.equal(await page.locator("#overview-memory").textContent(),"21.0 MiB");
+    assert.equal(await page.locator("html").getAttribute("data-theme"),"purple");
+    await page.evaluate(()=>{localStorage.setItem("rlTheme","bw");window.dispatchEvent(new StorageEvent("storage",{key:"rlTheme"}));});
+    assert.equal(await page.locator("html").getAttribute("data-theme"),"bw");
+    await page.evaluate(()=>{localStorage.setItem("rlTheme","purple");window.dispatchEvent(new StorageEvent("storage",{key:"rlTheme"}));});
+    assert.equal(await page.locator("html").getAttribute("data-theme"),"purple");
+    assert.equal(await page.getByText("Instance budget",{exact:true}).count(),0);
+    assert.equal(await page.locator("a[href*=\"dashboard.render.com\"]").count(),0);
     assert.equal(calls.filter(x=>x[1]==="/admin/nightbot").length,0);
     await page.getByRole("link",{name:"Authentication",exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#auth-badge")?.textContent==="Connected");
@@ -51,8 +59,14 @@ try {
     await page.getByRole("button",{name:"Run read-only scan"}).click();
     await page.getByText("123",{exact:true}).waitFor();
     await page.getByRole("link",{name:"Nightbot",exact:true}).click();
-    assert.equal(await page.getByRole("button",{name:"Unavailable"}).isDisabled(),true);
-    assert.equal(calls.filter(x=>x[1]==="/admin/nightbot").length,0);
+    if(nightbotAvailable){
+      await page.getByRole("button",{name:"Load controls"}).click();
+      await page.frameLocator("iframe").getByText("Mock Nightbot controls").waitFor();
+    } else {
+      await page.getByText("Not configured on this installation.").waitFor();
+      assert.equal(await page.getByRole("button",{name:"Load controls"}).isDisabled(),true);
+      assert.equal(calls.filter(x=>x[1]==="/admin/nightbot").length,0);
+    }
     await page.getByRole("link",{name:"Settings & diagnostics"}).click();
     await page.waitForFunction(()=>document.querySelector("#diagnostic-raw").textContent.includes("3700"));
     page.once("dialog",dialog=>dialog.dismiss());

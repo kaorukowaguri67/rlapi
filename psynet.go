@@ -2,6 +2,7 @@ package rlapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -41,6 +42,7 @@ func (e psyNetError) Error() string {
 }
 
 type PsyNet struct {
+	sessionContext context.Context
 	client      *http.Client
 	requestID   *requestIDCounter
 	logger      *slog.Logger
@@ -124,7 +126,9 @@ func (p *PsyNet) establishSocket(url string, playerID PlayerID, psyToken string,
 		HandshakeTimeout: websocketTimeout,
 	}
 
-	conn, _, err := dialer.Dial(url, http.Header{
+	ctx := p.sessionContext
+	if ctx == nil { ctx = context.Background() }
+	conn, _, err := dialer.DialContext(ctx, url, http.Header{
 		"PsyBuildID":     []string{p.buildID},
 		"User-Agent":     []string{fmt.Sprintf("RL Win/%s gzip", p.gameVersion)},
 		"PsyEnvironment": []string{"Prod"},
@@ -161,7 +165,7 @@ func (p *PsyNet) postJSON(path []string, params interface{}, result interface{})
 	req.Header.Set("PsySig", generatePsySig(body))
 	req.Header.Set("PsyBuildSecret", p.buildSecret)
 
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(sessionRequest(req, p.sessionContext))
 	if err != nil {
 		return fmt.Errorf("failed to send request: %w", err)
 	}
