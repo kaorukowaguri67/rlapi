@@ -1015,6 +1015,10 @@ func adminOnly(next http.HandlerFunc) http.HandlerFunc {
             next(w, r)
             return
         }
+        if ownerDBConfigured() {
+            if !ok {w.Header().Set("WWW-Authenticate", `Basic realm="Rocket League API"`);http.Error(w,"Unauthorized",401);return}
+            a,status:=ownerAttempt(r.Context());if status!=200 {ownerError(w,status);return};if !ownerPasswordMatches(a,password){ownerError(w,401);return};if _,status=ownerCall(r.Context(),map[string]any{"op":"verified","generation":a.Generation});status!=200{ownerError(w,status);return};next(w,r);return
+        }
         got,want:=sha256.Sum256([]byte(password)),sha256.Sum256([]byte(expected))
         if expected == "" || !ok || subtle.ConstantTimeCompare(got[:],want[:])!=1 {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Rocket League API"`)
@@ -2199,3 +2203,4 @@ func main() {
  }
  <-shutdownDone
 }
+

@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {randomBytes, pbkdf2Sync, createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -34,7 +34,7 @@ try {
   state = {
     architecture:'unified-v1', local, renderOrigin, support: support || '', nightbot,
     AUTH_BRIDGE_SECRET: makeKey(),
-    WEBADMIN_PASSWORD: makeKey(),
+    OWNER_INITIAL_PASSWORD: makeKey(), OWNER_RECOVERY_CODE: randomBytes(32).toString("base64url"),
     ...(nightbot ? {
       ADMIN_API_KEY: makeKey(), NIGHTBOT_CREDENTIAL_STORE_KEY: makeKey(), NIGHTBOT_ADAPTER_NONCE_KEY: makeKey(),
       NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -62,7 +62,7 @@ const vars = {
   NIGHTBOT_ENABLE_CREATION:'false', NIGHTBOT_COMMAND_SERVING_ENABLED:'false',
   ...(nightbot && support ? {NIGHTBOT_SUPPORT_EMAIL:support} : {})
 };
-const secrets = {AUTH_BRIDGE_SECRET:state.AUTH_BRIDGE_SECRET, WEBADMIN_PASSWORD:state.WEBADMIN_PASSWORD};
+const secrets = {AUTH_BRIDGE_SECRET:state.AUTH_BRIDGE_SECRET};
 if (nightbot) Object.assign(secrets,{
   NIGHTBOT_ADMIN_API_KEY:state.ADMIN_API_KEY, NIGHTBOT_CREDENTIAL_STORE_KEY:state.NIGHTBOT_CREDENTIAL_STORE_KEY,
   NIGHTBOT_ADAPTER_NONCE_KEY:state.NIGHTBOT_ADAPTER_NONCE_KEY,
@@ -77,6 +77,15 @@ save('wrangler.json', JSON.stringify({
 save('worker-secrets.json', JSON.stringify(secrets));
 if (local) save('.dev.vars', Object.entries(secrets).map(pair=>pair.join('=')).join('\n')+'\n');
 wrangler('d1','migrations','apply','DB',local?'--local':'--remote');
+// Seed only an uninitialized database. Reruns never overwrite an existing owner.
+const initialPassword=state.OWNER_INITIAL_PASSWORD || state.WEBADMIN_PASSWORD;
+if(initialPassword){
+  const salt=randomBytes(16), hash=pbkdf2Sync(initialPassword,salt,600000,32,'sha256').toString('hex');
+  const recovery=state.OWNER_RECOVERY_CODE?createHash('sha256').update(state.OWNER_RECOVERY_CODE).digest('hex'):null;
+  save('owner-bootstrap.sql', `INSERT OR IGNORE INTO owner_auth(id,password_salt,password_hash,recovery_hash) VALUES(1,'${salt.toString('hex')}','${hash}',${recovery?"'"+recovery+"'":"NULL"});\n`);
+  wrangler('d1','execute','DB',local?'--local':'--remote','--file','owner-bootstrap.sql');
+  if(state.OWNER_RECOVERY_CODE) save('owner-login.txt', `Initial password: ${initialPassword}\nInitial recovery code: ${state.OWNER_RECOVERY_CODE}\nKeep private. Change the password in the admin panel and remove this file. Rerunning setup does not reset credentials.\n`);
+}
 const deployed = local ? '' : wrangler('deploy','--secrets-file','worker-secrets.json');
 const origin = local ? 'https://localhost:8787' : deployed.match(/https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/i)?.[0];
 if (!origin || (!local && !origin.startsWith('https://'+name+'.'))) throw new Error('Could not confirm the deployed Worker URL.');
@@ -102,7 +111,7 @@ if (!local) {
   }
 }
 const render = {
-  RLAPI_STANDALONE:'false', WEBADMIN_PASSWORD:state.WEBADMIN_PASSWORD,
+  RLAPI_STANDALONE:'false',
   AUTH_BRIDGE_URL:origin+'/internal/auth', AUTH_BRIDGE_SECRET:state.AUTH_BRIDGE_SECRET,
   ...(primaryID?{RL_PLAYER_ID:primaryID}:{}),
   NIGHTBOT_ENABLED:String(nightbot), NIGHTBOT_SHARED_INSTANCE:String(nightbot),
@@ -114,4 +123,5 @@ const render = {
 const serverEnv = Object.entries(render).map(pair=>pair.join('=')).join('\n')+'\n';
 save('server.env',serverEnv);
 save('render.env',serverEnv); // Backward-compatible name for existing installations.
-console.log(`Setup files ready in .selfhost/${name}. Load server.env into your HTTPS backend host. Back up setup.json privately.`);
+console.log(`Setup files ready in .selfhost/${name}. Load server.env into your HTTPS backend host. Back up setup.json privately. New installations receive an owner-login.txt file; passwords are stored as D1 hashes, not environment variables.`);
+

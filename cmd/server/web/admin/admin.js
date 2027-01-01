@@ -36,7 +36,7 @@
     let result;
     try { result = await response.json(); } catch { result = {}; }
     if (!response.ok) {
-      if (response.status === 401 && path !== "/admin/login") location.reload();
+      if (response.status === 401 && (!$("owner-result") || $("owner-result").hidden) && !["/admin/login","/admin/reset-password","/admin/change-password","/admin/recovery-code"].includes(path)) location.reload();
       throw new Error(typeof result.error === "string" ? result.error : "Request failed (" + response.status + ")");
     }
     return result;
@@ -56,8 +56,29 @@
         await request("/admin/login", "POST", {password}); location.replace("/admin" + location.hash);
       }, "login-status");
     });
+    $("reset-password")?.addEventListener("submit", event => {
+      event.preventDefault(); busy(event.currentTarget.querySelector("button"), async () => {
+        const recoveryCode=$("recovery-code").value,newPassword=$("reset-new-password").value;
+        $("recovery-code").value=""; $("reset-new-password").value="";
+        const result=await request("/admin/reset-password","POST",{recoveryCode,newPassword});
+        text("reset-code",result.recovery_code); $("reset-result").hidden=false;
+        notice("reset-status","Password reset. You can now sign in.","good");
+      },"reset-status");
+    });
     return;
   }
+  const ownerForm=$("owner-password");
+  const ownerAction=(button,change)=>busy(button,async()=>{
+    const currentPassword=$("owner-current").value,newPassword=$("owner-new").value;
+    if(!currentPassword || (change&&newPassword.length<12))throw new Error("Enter your current password and a new password of at least 12 characters.");
+    $("owner-current").value=""; $("owner-new").value="";
+    const result=await request(change?"/admin/change-password":"/admin/recovery-code","POST",{currentPassword,newPassword});
+    text("owner-code",result.recovery_code); $("owner-result").hidden=false;
+    notice("owner-status",change?"Password changed. Save the recovery code before returning to sign in.":"New recovery code generated.","good");
+    if(change){ownerForm.querySelectorAll("input,button").forEach(el=>el.disabled=true);}
+  },"owner-status");
+  ownerForm?.addEventListener("submit",event=>{event.preventDefault();ownerAction(ownerForm.querySelector('[type="submit"]'),true);});
+  $("owner-recovery")?.addEventListener("click",()=>ownerAction($("owner-recovery"),false));
   const panels = [...document.querySelectorAll("[data-panel]")];
   const tabs = [...document.querySelectorAll("[data-tab]")];
   let current = "", generation = 0, authBusy = false, pendingCode = false, authState = null;

@@ -1,3 +1,4 @@
+import {ownerAuth} from "./owner-auth.js";
 import {isNightbotPath, unifiedNightbot, backendOrigin} from "./nightbot/unified.js";
 // Nullable additive migration: old rows are preserved and never assigned invented stats.
 const historyFields = Object.freeze({
@@ -607,6 +608,7 @@ async function safeCollectorHealth(db,name,at,status){
 export default {
   async fetch(request,env,ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/owner-auth") return ownerAuth(request,env);
     if (isNightbotPath(url.pathname)) return unifiedNightbot(request,env,ctx);
     const corsHeaders = url.pathname.startsWith("/internal/")||["/test-db","/add-player","/players"].includes(url.pathname)?{}:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};
     const json = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...corsHeaders}});
@@ -910,3 +912,4 @@ export default {
     }
   }
 };
+

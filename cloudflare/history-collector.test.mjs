@@ -1,3 +1,4 @@
+import "./owner-auth.test.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -36,3 +37,4 @@ test("ambiguous timestamps, reset hour and implausible jumps never imply gamepla
   assert.equal(r.event,"unknown_interval");assert.equal(r.outcome,null);assert.equal(r.matches_delta,null);
  }
 });
+

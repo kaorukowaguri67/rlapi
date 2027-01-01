@@ -9,6 +9,8 @@ import (
 
 func TestUnifiedAdminAccess(t *testing.T) {
 	sharedTestEnv(t)
+	t.Setenv("AUTH_BRIDGE_URL","")
+	t.Setenv("AUTH_BRIDGE_SECRET","")
 	t.Setenv("WEBADMIN_PASSWORD", "test-owner-password")
 	mux := http.NewServeMux()
 	registerAdmin(mux)
@@ -93,6 +95,8 @@ func TestUnifiedAdminAccess(t *testing.T) {
 }
 
 func TestUnifiedAdminDoesNotBroadenDebugCredentials(t *testing.T) {
+	t.Setenv("AUTH_BRIDGE_URL","")
+	t.Setenv("AUTH_BRIDGE_SECRET","")
 	t.Setenv("WEBADMIN_PASSWORD", "test-owner-password")
 	t.Setenv("DEBUG_USERNAME", "debug")
 	t.Setenv("DEBUG_PASSWORD", "debug-password")
@@ -105,3 +109,4 @@ func TestUnifiedAdminDoesNotBroadenDebugCredentials(t *testing.T) {
 		t.Fatal("debug password admitted to privileged admin session")
 	}
 }
+

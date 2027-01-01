@@ -28,6 +28,10 @@ var adminSessions = struct {
 }{tokens: make(map[[32]byte]time.Time)}
 
 func adminSessionAuthorized(r *http.Request) bool {
+	if ownerDBConfigured() {
+		_, status := ownerSession(r)
+		return status == 200
+	}
 	if os.Getenv("WEBADMIN_PASSWORD") == "" {
 		return false
 	}
@@ -105,6 +109,9 @@ func registerAdmin(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /admin/login", adminLogin)
 	mux.HandleFunc("POST /admin/logout", adminLogout)
+	mux.HandleFunc("POST /admin/change-password", ownerCredentialAction)
+	mux.HandleFunc("POST /admin/reset-password", ownerCredentialAction)
+	mux.HandleFunc("POST /admin/recovery-code", ownerCredentialAction)
 	mux.HandleFunc("GET /admin/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		adminHeaders(w)
 		if !adminAPIAuthorized(r) {
@@ -138,7 +145,7 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected := os.Getenv("WEBADMIN_PASSWORD")
-	if expected == "" {
+	if expected == "" && !ownerDBConfigured() {
 		writeJSON(w, 503, map[string]string{"error": "Web admin password is not configured"})
 		return
 	}
@@ -148,6 +155,7 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "Invalid login"})
 		return
 	}
+	if ownerDBConfigured() { databaseAdminLogin(w,r,body.Password); return }
 	adminSessions.Lock()
 	defer adminSessions.Unlock()
 	now := time.Now()
@@ -196,7 +204,9 @@ func adminLogout(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]string{"error": "Same-origin HTTPS required"})
 		return
 	}
-	if cookie, err := r.Cookie(adminCookie); err == nil {
+	if ownerDBConfigured() {
+		if token := ownerCookieHash(r); token != "" {if _,status:=ownerCall(r.Context(),map[string]any{"op":"logout","token":token});status!=200 {ownerError(w,status);return}}
+	} else if cookie, err := r.Cookie(adminCookie); err == nil {
 		adminSessions.Lock()
 		delete(adminSessions.tokens, sha256.Sum256([]byte(cookie.Value)))
 		adminSessions.Unlock()
@@ -204,3 +214,4 @@ func adminLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: adminCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	writeJSON(w, 200, map[string]bool{"authenticated": false})
 }
+
