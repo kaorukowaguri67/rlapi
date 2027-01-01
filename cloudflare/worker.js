@@ -1,3 +1,4 @@
+import {runtimeConfig} from "./runtime-settings.js";
 import {ownerAuth} from "./owner-auth.js";
 import {isNightbotPath, unifiedNightbot, backendOrigin} from "./nightbot/unified.js";
 // Nullable additive migration: old rows are preserved and never assigned invented stats.
@@ -608,6 +609,7 @@ async function safeCollectorHealth(db,name,at,status){
 export default {
   async fetch(request,env,ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/runtime-config") return runtimeConfig(request,env);
     if (url.pathname === "/internal/owner-auth") return ownerAuth(request,env);
     if (isNightbotPath(url.pathname)) return unifiedNightbot(request,env,ctx);
     const corsHeaders = url.pathname.startsWith("/internal/")||["/test-db","/add-player","/players"].includes(url.pathname)?{}:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization"};

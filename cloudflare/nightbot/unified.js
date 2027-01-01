@@ -1,3 +1,4 @@
+import {managedNightbotEnv} from "../runtime-settings.js";
 import nightbot from "./standalone.js";
 
 export const isNightbotPath = path => path === "/nightbot" || path.startsWith("/nightbot/") ||
@@ -13,6 +14,7 @@ export function backendOrigin(env) {
 // Explicit projection: the main bridge key is never passed to Nightbot.
 // The database binding is shared, but all Nightbot tables/leases are separate.
 export async function unifiedNightbot(request, env, ctx) {
+  try { env=await managedNightbotEnv(env); } catch { return new Response("Nightbot configuration unavailable",{status:503,headers:{"Cache-Control":"no-store"}}); }
   if (env.NIGHTBOT_ENABLED !== "true") return new Response("Not found",{status:404});
   const keys = [env.NIGHTBOT_ADMIN_API_KEY,env.NIGHTBOT_CREDENTIAL_STORE_KEY,
     env.NIGHTBOT_IDENTITY_KEY,env.NIGHTBOT_STATS_KEY,env.NIGHTBOT_ADAPTER_NONCE_KEY];
@@ -31,3 +33,4 @@ export async function unifiedNightbot(request, env, ctx) {
     STATS_TTL_SECONDS:env.NIGHTBOT_STATS_TTL_SECONDS
   },ctx);
 }
+
