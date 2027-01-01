@@ -118,6 +118,7 @@ func TestSharedNightbotSignedRoutesAndSeparateBridge(t *testing.T) {
 
 func TestSharedNightbotReadOnlyStatus(t *testing.T) {
 	sharedTestEnv(t)
+	mockOwnerDB(t, "owner-password")
 	old := bridgeClient.Transport
 	defer func() { bridgeClient.Transport = old }()
 	calls := 0
