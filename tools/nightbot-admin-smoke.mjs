@@ -9,12 +9,18 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
  for(const width of widths){
   const page=await browser.newPage({viewport:{width,height:1000}}), errors=[];
   page.on('pageerror',e=>errors.push(e.message));
-  let locked=true;
+  let locked=true,deviceStarted=false,deviceConfirmed=false;
   await page.route('https://admin.test/**',route=>{
    const u=new URL(route.request().url());
    if(u.searchParams.has('view'))return route.fulfill({contentType:'text/html',body:html,headers:{'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'"}});
    let data={generator:false,personal:false,public:false,emergency:true};
    if(u.pathname.endsWith('/egs'))data=locked?{status:'recovering',nonce:'test',authorization_url:'https://example.com',store:{configured:1,armed:1,fence:54,remaining_seconds:0,retry_after_seconds:120,automatic_recovery:1}}:{status:'linked',nonce:'test',account_id:'b'.repeat(32),authorization_url:'https://example.com'};
+   if(u.pathname.endsWith('/egs')&&route.request().method()==='POST'){
+    const req=route.request().postDataJSON();
+    if(req.action==='device_start'){deviceStarted=true;data={status:'awaiting_authorization',nonce:'flow',user_code:'ABCD-1234',verification_url:'https://www.epicgames.com/activate'};}
+    if(req.action==='confirm'){assert.equal(req.nonce,'flow');deviceConfirmed=true;data={status:'linked'};}
+   }
+   if(u.searchParams.get('device')==='1'&&deviceStarted)data={status:'confirmation_required',nonce:'flow',account_id:'b'.repeat(32)};
    if(u.searchParams.get('op')==='commands')data={page:0,commands:[{token_hash:'a'.repeat(64),player_name:'Example player',player_id:'b'.repeat(32),player_platform:'epic',state:'active',use_count:42,reported_channel_count:2}]};
    if(u.searchParams.get('op')==='channels')data={page:0,channels:[]};
    if(u.searchParams.get('op')==='commands/channels')data={channels:[{reported_channel:'example',count:42}]};
@@ -32,6 +38,13 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
   await page.locator('#egs-refresh').click();
   await page.getByText('Account linked',{exact:true}).waitFor();
   assert.equal(await page.locator('#egs-test').isDisabled(),false);
+  await page.locator('#egs-link-panel > summary').click();
+  await page.locator('#egs-device-start').click();
+  await page.getByText('ABCD-1234',{exact:true}).waitFor();
+  await page.locator('#egs-confirm').waitFor({state:'visible'});
+  await page.locator('#egs-confirm').click();
+  await page.getByText('Account linked.',{exact:true}).waitFor();
+  assert.equal(deviceConfirmed,true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
   console.log(name+' '+width+'px: passed');
