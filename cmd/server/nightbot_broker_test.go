@@ -108,3 +108,17 @@ func TestNightbotDurableCredentialUpgrade(t *testing.T) {
 		t.Fatal("primary identity accepted")
 	}
 }
+
+
+func TestNightbotSharedAccountNeverOwnsPrimaryConnection(t *testing.T) {
+	primary := strings.Repeat("1", 32)
+	b := nightbotBroker{credentialType: "primary", credentialAccount: primary}
+	if !b.ready(primary) || b.lease != nil || b.session.rpc != nil {
+		t.Fatal("shared mode opened its own connection")
+	}
+	conn := botConnection{}
+	conn.invalidate()
+	if !b.invalidate() || b.credentialType != "primary" {
+		t.Fatal("shared account selection lost on drain")
+	}
+}

@@ -220,7 +220,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 					http.Error(w, "Credential store unavailable", 503)
 					return
 				}
-				data := map[string]any{"nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state}
+				data := map[string]any{"nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state, "can_use_primary": !app.standalone}
 				status := "unlinked"
 				if state.Configured == 1 {
 					status = "linked"
@@ -280,7 +280,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 							status = "recovering"
 						}
 					}
-					json.NewEncoder(w).Encode(map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state, "failure": failure, "last_verified": lastVerified})
+					json.NewEncoder(w).Encode(map[string]any{"status": status, "nonce": value, "authorization_url": rlapi.NewEGS().GetAuthURL(), "store": state, "can_use_primary": !app.standalone, "failure": failure, "last_verified": lastVerified})
 					return
 				}
 				http.Error(w, "Credential store unavailable", 503)
@@ -300,6 +300,9 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			if device != nil {
 				data["account_id"] = device.AccountID
 				data["credential_type"] = "device"
+				if device.NightbotUsePrimary {
+					data["credential_type"] = "primary"
+				}
 				if device.RefreshToken != "" {
 					data["credential_type"] = "refresh"
 				}
@@ -341,7 +344,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 				http.Error(w, "Invalid request", 400)
 				return
 			}
-		case "confirm", "cancel", "disconnect", "test", "device_start", "device_cancel":
+		case "confirm", "cancel", "disconnect", "test", "device_start", "device_cancel", "use_primary":
 			if input.Code != "" {
 				http.Error(w, "Invalid request", 400)
 				return
@@ -372,18 +375,18 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		if input.Action == "test" {
-			release, ok := borrowBot(w, app)
+			conn, release, ok := borrowBot(w, app)
 			if !ok {
 				return
 			}
 			defer release()
 			ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 			defer cancel()
-			stop := context.AfterFunc(bot.lease.ctx, cancel)
+			stop := context.AfterFunc(conn.ctx, cancel)
 			defer stop()
-			result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(rlapi.PlatformEpic, bot.session.accountID))
-			if err != nil || result == nil || !bot.lease.check("renew") {
-				bot.invalidate()
+			result, err := conn.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(rlapi.PlatformEpic, conn.accountID))
+			if err != nil || result == nil || !conn.valid() {
+				conn.invalidate()
 				http.Error(w, "Live stats unavailable", 503)
 				return
 			}
@@ -399,7 +402,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		}
 		var token *rlapi.TokenResponse
 		var primary string
-		if input.Action == "preview" || input.Action == "confirm" {
+		if input.Action == "preview" || input.Action == "confirm" || input.Action == "use_primary" {
 			app.mu.Lock()
 			primary = app.nightbotPrimaryID()
 			app.mu.Unlock()
@@ -447,7 +450,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		if input.Action == "confirm" {
-			if pending == nil || !time.Now().Before(pending.expiry) || !strings.EqualFold(pending.primary, primary) || strings.EqualFold(pending.accountID(), primary) {
+			if pending == nil || !time.Now().Before(pending.expiry) || !strings.EqualFold(pending.primary, primary) || (app.standalone && strings.EqualFold(pending.accountID(), primary)) {
 				http.Error(w, "Account conflict", 409)
 				return
 			}
@@ -455,11 +458,11 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		}
 		bot.Lock()
 		defer bot.Unlock()
-		if input.Action == "confirm" {
+		if input.Action == "confirm" || input.Action == "use_primary" {
 			app.mu.Lock()
 			unchanged := strings.EqualFold(app.nightbotPrimaryID(), primary)
 			app.mu.Unlock()
-			if !unchanged || !time.Now().Before(pending.expiry) {
+			if !unchanged || (input.Action == "confirm" && !time.Now().Before(pending.expiry)) || (input.Action == "use_primary" && app.standalone) {
 				http.Error(w, "Account conflict", 409)
 				return
 			}
@@ -499,9 +502,15 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		}
 		var device *rlapi.EpicDeviceAuth
 		egs := rlapi.NewSessionEGS(l.ctx)
-		if pending != nil && pending.eos != nil {
+		if input.Action == "use_primary" {
+			device = &rlapi.EpicDeviceAuth{AccountID: primary, NightbotUsePrimary: true}
+		} else if pending != nil && pending.eos != nil {
 			if _, err = verifiedNightbotEOS(pending.eos, pending.eos.AccountID, primary); err == nil {
-				device = &rlapi.EpicDeviceAuth{AccountID: pending.eos.AccountID, EOSRefreshToken: pending.eos.RefreshToken}
+				if strings.EqualFold(pending.eos.AccountID, primary) {
+					device = &rlapi.EpicDeviceAuth{AccountID: primary, NightbotUsePrimary: true}
+				} else {
+					device = &rlapi.EpicDeviceAuth{AccountID: pending.eos.AccountID, EOSRefreshToken: pending.eos.RefreshToken}
+				}
 			}
 		} else if token.RefreshToken != "" {
 			if token.ExpiresAt == "" && token.ExpiresIn > 0 {
@@ -519,7 +528,7 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		app.mu.Lock()
-		same := !nbEpicID.MatchString(app.nightbotPrimaryID()) || strings.EqualFold(app.nightbotPrimaryID(), device.AccountID) || !strings.EqualFold(app.nightbotPrimaryID(), primary)
+		same := !nbEpicID.MatchString(app.nightbotPrimaryID()) || (strings.EqualFold(app.nightbotPrimaryID(), device.AccountID) && !device.NightbotUsePrimary) || !strings.EqualFold(app.nightbotPrimaryID(), primary)
 		app.mu.Unlock()
 		if same {
 			http.Error(w, "Account conflict", 409)
@@ -545,6 +554,9 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		bot.retry = time.Time{}
 		bot.credentialAccount = device.AccountID
 		bot.credentialType = "device"
+		if device.NightbotUsePrimary {
+			bot.credentialType = "primary"
+		}
 		if device.RefreshToken != "" {
 			bot.credentialType = "refresh"
 		}

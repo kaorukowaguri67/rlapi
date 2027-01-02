@@ -75,20 +75,20 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 			http.Error(w, "unsupported identity type", 400)
 			return
 		}
-		release, ok := borrowBot(w, app)
+		conn, release, ok := borrowBot(w, app)
 		if !ok {
 			return
 		}
 		defer release()
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		stop := context.AfterFunc(bot.lease.ctx, cancel)
+		stop := context.AfterFunc(conn.ctx, cancel)
 		defer stop()
 		if req.Kind == "epic_name" {
-			account, err := lookupEpic(ctx, http.DefaultTransport, bot.directoryToken, req.Value)
+			account, err := lookupEpic(ctx, http.DefaultTransport, conn.directoryToken, req.Value)
 			if err != nil {
 				if err == errBotDirectoryAuth {
-					bot.invalidate()
+					conn.invalidate()
 				}
 				http.Error(w, "directory unavailable", 503)
 				return
@@ -96,10 +96,10 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 			req.Value = account
 		}
 		id := rlapi.NewPlayerID(platform, req.Value)
-		profiles, err := bot.session.rpc.GetProfiles(ctx, []rlapi.PlayerID{id})
+		profiles, err := conn.rpc.GetProfiles(ctx, []rlapi.PlayerID{id})
 
-		if err != nil || !bot.lease.check("renew") {
-			bot.invalidate()
+		if err != nil || !conn.valid() {
+			conn.invalidate()
 			http.Error(w, "identity unavailable", 503)
 			return
 		}

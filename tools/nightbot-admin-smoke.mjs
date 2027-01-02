@@ -14,7 +14,7 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
    const u=new URL(route.request().url());
    if(u.searchParams.has('view'))return route.fulfill({contentType:'text/html',body:html,headers:{'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'"}});
    let data={generator:false,personal:false,public:false,emergency:true};
-   if(u.pathname.endsWith('/egs'))data=locked?{status:'recovering',nonce:'test',authorization_url:'https://example.com',store:{configured:1,armed:1,fence:54,remaining_seconds:0,retry_after_seconds:120,automatic_recovery:1}}:{status:'linked',nonce:'test',account_id:'b'.repeat(32),authorization_url:'https://example.com'};
+   if(u.pathname.endsWith('/egs'))data=locked?{status:'recovering',nonce:'test',authorization_url:'https://example.com',store:{configured:1,armed:1,fence:54,remaining_seconds:0,retry_after_seconds:120,automatic_recovery:1}}:{status:'linked',nonce:'test',can_use_primary:true,account_id:'b'.repeat(32),authorization_url:'https://example.com'};
    if(u.pathname.endsWith('/egs')&&route.request().method()==='POST'){
     const req=route.request().postDataJSON();
     if(req.action==='device_start'){deviceStarted=true;data={status:'awaiting_authorization',nonce:'flow',user_code:'ABCD-1234',verification_url:'https://www.epicgames.com/activate'};}
@@ -39,8 +39,12 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
   await page.getByText('Account linked',{exact:true}).waitFor();
   assert.equal(await page.locator('#egs-test').isDisabled(),false);
   await page.locator('#egs-link-panel > summary').click();
+  assert.equal(await page.locator('#egs-use-primary').isVisible(),true);
+  assert.equal(await page.getByText('Alternative authorization method').count(),0);
   await page.locator('#egs-device-start').click();
   await page.getByText('ABCD-1234',{exact:true}).waitFor();
+  assert.equal(await page.locator('#egs-device-copy').isVisible(),true);
+  assert.equal(await page.locator('#egs-device-open').getAttribute('href'),'https://www.epicgames.com/activate');
   await page.locator('#egs-confirm').waitFor({state:'visible'});
   await page.locator('#egs-confirm').click();
   await page.getByText('Account linked.',{exact:true}).waitFor();
@@ -52,3 +56,4 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
  }
  }finally{await browser.close();}
 }
+

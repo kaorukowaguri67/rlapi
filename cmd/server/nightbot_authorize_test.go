@@ -110,6 +110,13 @@ func TestNightbotCredentialStoreEncryptedRecovery(t *testing.T) {
 		t.Fatal("wrong key accepted")
 	}
 	t.Setenv("NIGHTBOT_CREDENTIAL_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	shared := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, NightbotUsePrimary: true}
+	if _, err = l.request("POST", "", shared); err != nil {
+		t.Fatal("main account selection not persisted")
+	}
+	if got, err = l.request("GET", "", nil); err != nil || got == nil || *got != *shared {
+		t.Fatal("main account selection did not survive storage")
+	}
 	if _, err = l.request("DELETE", "", nil); err != nil {
 		t.Fatal(err)
 	}
