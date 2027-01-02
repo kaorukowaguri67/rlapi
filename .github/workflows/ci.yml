@@ -44,6 +44,9 @@ jobs:
               echo "::warning file=$file::Pre-existing gofmt debt; cleanup pending"
             fi
           done < <(git diff --name-only -z --diff-filter=ACMR "origin/$BASE_REF"...HEAD -- '*.go')
+          if [ "$failed" -ne 0 ]; then
+            gofmt -d cmd/server/nightbot_authorize.go cmd/server/nightbot_broker.go cmd/server/nightbot_device.go cmd/server/nightbot_device_test.go cmd/server/nightbot_store.go
+          fi
           exit "$failed"
       - name: Report legacy Go formatting debt
         if: github.event_name != 'pull_request'
