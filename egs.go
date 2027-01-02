@@ -70,6 +70,7 @@ type EpicDeviceAuth struct {
     // Nightbot-only marker: avoid repeated device creation when Epic rejects it.
     NightbotDeviceAttempted bool `json:"nightbot_device_attempted,omitempty"`
 	RefreshToken string `json:"refresh_token,omitempty"`
+	EOSRefreshToken string `json:"eos_refresh_token,omitempty"`
 	AccountID   string `json:"account_id"`
 	DeviceID    string `json:"device_id"`
 	DeviceSecret string `json:"device_secret"`
