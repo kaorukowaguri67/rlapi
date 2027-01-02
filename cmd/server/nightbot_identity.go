@@ -22,6 +22,46 @@ type nbIdentityRequest struct {
 	Value string `json:"value"`
 }
 
+// Known IDs are bounded to the session account and the site's configured
+// tracked player. No guessing or claiming that an unverified name is real.
+func knownEpicCandidates(sessionAccount, trackedPlayer string) []rlapi.PlayerID {
+	ids := make([]rlapi.PlayerID, 0, 2)
+	add := func(account string) {
+		if !nbEpicID.MatchString(account) {
+			return
+		}
+		id := rlapi.NewPlayerID(rlapi.PlatformEpic, strings.ToLower(account))
+		for _, known := range ids {
+			if known == id {
+				return
+			}
+		}
+		ids = append(ids, id)
+	}
+	add(sessionAccount)
+	platform, account, err := rlapi.ParsePlayerID(trackedPlayer)
+	if err == nil && platform == rlapi.PlatformEpic {
+		add(account)
+	}
+	return ids
+}
+
+func verifiedKnownEpicName(name string, ids []rlapi.PlayerID, profiles map[string]string) (string, string, bool) {
+	var matchedID, matchedName string
+	for _, id := range ids {
+		playerName := profiles[strings.ToLower(string(id))]
+		if playerName == "" || !strings.EqualFold(playerName, name) || len(playerName) > 100 || strings.ContainsAny(playerName, "\r\n") {
+			continue
+		}
+		if matchedID != "" {
+			return "", "", false
+		}
+		_, matchedID, _ = rlapi.ParsePlayerID(string(id))
+		matchedName = playerName
+	}
+	return matchedID, matchedName, matchedID != ""
+}
+
 func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 	if os.Getenv("NIGHTBOT_ENABLED") != "true" {
 		return
@@ -85,12 +125,37 @@ func registerNightbotIdentity(mux *http.ServeMux, app *App) {
 		stop := context.AfterFunc(conn.ctx, cancel)
 		defer stop()
 		if req.Kind == "epic_name" {
-			account, err := lookupEpic(ctx, http.DefaultTransport, conn.directoryToken, req.Value)
+			directoryCtx, directoryCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+			account, err := lookupEpic(directoryCtx, http.DefaultTransport, conn.directoryToken, req.Value)
+			directoryCancel()
+			if err == errBotDirectoryBusy {
+				w.Header().Set("Retry-After", "60")
+				http.Error(w, "directory busy", 429)
+				return
+			}
 			if err != nil {
-				if err == errBotDirectoryAuth {
-					conn.invalidate()
+				// Directory permissions are independent of PsyNet authentication.
+				// Do not disconnect or rotate a working game credential on a 401.
+				ids := knownEpicCandidates(conn.accountID, rankPlayerID)
+				if len(ids) > 0 && ctx.Err() == nil {
+					profiles, lookupErr := conn.rpc.GetProfiles(ctx, ids)
+					if lookupErr == nil && conn.valid() {
+						names := make(map[string]string)
+						for _, p := range profiles {
+							names[strings.ToLower(p.PlayerID)] = p.PlayerName
+						}
+						if id, name, ok := verifiedKnownEpicName(req.Value, ids, names); ok {
+							w.Header().Set("Content-Type", "application/json")
+							_ = json.NewEncoder(w).Encode(map[string]any{"verified": true, "platform": "epic", "id": id, "name": name})
+							return
+						}
+					}
 				}
-				http.Error(w, "directory unavailable", 503)
+				if err == errBotDirectoryNotFound {
+					http.Error(w, "player not verified", 404)
+				} else {
+					http.Error(w, "Epic display-name directory unavailable; use Epic Account ID", 503)
+				}
 				return
 			}
 			req.Value = account

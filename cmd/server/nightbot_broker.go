@@ -33,6 +33,8 @@ type nightbotBroker struct {
 
 var bot nightbotBroker
 var errBotDirectoryAuth = errors.New("Nightbot directory authorization expired")
+var errBotDirectoryNotFound = errors.New("Nightbot directory player not found")
+var errBotDirectoryBusy = errors.New("Nightbot directory rate limited")
 var unavailable = errors.New("Nightbot provider unavailable")
 
 type botIssuer interface {
@@ -415,11 +417,18 @@ func lookupEpic(ctx context.Context, transport http.RoundTripper, token, name st
 		return "", unavailable
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized {
-		return "", errBotDirectoryAuth
-	}
-	if res.StatusCode != 200 {
-		return "", unavailable
+	if res.StatusCode != http.StatusOK {
+		log.Printf("Nightbot Epic directory lookup: status=%d", res.StatusCode)
+		switch res.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "", errBotDirectoryAuth
+		case http.StatusNotFound:
+			return "", errBotDirectoryNotFound
+		case http.StatusTooManyRequests:
+			return "", errBotDirectoryBusy
+		default:
+			return "", unavailable
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 8193))
 	var account struct{ ID, DisplayName string }

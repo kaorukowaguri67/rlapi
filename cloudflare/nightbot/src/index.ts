@@ -95,7 +95,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    }catch(e){
     if(e instanceof ResolverRejected)return json({error:'Rocket League player not verified. Check the Epic name or account ID.'},422);
     if(e instanceof ResolverBusy)return json({error:'Game service is busy. Try again shortly.'},429,{'retry-after':'2'});
-    if(e instanceof ResolverUnavailable)return json({error:'Live player verification temporarily unavailable. Try again shortly.'},503);
+    if(e instanceof ResolverUnavailable)return json({error:e.message==='Epic display-name directory unavailable; use Epic Account ID'?'Epic username lookup unavailable. Enter the 32-character Epic Account ID instead.':'Live player verification temporarily unavailable. Try again shortly.'},503);
     throw e;
    }finally{await releaseUpstreamSlot(db,slot,owner);}
   }
@@ -136,7 +136,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    try {
     if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1,dailyBudget))return json({error:'Busy'},429);
    try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY,env.SIGNED_ADAPTERS==="true"); }
-   catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverBusy) return json({error:'Game service is busy. Try again shortly.'},429,{'retry-after':'2'}); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
+   catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverBusy) return json({error:'Game service is busy. Try again shortly.'},429,{'retry-after':'2'}); if(e instanceof ResolverUnavailable) return json({error:e.message==='Epic display-name directory unavailable; use Epic Account ID'?'Epic username lookup unavailable. Enter the 32-character Epic Account ID instead.':'Player verification is temporarily unavailable.'},503); throw e; }
    } finally {await releaseUpstreamSlot(env.NIGHTBOT_DB,slot,owner);}
    const publicToken=secret(),tokenHash=await sha(publicToken),unusedLegacyManagerHash=await sha(secret());
    const inserted=await env.NIGHTBOT_DB.prepare(`INSERT OR IGNORE INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at)
