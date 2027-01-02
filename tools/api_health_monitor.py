@@ -39,9 +39,13 @@ def verify(fetch=json_get, clock=datetime.now, sleep=time.sleep, attempts=4):
 
 def valid_rank(text):
     # This is the plain-text Nightbot endpoint, not an additional provider call.
-    return (isinstance(text, str) and text.startswith("1s: ") and
-            " | 2s: " in text and len(re.findall(r"-?\d+ MMR", text)) == 2 and
-            "cached" not in text.lower() and "unavailable" not in text.lower())
+    if not isinstance(text, str):
+        return False
+    # Match both formatRank outputs, including U and SSL without divisions.
+    rank = r"(?:U|SSL|(?:GC|[BSGPDC]) I{1,3}(?: Div (?:I{1,3}|IV))?)"
+    line = rank + r" \| ([0-9]{1,5}) MMR \| WS: [+-][0-9]+"
+    match = re.fullmatch("1s: " + line + r" \| 2s: " + line, text)
+    return match is not None and all(int(mmr) <= 10000 for mmr in match.groups())
 
 def valid_board(data, playlist, now):
     try:
