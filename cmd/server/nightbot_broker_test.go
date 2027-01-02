@@ -109,7 +109,6 @@ func TestNightbotDurableCredentialUpgrade(t *testing.T) {
 	}
 }
 
-
 func TestNightbotSharedAccountNeverOwnsPrimaryConnection(t *testing.T) {
 	primary := strings.Repeat("1", 32)
 	b := nightbotBroker{credentialType: "primary", credentialAccount: primary}
