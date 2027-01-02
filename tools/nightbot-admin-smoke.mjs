@@ -38,7 +38,7 @@ for(const [name,engine,widths] of [['Chromium',chromium,[390,820,1440]],['WebKit
   await page.locator('#egs-refresh').click();
   await page.getByText('Account linked',{exact:true}).waitFor();
   assert.equal(await page.locator('#egs-test').isDisabled(),false);
-  await page.locator('#egs-link-panel summary').click();
+  await page.locator('#egs-link-panel > summary').click();
   await page.locator('#egs-device-start').click();
   await page.getByText('ABCD-1234',{exact:true}).waitFor();
   await page.locator('#egs-confirm').waitFor({state:'visible'});
