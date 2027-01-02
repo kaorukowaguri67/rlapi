@@ -67,20 +67,20 @@ func registerNightbotStats(mux *http.ServeMux, app *App) {
 			http.Error(w, "invalid ID", 400)
 			return
 		}
-		release, ok := borrowBot(w, app)
+		conn, release, ok := borrowBot(w, app)
 		if !ok {
 			return
 		}
 		defer release()
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
-		stop := context.AfterFunc(bot.lease.ctx, cancel)
+		stop := context.AfterFunc(conn.ctx, cancel)
 		defer stop()
-		result, err := bot.session.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
+		result, err := conn.rpc.GetCompetitiveSnapshot(ctx, rlapi.NewPlayerID(platform, req.ID))
 
-		if err != nil || result == nil || !bot.lease.check("renew") {
-			if r.Context().Err() == nil || !bot.session.rpc.IsConnected() {
-				bot.invalidate()
+		if err != nil || result == nil || !conn.valid() {
+			if r.Context().Err() == nil || !conn.rpc.IsConnected() {
+				conn.invalidate()
 			}
 			http.Error(w, "stats unavailable", 503)
 			return

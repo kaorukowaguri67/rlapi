@@ -121,6 +121,9 @@ func (a *App) verifyNightbotStartup(ctx context.Context) {
 	if !nbEpicID.MatchString(primary) || !bot.ready(primary) {
 		return
 	}
+	if bot.credentialType == "primary" {
+		return // The main API owns and recovers this connection.
+	}
 	defer bot.scheduleDrain()
 	probe, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()

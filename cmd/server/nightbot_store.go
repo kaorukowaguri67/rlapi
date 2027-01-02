@@ -127,6 +127,9 @@ func validStoredNightbotCredential(d rlapi.EpicDeviceAuth) bool {
 	if !nbEpicID.MatchString(d.AccountID) {
 		return false
 	}
+	if d.NightbotUsePrimary {
+		return !d.NightbotDeviceAttempted && d.EOSRefreshToken == "" && d.RefreshToken == "" && d.DeviceID == "" && d.DeviceSecret == ""
+	}
 	if d.EOSRefreshToken != "" {
 		return len(d.EOSRefreshToken) <= 4096 && d.RefreshToken == "" && d.DeviceID == "" && d.DeviceSecret == ""
 	}

@@ -31,7 +31,7 @@ func (p *nightbotAccountPreview) accountID() string {
 
 func verifiedNightbotEOS(t *rlapi.EOSTokenResponse, account, primary string) (nightbotAccountConfig, error) {
 	if t == nil || !nbEpicID.MatchString(account) || !nbEpicID.MatchString(primary) ||
-		strings.EqualFold(account, primary) || !strings.EqualFold(t.AccountID, account) ||
+		!strings.EqualFold(t.AccountID, account) ||
 		t.AccessToken == "" || t.RefreshToken == "" || len(t.RefreshToken) > 4096 {
 		return nightbotAccountConfig{}, errors.New("invalid_token_identity")
 	}
@@ -40,7 +40,7 @@ func verifiedNightbotEOS(t *rlapi.EOSTokenResponse, account, primary string) (ni
 		end, err = time.Now().Add(time.Duration(t.ExpiresIn)*time.Second), nil
 	}
 	cfg := nightbotAccountConfig{AccountID: account, AccessToken: t.AccessToken, ExpiresAt: end}
-	if err != nil || validateNightbotSessionCredentials(cfg, primary) != nil {
+	if err != nil || !time.Now().Add(30*time.Second).Before(end) || (!strings.EqualFold(account, primary) && validateNightbotSessionCredentials(cfg, primary) != nil) {
 		return nightbotAccountConfig{}, errors.New("token_expiry_validation")
 	}
 	return cfg, nil
@@ -82,6 +82,7 @@ func (s *nightbotAuthorizationState) deviceSnapshot() map[string]any {
 	}
 	if d.status == "confirmation_required" && s.pending != nil {
 		out["account_id"] = s.pending.accountID()
+		out["shared_primary"] = strings.EqualFold(s.pending.accountID(), s.pending.primary)
 	}
 	if d.failure != "" {
 		out["error"] = d.failure
@@ -161,7 +162,7 @@ func (s *nightbotAuthorizationState) finishDevice(flow *nightbotDeviceFlow, toke
 		flow.failure = rlapi.DeviceAuthorizationFailureCode(err)
 		return
 	}
-	if !strings.EqualFold(primary, current) || token == nil || strings.EqualFold(primary, token.AccountID) {
+	if !strings.EqualFold(primary, current) || token == nil {
 		flow.status = "failed"
 		flow.failure = "account_mismatch"
 		return

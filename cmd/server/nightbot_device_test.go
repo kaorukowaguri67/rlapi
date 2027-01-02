@@ -24,8 +24,16 @@ func TestNightbotDeviceCodeValidationAndIsolation(t *testing.T) {
 	if _, err := verifiedNightbotEOS(token, dedicated, primary); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifiedNightbotEOS(token, dedicated, dedicated); err == nil {
-		t.Fatal("primary account accepted")
+	if _, err := verifiedNightbotEOS(token, dedicated, dedicated); err != nil {
+		t.Fatal("primary account rejected")
+	}
+	shared := rlapi.EpicDeviceAuth{AccountID: primary, NightbotUsePrimary: true}
+	if !validStoredNightbotCredential(shared) {
+		t.Fatal("primary account reference rejected")
+	}
+	shared.EOSRefreshToken = "must-not-store"
+	if validStoredNightbotCredential(shared) {
+		t.Fatal("shared credential must not contain a token")
 	}
 	eos := rlapi.EpicDeviceAuth{AccountID: dedicated, EOSRefreshToken: "private-refresh"}
 	if !validStoredNightbotCredential(eos) {
@@ -84,4 +92,15 @@ func TestNightbotDeviceCodeValidationAndIsolation(t *testing.T) {
 		t.Fatal("changed primary accepted")
 	}
 	state.cancelDevice("mismatch")
+	state.reset("shared")
+	gen, _, _ = state.consume("shared", "device_start")
+	flow = &nightbotDeviceFlow{generation: gen, cancel: cancel, nonce: "shared-flow", status: "awaiting_authorization", expires: time.Now().Add(time.Minute)}
+	state.device = flow
+	token.AccountID = primary
+	state.finishDevice(flow, token, nil, primary, primary)
+	snap = state.deviceSnapshot()
+	if snap["status"] != "confirmation_required" || snap["shared_primary"] != true || snap["account_id"] != primary {
+		t.Fatal("main account should be selectable")
+	}
+	state.cancelDevice("shared-flow")
 }

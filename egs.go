@@ -67,6 +67,7 @@ type DeviceAuthResponse struct {
 
 // Persistent Epic Account Device Auth credentials.
 type EpicDeviceAuth struct {
+	NightbotUsePrimary bool `json:"nightbot_use_primary,omitempty"`
     // Nightbot-only marker: avoid repeated device creation when Epic rejects it.
     NightbotDeviceAttempted bool `json:"nightbot_device_attempted,omitempty"`
 	RefreshToken string `json:"refresh_token,omitempty"`
@@ -535,3 +536,4 @@ func (e *EGS) RevokeEOSToken(accessToken string) error {
 
 	return nil
 }
+

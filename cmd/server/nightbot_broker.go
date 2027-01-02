@@ -178,6 +178,9 @@ func (b *nightbotBroker) ready(primary string) bool {
 		b.invalidate()
 		return false
 	}
+	if b.credentialType == "primary" && strings.EqualFold(b.credentialAccount, primary) {
+		return true
+	}
 	if b.reauthRequired || time.Now().Before(b.retry) {
 		return false
 	}
@@ -196,7 +199,7 @@ func (b *nightbotBroker) ready(primary string) bool {
 		return false
 	}
 	device, err := l.request("GET", "", nil)
-	if err != nil || device == nil || !nbEpicID.MatchString(primary) || strings.EqualFold(primary, device.AccountID) {
+	if err != nil || device == nil || !nbEpicID.MatchString(primary) || (strings.EqualFold(primary, device.AccountID) != device.NightbotUsePrimary) {
 		if err == nil && device == nil {
 			l.finish(true)
 			b.failure = "unlinked"
@@ -207,6 +210,16 @@ func (b *nightbotBroker) ready(primary string) bool {
 		return false
 	}
 	b.credentialAccount = device.AccountID
+	if device.NightbotUsePrimary {
+		if !l.finish(true) {
+			b.fail("store_unavailable", nil, false)
+			return false
+		}
+		b.credentialType = "primary"
+		b.failure = ""
+		b.retry = time.Time{}
+		return true
+	}
 	b.credentialType = "device"
 	if device.RefreshToken != "" {
 		b.credentialType = "refresh"
@@ -301,15 +314,34 @@ func (b *nightbotBroker) ready(primary string) bool {
 	return true
 }
 
-func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
-	busy := func() (func(), bool) {
+// A borrowed connection never owns the main API session. Its caller holds
+// App.mu in shared mode, which serializes access with the main stats collector.
+type botConnection struct {
+	rpc                       *rlapi.PsyNetRPC
+	accountID, directoryToken string
+	ctx                       context.Context
+	lease                     *botLease
+}
+
+func (c botConnection) valid() bool {
+	return c.rpc != nil && c.rpc.IsConnected() && (c.lease == nil || c.lease.check("renew"))
+}
+
+func (c botConnection) invalidate() {
+	if c.lease != nil {
+		bot.invalidate()
+	}
+}
+
+func borrowBot(w http.ResponseWriter, a *App) (botConnection, func(), bool) {
+	busy := func() (botConnection, func(), bool) {
 		w.Header().Set("Retry-After", "2")
 		http.Error(w, "Nightbot busy", 429)
-		return nil, false
+		return botConnection{}, nil, false
 	}
 	if a == nil || a.stopping.Load() {
 		http.Error(w, "Nightbot disabled", 503)
-		return nil, false
+		return botConnection{}, nil, false
 	}
 	if !a.stats.mu.TryLock() {
 		return busy()
@@ -327,7 +359,7 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 	release, ok := acquireNightbotBudget(w)
 	if !ok {
 		bot.Unlock()
-		return nil, false
+		return botConnection{}, nil, false
 	}
 	done := func() {
 		if bot.lease != nil {
@@ -339,23 +371,34 @@ func borrowBot(w http.ResponseWriter, a *App) (func(), bool) {
 	if !bot.ready(primary) {
 		bot.reportUnavailable(w)
 		done()
-		return nil, false
+		return botConnection{}, nil, false
 	}
-	// Primary authentication can change while the separate connection is made.
 	if !a.mu.TryLock() {
 		bot.invalidate()
 		done()
 		return busy()
 	}
 	currentPrimary := a.nightbotPrimaryID()
+	if bot.credentialType == "primary" {
+		if a.standalone || a.stopping.Load() || !strings.EqualFold(primary, currentPrimary) ||
+			!strings.EqualFold(a.accountID, primary) || a.rpc == nil || !a.rpc.IsConnected() ||
+			a.accessToken == "" || !time.Now().Add(30*time.Second).Before(a.expiresAt) {
+			a.mu.Unlock()
+			done()
+			http.Error(w, "Main API session unavailable", 503)
+			return botConnection{}, nil, false
+		}
+		conn := botConnection{rpc: a.rpc, accountID: a.accountID, directoryToken: a.accessToken, ctx: context.Background()}
+		return conn, func() { a.mu.Unlock(); done() }, true
+	}
 	a.mu.Unlock()
-	if a.stopping.Load() || bot.lease.ctx.Err() != nil || !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
+	if a.stopping.Load() || bot.lease == nil || bot.lease.ctx.Err() != nil || !strings.EqualFold(primary, currentPrimary) || strings.EqualFold(currentPrimary, bot.session.accountID) {
 		bot.invalidate()
 		done()
 		http.Error(w, "Nightbot unavailable", 503)
-		return nil, false
+		return botConnection{}, nil, false
 	}
-	return done, true
+	return botConnection{rpc: bot.session.rpc, accountID: bot.session.accountID, directoryToken: bot.directoryToken, ctx: bot.lease.ctx, lease: bot.lease}, done, true
 }
 
 func lookupEpic(ctx context.Context, transport http.RoundTripper, token, name string) (string, error) {

@@ -118,23 +118,15 @@ const nightbotAdminPage = `<!doctype html><html lang="en"><meta charset="utf-8">
 <style>
 :root{color-scheme:dark;--bg:#0d0913;--panel:rgba(17,12,25,.93);--line:#4d345f;--text:#fcf6ff;--muted:#c6b7d2;--accent:#dca4f8;--green:#6ee7b7;--amber:#ffcc80;--red:#ff9caa}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:break-word}a{color:var(--accent);text-underline-offset:3px}button,input,select{font:inherit}button,input,select{border:1px solid var(--line);border-radius:10px}button{min-height:44px;padding:9px 15px;background:#251632;color:var(--text);font-weight:650;cursor:pointer}button:hover{background:#3a214e}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}input:not([type=checkbox]),select{display:block;width:100%;min-height:44px;margin:5px 0 0;background:#120c1b;color:var(--text);padding:9px 12px}input[type=checkbox]{accent-color:#a78bfa;width:19px;height:19px;vertical-align:middle;margin-right:9px}label{display:block;color:var(--muted);font-weight:500}h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.045em;line-height:1.1}h2{font-size:19px;letter-spacing:-.025em}h3{font-size:15px;margin-top:16px}p{color:var(--muted);margin-top:8px}header{max-width:1120px;margin:auto;padding:30px max(18px,env(safe-area-inset-left)) 20px}header .eyebrow{color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;margin-bottom:9px}nav{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}nav a{border:1px solid var(--line);border-radius:9px;padding:9px 13px;text-decoration:none;color:var(--text)}main{max-width:1120px;margin:auto;padding:0 max(18px,env(safe-area-inset-left)) calc(28px + env(safe-area-inset-bottom))}section,.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin:0 0 16px;scroll-margin-top:16px}.layout{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}.layout>section{margin-bottom:0}.layout{margin-bottom:16px}form{display:grid;gap:13px;margin-top:15px}fieldset{padding:0;border:0;min-width:0;display:grid;gap:8px}legend{font-size:19px;font-weight:720;margin-bottom:12px}fieldset br{display:none}fieldset label{padding:9px 0;border-bottom:1px solid var(--line);color:var(--text)}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.primary,#egs-test,#egs-review,#egs-confirm{background:#dca4f8;color:#161125;border-color:transparent}.primary:hover,#egs-test:hover,#egs-review:hover{background:#edc5ff}#egs-disconnect{color:var(--red)}.state{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#120c1b;color:var(--muted);font-weight:650}.state[data-tone=good]{color:var(--green);border-color:#245b4b}.state[data-tone=warn]{color:var(--amber);border-color:#805a2d}.state[data-tone=bad]{color:var(--red);border-color:#713948}.state-note{font-size:13px;margin-bottom:12px}.status-banner{position:sticky;bottom:0;z-index:2;background:#291a38;border:1px solid var(--line);padding:12px 14px;border-radius:12px;color:var(--text);box-shadow:0 5px 25px #0005}.status-banner:empty{display:none}details{border:1px solid var(--line);border-radius:12px;padding:13px;margin-top:14px}summary{cursor:pointer;font-weight:650}details[open] summary{margin-bottom:12px}ul{margin:10px 0;padding-left:20px;color:var(--muted)}#commands-list,#channels-list,#command-channels{list-style:none;padding:0;display:grid;gap:7px}#commands-list li,#channels-list li,#command-channels li{background:#120c1b;border:1px solid var(--line);border-radius:10px;padding:10px}#commands-list li:has(button){padding:0}#commands-list button{width:100%;text-align:left;background:#120c1b;border:0;font-weight:500}#commands-list button[aria-pressed=true]{outline:2px solid var(--accent);color:var(--accent)}.inventory{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.notice{font-size:13px;color:var(--muted)}[hidden]{display:none!important}button{touch-action:manipulation}
-@media(max-width:720px){.layout,.inventory{grid-template-columns:1fr}section,.panel{padding:16px;border-radius:14px}header{padding-top:24px}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}nav a{text-align:center;white-space:nowrap}.actions button{flex:1 1 125px;white-space:normal;overflow-wrap:normal}.actions:has(#commands-refresh) button,.actions:has(#channels-refresh) button{flex:1 1 88px;padding-inline:7px}input:not([type=checkbox]),select{font-size:16px}}
+.device-code-row{display:flex;gap:8px;align-items:stretch;margin-top:12px}.device-code-row .state{flex:1;margin:0;text-align:center;font-size:clamp(18px,4vw,26px);letter-spacing:.12em;user-select:all}.epic-connect{display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 14px;border-radius:10px;text-decoration:none;font-weight:750;margin-top:10px}.epic-connect:hover{background:#edc5ff}.device-code-row button{white-space:nowrap} @media(max-width:720px){.layout,.inventory{grid-template-columns:1fr}section,.panel{padding:16px;border-radius:14px}header{padding-top:24px}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}nav a{text-align:center;white-space:nowrap}.actions button{flex:1 1 125px;white-space:normal;overflow-wrap:normal}.actions:has(#commands-refresh) button,.actions:has(#channels-refresh) button{flex:1 1 88px;padding-inline:7px}input:not([type=checkbox]),select{font-size:16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style><body><header><div class="eyebrow">RLAPI / Owner access</div><h1>Nightbot administration</h1><nav aria-label="Administration"><a href="#account">Account</a><a href="#service">Service</a><a href="#inventory">Commands</a><a href="#channel-panel">Channels</a></nav></header><main><div class="layout">
-<section id="account"><h2>Dedicated Epic account</h2><p id="egs-status" class="state" role="status">Checking authorization…</p><p id="egs-note" class="state-note"></p><div class="actions"><button id="egs-test" type="button">Test connection</button><button id="egs-refresh" type="button">Refresh status</button><button id="egs-disconnect" type="button">Disconnect</button></div><details id="egs-link-panel"><summary>Link or change Epic account</summary>
-<p>Use the same Epic device-code login as the main API. Sign in with the dedicated account, not your main account.</p>
-<div class="actions"><button id="egs-device-start" class="primary" type="button">Generate Epic code</button><button id="egs-device-cancel" type="button" hidden>Cancel login</button></div>
-<div id="egs-device-panel" hidden><p class="state" id="egs-device-code" aria-live="polite"></p><div class="actions"><button id="egs-device-copy" type="button">Copy code</button><a id="egs-device-open" target="_blank" rel="noopener noreferrer">Open Epic Games Connect</a></div><p id="egs-device-note" class="state-note">Waiting for Epic authorization…</p></div>
-<details id="egs-legacy"><summary>Alternative authorization method</summary>
-<p>Epic may automatically select the account already signed in to your browser.</p>
-<p><a href="https://www.epicgames.com/id/logout" target="_blank" rel="noopener noreferrer">1. Sign out of Epic to switch accounts</a><br>
-<a href="https://www.epicgames.com/id/login" target="_blank" rel="noopener noreferrer">2. Sign in with your dedicated Nightbot account</a><br>
-<a id="egs-link" target="_blank" rel="noopener noreferrer">3. Open Epic authorization</a></p>
-<p>If you are already signed in to the correct account, skip steps 1 and 2. Verify your Epic account before copying the one-time code. Do not use your primary website account. You can also use a private browser session.</p>
-<form id="egs"><label>One-time authorization code <input id="egs-code" autocomplete="off" required></label>
-<button id="egs-review">Review account</button></form></details>
+<section id="account"><h2>Epic account</h2><p id="egs-status" class="state" role="status">Checking authorization…</p><p id="egs-note" class="state-note"></p><div class="actions"><button id="egs-test" type="button">Test connection</button><button id="egs-refresh" type="button">Refresh status</button><button id="egs-disconnect" type="button">Disconnect</button></div><details id="egs-link-panel"><summary>Link or change Epic account</summary>
+<p>Choose any Epic account. Use your main API account directly, or generate a code to link another account.</p>
+<div class="actions"><button id="egs-use-primary" class="primary" type="button" hidden>Use main API account</button><button id="egs-device-start" type="button">Generate Epic code</button><button id="egs-device-cancel" type="button" hidden>Cancel login</button></div>
+<div id="egs-device-panel" hidden><div class="device-code-row"><p class="state" id="egs-device-code" aria-live="polite"></p><button id="egs-device-copy" type="button">Copy code</button></div><a id="egs-device-open" class="primary epic-connect" target="_blank" rel="noopener noreferrer">Open Epic Games Connect ↗</a><p id="egs-device-note" class="state-note" role="status">Waiting for Epic authorization…</p></div>
 <div id="egs-confirmation" hidden><p id="egs-preview"></p>
-<p>Confirm only if this is your dedicated Nightbot account. This replaces the currently linked Nightbot account.</p>
+<p>Confirm the account you want Nightbot to use. This replaces the currently linked Nightbot account.</p>
 <button id="egs-confirm" type="button">Confirm and link</button> <button id="egs-cancel" type="button">Cancel</button></div>
 </details></section>
 <section id="service"><h2>Service availability</h2><p id="service-state" class="state" role="status">Loading switches…</p><form id="controls"><fieldset disabled><legend>Switches</legend>
@@ -171,19 +163,15 @@ async function request(path, payload) {
 let egsNonce='', egsBusy=false, egsPending=false, egsLocked=true, egsLinked=false, egsRefreshTimer;
 let egsDeviceActive=false,egsDeviceTimer,egsDeviceNonce='';
 const deviceStart=document.querySelector('#egs-device-start'),deviceCancel=document.querySelector('#egs-device-cancel'),devicePanel=document.querySelector('#egs-device-panel'),deviceCode=document.querySelector('#egs-device-code'),deviceOpen=document.querySelector('#egs-device-open'),deviceNote=document.querySelector('#egs-device-note');
-const egsForm=document.querySelector('#egs'), egsCode=document.querySelector('#egs-code');
-const egsReview=document.querySelector('#egs-review'), egsConfirm=document.querySelector('#egs-confirm');
+const usePrimary=document.querySelector('#egs-use-primary'), egsConfirm=document.querySelector('#egs-confirm');
 const egsCancel=document.querySelector('#egs-cancel'), egsDisconnect=document.querySelector('#egs-disconnect');
 const egsConfirmation=document.querySelector('#egs-confirmation'), egsPreview=document.querySelector('#egs-preview');
 function updateEgsControls(){
- egsForm.hidden=egsPending||egsDeviceActive;
+ usePrimary.disabled=egsBusy||egsLocked||egsPending||egsDeviceActive;
  deviceStart.disabled=egsBusy||egsLocked||egsPending||egsDeviceActive;
  deviceCancel.hidden=!egsDeviceActive;
  deviceCancel.disabled=egsBusy;
- document.querySelector('#egs-legacy').hidden=egsDeviceActive||egsPending;
  egsConfirmation.hidden=!egsPending;
- egsReview.disabled=egsBusy||egsLocked;
- egsCode.disabled=egsBusy||egsLocked;
  egsConfirm.disabled=egsBusy;
  egsCancel.disabled=egsBusy;
  egsDisconnect.disabled=egsBusy||egsPending||egsDeviceActive||egsLocked||!egsLinked;
@@ -199,8 +187,8 @@ async function loadEgs(){
  const labels={linked:'Account linked',connected:'Session connected',unlinked:'No account linked',reauthorization_required:'Epic authorization expired — link again',lease_busy:'Session busy — retry shortly',recovering:'Recovering automatically',recovery_required:'Recovery required — session lock retained'};
  state.textContent=labels[data.status]||'Unknown state';
  state.dataset.tone=egsLocked||data.status==='reauthorization_required'?'warn':egsLinked?'good':'';
- note.textContent=data.status==='reauthorization_required'?'Epic rejected the saved credential. A new authorization is required.':data.status==='recovering'?'Saved credentials are retained. Nightbot can retry after '+(data.store?.retry_after_seconds||0)+' seconds; no account relink needed unless Epic rejects the credential.':data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'The session is reconnecting or in use. Retry in '+data.store.retry_after_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id+' · '+(data.credential_type==='device'?'Persistent device auth':data.credential_type==='eos_refresh'?'Epic Connect refresh':'Refresh token'):(egsLinked?'Saved credentials ready. The session opens on demand.':'Link a separate Epic account to start.');
- document.querySelector('#egs-link').href=data.authorization_url;
+ note.textContent=data.status==='reauthorization_required'?'Epic rejected the saved credential. A new authorization is required.':data.status==='recovering'?'Saved credentials are retained. Nightbot can retry after '+(data.store?.retry_after_seconds||0)+' seconds; no account relink needed unless Epic rejects the credential.':data.status==='recovery_required'?'The previous PsyNet session ended without confirmed logout. Saved credentials are retained. Keep public service disabled; an operator must verify the old session ended before clearing the lock (generation '+data.store.fence+').':data.status==='lease_busy'?'The session is reconnecting or in use. Retry in '+data.store.retry_after_seconds+' seconds.':data.account_id?'Account ID: '+data.account_id+' · '+(data.credential_type==='primary'?'Shared main API session':data.credential_type==='device'?'Persistent device auth':data.credential_type==='eos_refresh'?'Epic Connect refresh':'Refresh token'):(egsLinked?'Saved credentials ready. The session opens on demand.':'Choose the main API account or link another Epic account.');
+ usePrimary.hidden=data.can_use_primary!==true;
  clearTimeout(egsRefreshTimer);
  if(data.status==='recovering'||data.status==='lease_busy'){
   const seconds=data.store?.retry_after_seconds||data.store?.remaining_seconds||1;
@@ -213,21 +201,21 @@ function refreshEgs(){egsBusy=true;egsLocked=true;updateEgsControls();return loa
 refreshEgs();
 document.querySelector('#egs-refresh').onclick=refreshEgs;
 function closeDeviceUI(){
- clearTimeout(egsDeviceTimer);egsDeviceActive=false;egsDeviceNonce='';devicePanel.hidden=true;deviceCode.textContent='';deviceOpen.removeAttribute('href');updateEgsControls();
+ clearTimeout(egsDeviceTimer);egsDeviceActive=false;egsDeviceNonce='';devicePanel.hidden=true;deviceCode.textContent='';deviceNote.textContent='';deviceOpen.removeAttribute('href');updateEgsControls();
 }
 function deviceState(data){
  if(data.status==='awaiting_authorization'){
   egsDeviceActive=true;egsDeviceNonce=data.nonce;devicePanel.hidden=false;
   deviceCode.textContent=data.user_code;deviceOpen.href=data.verification_url;
-  deviceNote.textContent='Enter this code on Epic Games. Waiting for authorization…';
+  if(!deviceNote.textContent.startsWith('Code copied'))deviceNote.textContent='Enter this code on Epic Games. Waiting for authorization…';
   clearTimeout(egsDeviceTimer);egsDeviceTimer=setTimeout(pollDevice,3000);updateEgsControls();return;
  }
  closeDeviceUI();
  if(data.status==='confirmation_required'){
   egsNonce=data.nonce;egsPending=true;egsPreview.textContent='Epic Account ID: '+data.account_id;
-  status.textContent='Epic authorized. Confirm this is your dedicated account.';updateEgsControls();return;
+  status.textContent=data.shared_primary?'Main API account verified. Nightbot will reuse the existing session.':'Epic authorized. Confirm the selected account.';updateEgsControls();return;
  }
- status.textContent=data.error==='account_mismatch'?'Wrong Epic account. Use your dedicated Nightbot account.':'Device login ended. Generate a fresh code and try again.';
+ status.textContent=data.error==='account_mismatch'?'Main account changed during login. Generate a new code.':'Device login ended. Generate a fresh code and try again.';
  refreshEgs();
 }
 async function pollDevice(){
@@ -253,21 +241,14 @@ deviceCancel.onclick=async()=>{
 };
 document.querySelector('#egs-device-copy').onclick=async()=>{
  try{await navigator.clipboard.writeText(deviceCode.textContent);deviceNote.textContent='Code copied. Open Epic Games and enter it.';}
- catch{deviceNote.textContent='Copy the displayed code manually.';}
+ catch{const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(deviceCode);selection.removeAllRanges();selection.addRange(range);deviceNote.textContent='Code selected. Copy it using your device.';}
 };
 async function submitEgs(action,code=''){
  if(egsBusy)return;
  egsBusy=true;updateEgsControls();
  try{
-  if(action==='preview'||action==='disconnect'||action==='test'){await loadEgs();if(egsLocked)throw Error('Session unavailable. See account status.');}
+  if(action==='use_primary'||action==='disconnect'||action==='test'){await loadEgs();if(egsLocked)throw Error('Session unavailable. See account status.');}
   const data=await request('/auth/nightbot/egs',{nonce:egsNonce,action,code});
-  if(action==='preview'){
-   egsNonce=data.nonce;
-   egsPending=true;
-   egsPreview.textContent='Epic account: '+(data.display_name||'Display name unavailable')+' — Account ID: '+data.account_id;
-   status.textContent='Account verified. Confirm within two minutes or cancel.';
-   return;
-  }
   if(action==='test'){
    status.textContent='Verified competitive playlists: '+data.verified_playlists+'/3'+(data.verified_playlists<3?' (partial evidence)':'')+' · Session ready; reused until idle.';
    await loadEgs();
@@ -275,22 +256,22 @@ async function submitEgs(action,code=''){
   }
   egsPending=false;
   egsPreview.textContent='';
-  status.textContent=action==='cancel'?'Cancelled. Existing account unchanged.':action==='confirm'?'Account linked.':'Account disconnected.';
+  status.textContent=action==='cancel'?'Cancelled. Existing account unchanged.':(action==='confirm'||action==='use_primary')?'Account linked.':'Account disconnected.';
   await loadEgs();
  }catch(error){
   egsPending=false;
   egsPreview.textContent='';
-  status.textContent=error.message.startsWith('Account conflict')?'Account conflict: choose an Epic account distinct from the primary website account.':error.message;
+  status.textContent=error.message;
   await loadEgs().catch(()=>{});
  }finally{
-  egsCode.value='';egsBusy=false;updateEgsControls();
+  egsBusy=false;updateEgsControls();
  }
 }
-egsForm.onsubmit=event=>{event.preventDefault();submitEgs('preview',egsCode.value.trim());};
+usePrimary.onclick=()=>{if(window.confirm('Use your existing main API account for Nightbot?'))submitEgs('use_primary');};
 document.querySelector('#egs-test').onclick=()=>submitEgs('test');
 egsConfirm.onclick=()=>submitEgs('confirm');
 egsCancel.onclick=()=>submitEgs('cancel');
-egsDisconnect.onclick=()=>{if(window.confirm('Disconnect the dedicated Nightbot Epic account?'))submitEgs('disconnect');};
+egsDisconnect.onclick=()=>{if(window.confirm('Disconnect Nightbot? Your main API account remains connected.'))submitEgs('disconnect');};
 function renderService(data){const node=document.querySelector('#service-state');node.textContent=data.emergency?'Emergency shutdown active':data.public||data.personal||data.generator?'Service features enabled':'Service paused';node.dataset.tone=data.emergency?'warn':data.public||data.personal?'good':'';}
 request('/auth/nightbot').then(data=>{
  renderService(data);
