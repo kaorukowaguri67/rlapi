@@ -56,7 +56,13 @@ def valid_report(report, now):
 def receipt_error_class(error):
     """Classify without inspecting the response body or leaking headers."""
     content_type = error.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-    return "worker-json" if content_type == "application/json" else "non-json-edge-or-proxy"
+    # JSON alone cannot identify the source. These markers are diagnostic
+    # only and never affect authentication, retry policy or success.
+    if error.headers.get("cf-mitigated") == "challenge":
+        return "challenge-marked"
+    if error.headers.get("X-RLAPI-Receipt") == "v1":
+        return "receipt-route-marked"
+    return "unmarked-json" if content_type == "application/json" else "unmarked-other"
 
 
 def check(name, test):
