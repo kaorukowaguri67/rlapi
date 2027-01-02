@@ -121,3 +121,22 @@ func TestNightbotSharedAccountNeverOwnsPrimaryConnection(t *testing.T) {
 		t.Fatal("shared account selection lost on drain")
 	}
 }
+
+func TestKnownEpicNameRequiresFreshExactUnambiguousProfile(t *testing.T) {
+	session, tracked := strings.Repeat("1", 32), strings.Repeat("2", 32)
+	ids := knownEpicCandidates(session, "Epic|"+tracked+"|0")
+	if len(ids) != 2 || len(knownEpicCandidates(session, "Epic|"+session+"|0")) != 1 {
+		t.Fatal("candidate set was not bounded and deduplicated")
+	}
+	profiles := map[string]string{strings.ToLower(string(ids[0])): "Session", strings.ToLower(string(ids[1])): "Tracked"}
+	if id, name, ok := verifiedKnownEpicName("tracked", ids, profiles); !ok || id != tracked || name != "Tracked" {
+		t.Fatal("exact live profile was not verified")
+	}
+	if _, _, ok := verifiedKnownEpicName("unknown", ids, profiles); ok {
+		t.Fatal("unknown name was accepted")
+	}
+	profiles[strings.ToLower(string(ids[0]))] = "Tracked"
+	if _, _, ok := verifiedKnownEpicName("tracked", ids, profiles); ok {
+		t.Fatal("ambiguous name was accepted")
+	}
+}

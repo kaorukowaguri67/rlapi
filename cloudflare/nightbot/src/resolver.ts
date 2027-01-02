@@ -29,6 +29,10 @@ export async function resolvePlayer(input:IdentityInput, endpoint?:string, key?:
   const response=await fetch(u.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body});
   if(response.status===404||response.status===422) throw new ResolverRejected('Player not verified');
   if(response.status===429) throw new ResolverBusy('Player verification busy');
+  if(response.status===503&&input.kind==='epic_name'){
+   const message=(await readBoundedProviderBody(response)).trim();
+   if(message==='Epic display-name directory unavailable; use Epic Account ID')throw new ResolverUnavailable(message);
+  }
   if(response.status!==200) throw new ResolverUnavailable('Identity verification temporarily unavailable');
   const raw=await readBoundedProviderBody(response);
   return validateResolved(input,JSON.parse(raw));
