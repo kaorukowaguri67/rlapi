@@ -1,0 +1,19 @@
+name: Artifact structure survey tests
+on:
+  pull_request:
+    paths:
+      - 'tools/artifact_structure_survey.py'
+      - 'tools/test_artifact_structure_survey.py'
+      - '.github/workflows/artifact-structure-survey.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  survey-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_artifact_structure_survey.py
