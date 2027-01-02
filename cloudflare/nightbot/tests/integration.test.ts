@@ -191,3 +191,28 @@ test('support email is optional but a malformed configured address fails closed'
   assert.equal((await (await call('api/capabilities')).json()).creation_enabled,false);
  }finally{sql.close();}
 });
+
+test('player verification calls the real adapter without creating a command and is bounded',async t=>{
+ const {sql,db}=setup();
+ const env={NIGHTBOT_ENABLED:'true',NIGHTBOT_DB:db,ENABLE_CREATION:'true',COMMAND_SERVING_ENABLED:'false',
+ IDENTITY_RESOLVER_URL:'https://identity.invalid',IDENTITY_RESOLVER_KEY:'i'.repeat(32),
+ STATS_SERVICE_URL:config.url,STATS_SERVICE_KEY:config.key,ADMIN_API_KEY:'a'.repeat(32)};
+ let calls=0,providerStatus=200;
+ t.mock.method(globalThis,'fetch',async (url,options)=>{
+  calls++;assert.equal(url,'https://identity.invalid/');assert.equal(JSON.parse(options.body).kind,'epic_name');
+  return providerStatus===200?Response.json({verified:true,platform:'epic',name:'Example',id}):new Response(null,{status:providerStatus});
+ });
+ const verify=(player='Example')=>worker.fetch(new Request('https://example.org/nightbot/api/identity/verify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({player})}),env);
+ const valid=await verify();assert.equal(valid.status,200);assert.deepEqual(await valid.json(),{verified:true,player:{platform:'epic',id,name:'Example'}});
+ assert.equal(sql.prepare('SELECT count(*) AS n FROM commands').get().n,0);
+ assert.equal((await verify('')).status,400);assert.equal(calls,1);
+ providerStatus=404;assert.equal((await verify()).status,422);
+ providerStatus=429;assert.equal((await verify()).status,429);
+ providerStatus=503;assert.equal((await verify()).status,503);
+ providerStatus=200;assert.equal((await verify()).status,200);assert.equal((await verify()).status,200);
+ assert.equal((await verify()).status,429);assert.equal(calls,6);
+ assert.equal(sql.prepare('SELECT count(*) AS n FROM stats_upstream_slots').get().n,0);
+ sql.exec("INSERT INTO nightbot_controls(generator,personal,public,emergency,changed_at) VALUES(1,1,1,1,1)");
+ assert.equal((await verify()).status,503);assert.equal(calls,6);
+ sql.close();
+});

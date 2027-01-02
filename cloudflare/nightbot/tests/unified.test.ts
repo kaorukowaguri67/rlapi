@@ -6,7 +6,7 @@ import worker from '../../worker.js';
 import {signedHeaders} from '../signing.js';
 
 const h=n=>n.repeat(64);
-test('one DB preserves primary state, Nightbot routing, signature isolation and fenced recovery',async()=>{
+test('one DB preserves primary state, Nightbot routing, signature isolation and fenced recovery',async t=>{
  const sql=new DatabaseSync(':memory:');
  const migrations=new URL('../../migrations/',import.meta.url);
  for(const f of readdirSync(migrations).sort())sql.exec(readFileSync(new URL(f,migrations),'utf8'));
@@ -26,6 +26,18 @@ test('one DB preserves primary state, Nightbot routing, signature isolation and 
   const generator=await call('/nightbot/','GET',{},undefined,{NIGHTBOT_ENABLE_CREATION:'true'});
   assert.equal(generator.status,200);
   assert.match(await generator.text(),/data-theme="kaoruko"/);
+  let called=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+   called++;
+   assert.equal(url,'https://backend.example/internal/nightbot/identity');
+   assert.ok(new Headers(options.headers).get('X-RL-Signature'));
+   assert.equal(new Headers(options.headers).get('Authorization'),null);
+   assert.deepEqual(JSON.parse(options.body),{kind:'epic_name',value:'Example'});
+   return Response.json({verified:true,platform:'epic',id:'c'.repeat(32),name:'Example'});
+  });
+  const checked=await call('/nightbot/api/identity/verify','POST',{'Content-Type':'application/json'},JSON.stringify({player:'Example'}),{NIGHTBOT_ENABLE_CREATION:'true'});
+  assert.equal(checked.status,200);assert.equal((await checked.json()).player.name,'Example');assert.equal(called,1);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM commands').get().n,0);
   const noncePath='/internal/adapter-nonce', body=JSON.stringify({nonce:'1'.repeat(32),time:Math.floor(Date.now()/1000)});
   const signed=key=>signedHeaders('POST',new URL('https://worker.example'+noncePath),key,body);
   assert.equal((await call(noncePath,'POST',await signed(h('a')),body)).status,401);

@@ -17,7 +17,7 @@ const authRoutes = new Map([
 const publicRoutes = new Map([
   ["/nightbot", ["GET"]], ["/nightbot/", ["GET"]],
   ["/nightbot/health", ["GET"]], ["/nightbot/api/capabilities", ["GET"]],
-  ["/nightbot/api/identity/parse", ["POST"]], ["/nightbot/api/commands", ["POST"]]
+  ["/nightbot/api/identity/parse", ["POST"]], ["/nightbot/api/identity/verify", ["POST"]], ["/nightbot/api/commands", ["POST"]]
 ]);
 
 async function claimAdapterNonce(request, db) {

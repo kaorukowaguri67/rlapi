@@ -4,6 +4,7 @@ import type {IdentityInput} from './identity.ts';
 export type VerifiedPlayer={platform:'epic'|'steam';id:string;name:string};
 export class ResolverUnavailable extends Error {}
 export class ResolverRejected extends Error {}
+export class ResolverBusy extends Error {}
 const epic=/^[a-f0-9]{32}$/i,steam=/^7656119[0-9]{10}$/;
 export function validateResolved(input:IdentityInput, data:unknown):VerifiedPlayer {
  if(!data||typeof data!=='object') throw new ResolverRejected('Invalid resolver response');
@@ -26,9 +27,11 @@ export async function resolvePlayer(input:IdentityInput, endpoint?:string, key?:
   const body=JSON.stringify(input);
   const headers=signed?await signedHeaders('POST',u,key,body):{'authorization':'Bearer '+key,'content-type':'application/json'};
   const response=await fetch(u.toString(),{method:'POST',redirect:'manual',signal:ctrl.signal,headers,body});
+  if(response.status===404||response.status===422) throw new ResolverRejected('Player not verified');
+  if(response.status===429) throw new ResolverBusy('Player verification busy');
   if(response.status!==200) throw new ResolverUnavailable('Identity verification temporarily unavailable');
   const raw=await readBoundedProviderBody(response);
   return validateResolved(input,JSON.parse(raw));
- }catch(e){if(e instanceof ResolverRejected||e instanceof ResolverUnavailable)throw e;throw new ResolverUnavailable('Identity verification temporarily unavailable');}
+ }catch(e){if(e instanceof ResolverRejected||e instanceof ResolverUnavailable||e instanceof ResolverBusy)throw e;throw new ResolverUnavailable('Identity verification temporarily unavailable');}
  finally{clearTimeout(timer);}
 }

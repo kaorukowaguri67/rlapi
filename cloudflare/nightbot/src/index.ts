@@ -1,6 +1,6 @@
 import {parseIdentity,IdentityInputError} from './identity.ts';
 import generatorHTML from './generator.ts';
-import {resolvePlayer,ResolverUnavailable,ResolverRejected} from './resolver.ts';
+import {resolvePlayer,ResolverUnavailable,ResolverRejected,ResolverBusy} from './resolver.ts';
 import {admitUpstreamBudget,acquireUpstreamSlot,releaseUpstreamSlot,getStats,StatsUnavailable} from './stats.ts';
 import {normalizeReportedChannel} from './channel.ts';
 interface Env { SIGNED_ADAPTERS?:string; NIGHTBOT_SUPPORT_EMAIL?:string; NIGHTBOT_DB: D1Database; IDENTITY_RESOLVER_URL?:string; IDENTITY_RESOLVER_KEY?:string; ENABLE_CREATION?:string; COMMAND_SERVING_ENABLED?:string; STATS_SERVICE_URL?:string; STATS_SERVICE_KEY?:string; STATS_TTL_SECONDS?:string; NIGHTBOT_DAILY_UPSTREAM_BUDGET?:string; NIGHTBOT_DAILY_COMMAND_BUDGET?:string; ADMIN_API_KEY?:string; PUBLIC_COMMAND_ORIGIN?:string; }
@@ -65,7 +65,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    const result=await db.prepare("UPDATE commands SET owner_token=? WHERE token_hash=? AND state!='revoked'").bind(+owner,token_hash).run();
    return result.meta.changes?json({updated:true}):json({error:'Command unavailable'},404);
   }
-  const generatorRoute=['/','/api/identity/parse','/api/commands','/api/capabilities'].includes(path);
+  const generatorRoute=['/','/api/identity/parse','/api/identity/verify','/api/commands','/api/capabilities'].includes(path);
   const switches=generatorRoute&&configured?await controls():null;
   const generatorEnabled=!!switches&&!switches.emergency&&!!switches.generator&&env.ENABLE_CREATION==='true';
   if(generatorRoute&&!generatorEnabled&&path!=='/api/capabilities')return json({error:'Generator disabled'},503);
@@ -73,6 +73,31 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
   if(path==='/api/identity/parse' && request.method==='POST') {
    try { const data=await body(request); return json({input:parseIdentity(data.player),verified:false,creation_enabled:false}); }
    catch(e) { if(e instanceof IdentityInputError) return json({error:e.message},400); throw e; }
+  }
+  if(path==='/api/identity/verify' && request.method==='POST') {
+   const data=await body(request);
+   let input;
+   try { input=parseIdentity(data.player); } catch(e) { if(e instanceof IdentityInputError) return json({error:e.message},400); throw e; }
+   if(input.kind==='steam_vanity')return json({error:'Use a SteamID64 profile link.'},400);
+   // A verification is a real upstream operation, not a format check. It
+   // uses the same signed adapter, shared quota and slot as command creation.
+   const ip=await sha(request.headers.get('cf-connecting-ip')||'unknown');
+   const shortRetry=await limit(db,'verify:'+ip+':10m',600,6);
+   const dailyRetry=await limit(db,'verify:'+ip+':day',86400,20);
+   const retry=Math.max(shortRetry,dailyRetry);
+   if(retry)return json({error:'Verification limit reached. Try again later.'},429,{'retry-after':String(retry)});
+   const owner=crypto.randomUUID(),slot=await acquireUpstreamSlot(db,owner,time());
+   if(slot===null)return json({error:'Verification is busy. Try again shortly.'},429,{'retry-after':'2'});
+   try{
+    if(!await admitUpstreamBudget(db,time(),20,input.kind==='epic_name'?2:1,dailyBudget))return json({error:'Verification capacity reached. Try again shortly.'},429,{'retry-after':'60'});
+    const player=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY,env.SIGNED_ADAPTERS==="true");
+    return json({verified:true,player});
+   }catch(e){
+    if(e instanceof ResolverRejected)return json({error:'Rocket League player not verified. Check the Epic name or account ID.'},422);
+    if(e instanceof ResolverBusy)return json({error:'Game service is busy. Try again shortly.'},429,{'retry-after':'2'});
+    if(e instanceof ResolverUnavailable)return json({error:'Live player verification temporarily unavailable. Try again shortly.'},503);
+    throw e;
+   }finally{await releaseUpstreamSlot(db,slot,owner);}
   }
   if(path==='/health' && request.method==='GET') return json({service:'rl-nightbot',status:configured?'configured':'disabled',stats_adapter:env.STATS_SERVICE_URL&&env.STATS_SERVICE_KEY?'configured':'unconfigured',serving:configured&&env.COMMAND_SERVING_ENABLED==='true'?'enabled':'disabled',creation:configured&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY?'configured':'disabled'});
   if(path==='/api/capabilities' && request.method==='GET') return json({support,creation_enabled:generatorEnabled&&env.ENABLE_CREATION==='true'&&env.COMMAND_SERVING_ENABLED==='true'&&!!env.IDENTITY_RESOLVER_KEY&&!!env.IDENTITY_RESOLVER_URL&&!!env.STATS_SERVICE_URL&&!!env.STATS_SERVICE_KEY,identity:'trusted_rlapi_adapter',stats:'isolated_rlapi_adapter',live_verified:false});
@@ -111,7 +136,7 @@ export default { async fetch(request:Request,env:Env,ctx?:ExecutionContext):Prom
    try {
     if(!await admitUpstreamBudget(env.NIGHTBOT_DB,time(),20,input.kind==='epic_name'?2:1,dailyBudget))return json({error:'Busy'},429);
    try { verified=await resolvePlayer(input,env.IDENTITY_RESOLVER_URL,env.IDENTITY_RESOLVER_KEY,env.SIGNED_ADAPTERS==="true"); }
-   catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
+   catch(e) { if(e instanceof ResolverRejected) return json({error:'Unable to verify that player identity.'},422); if(e instanceof ResolverBusy) return json({error:'Game service is busy. Try again shortly.'},429,{'retry-after':'2'}); if(e instanceof ResolverUnavailable) return json({error:'Player verification is temporarily unavailable.'},503); throw e; }
    } finally {await releaseUpstreamSlot(env.NIGHTBOT_DB,slot,owner);}
    const publicToken=secret(),tokenHash=await sha(publicToken),unusedLegacyManagerHash=await sha(secret());
    const inserted=await env.NIGHTBOT_DB.prepare(`INSERT OR IGNORE INTO commands(token_hash,manager_hash,player_platform,player_id,player_name,template,state,created_at)

@@ -16,7 +16,7 @@ const server=createServer((req,res)=>{
   if(req.url==="/nightbot/"){res.setHeader("Content-Type","text/html");return res.end(html)}
   res.setHeader("Content-Type","application/json");
   if(req.url==="/nightbot/api/capabilities")return res.end(JSON.stringify({creation_enabled:creation}));
-  if(req.url==="/nightbot/api/identity/parse")return res.end(JSON.stringify({input:{kind:"epic_name"}}));
+  if(req.url==="/nightbot/api/identity/verify")return res.end(JSON.stringify({verified:true,player:{name:"Test Player",platform:"epic",id:"a".repeat(32)}}));
   if(req.url==="/nightbot/api/commands")return res.end(JSON.stringify({command:"$(urlfetch https://example.test/nightbot/c/example)"}));
   res.writeHead(404);res.end("{}");
 });
@@ -44,8 +44,8 @@ try{
     assert.equal(await page.locator("#message").inputValue(),"{player} | {2v2_mmr}");
     assert.equal(await page.locator("#player").inputValue(),"Test Player");
    }
-   await page.getByRole("button",{name:"Check input"}).click();
-   await page.getByText("Recognized epic name").waitFor();
+   await page.getByRole("button",{name:"Verify player"}).click();
+   await page.getByText("Verified player: Test Player (epic)").waitFor();
    await page.getByRole("button",{name:"Generate Nightbot command"}).click();
    await page.getByLabel("Generated Nightbot command").waitFor();
    await page.reload();await checkTheme("purple");
