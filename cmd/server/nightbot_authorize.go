@@ -64,7 +64,10 @@ func (s *nightbotAuthorizationState) reset(nonce string) {
 	s.Lock()
 	defer s.Unlock()
 	s.generation++
-	if s.device != nil { s.device.cancel(); s.device = nil }
+	if s.device != nil {
+		s.device.cancel()
+		s.device = nil
+	}
 	s.pending = nil
 	s.nonce = nonce
 	s.expires = time.Now().Add(5 * time.Minute)
@@ -81,7 +84,10 @@ func (s *nightbotAuthorizationState) consume(nonce, action string) (uint64, *nig
 		return 0, nil, false
 	}
 	s.generation++
-	if s.device != nil { s.device.cancel(); s.device = nil }
+	if s.device != nil {
+		s.device.cancel()
+		s.device = nil
+	}
 	pending := s.pending
 	s.pending = nil
 	s.nonce = ""
@@ -198,10 +204,10 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet {
-            if r.URL.Query().Get("device") == "1" {
-                json.NewEncoder(w).Encode(nightbotAuthorization.deviceSnapshot())
-                return
-            }
+			if r.URL.Query().Get("device") == "1" {
+				json.NewEncoder(w).Encode(nightbotAuthorization.deviceSnapshot())
+				return
+			}
 			value, err := newNightbotNonce()
 			if err != nil {
 				http.Error(w, "Unavailable", 503)
@@ -294,8 +300,12 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			if device != nil {
 				data["account_id"] = device.AccountID
 				data["credential_type"] = "device"
-				if device.RefreshToken != "" { data["credential_type"] = "refresh" }
-                if device.EOSRefreshToken != "" { data["credential_type"] = "eos_refresh" }
+				if device.RefreshToken != "" {
+					data["credential_type"] = "refresh"
+				}
+				if device.EOSRefreshToken != "" {
+					data["credential_type"] = "eos_refresh"
+				}
 			}
 			json.NewEncoder(w).Encode(data)
 			return
@@ -341,10 +351,13 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 			return
 		}
 		if input.Action == "device_cancel" {
-            if !nightbotAuthorization.cancelDevice(input.Nonce) { http.Error(w, "Authorization expired", 403); return }
-            json.NewEncoder(w).Encode(map[string]string{"status":"cancelled"})
-            return
-        }
+			if !nightbotAuthorization.cancelDevice(input.Nonce) {
+				http.Error(w, "Authorization expired", 403)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]string{"status": "cancelled"})
+			return
+		}
 		generation, pending, valid := nightbotAuthorization.consume(input.Nonce, input.Action)
 		if !valid || app.stopping.Load() {
 			http.Error(w, "Authorization expired", 403)
@@ -487,10 +500,10 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		var device *rlapi.EpicDeviceAuth
 		egs := rlapi.NewSessionEGS(l.ctx)
 		if pending != nil && pending.eos != nil {
-            if _, err = verifiedNightbotEOS(pending.eos, pending.eos.AccountID, primary); err == nil {
-                device = &rlapi.EpicDeviceAuth{AccountID: pending.eos.AccountID, EOSRefreshToken: pending.eos.RefreshToken}
-            }
-        } else if token.RefreshToken != "" {
+			if _, err = verifiedNightbotEOS(pending.eos, pending.eos.AccountID, primary); err == nil {
+				device = &rlapi.EpicDeviceAuth{AccountID: pending.eos.AccountID, EOSRefreshToken: pending.eos.RefreshToken}
+			}
+		} else if token.RefreshToken != "" {
 			if token.ExpiresAt == "" && token.ExpiresIn > 0 {
 				token.ExpiresAt = time.Now().Add(time.Duration(token.ExpiresIn) * time.Second).Format(time.RFC3339)
 			}
@@ -532,8 +545,12 @@ func registerNightbotAuthorization(mux *http.ServeMux, app *App) {
 		bot.retry = time.Time{}
 		bot.credentialAccount = device.AccountID
 		bot.credentialType = "device"
-		if device.RefreshToken != "" { bot.credentialType = "refresh" }
-        if device.EOSRefreshToken != "" { bot.credentialType = "eos_refresh" }
+		if device.RefreshToken != "" {
+			bot.credentialType = "refresh"
+		}
+		if device.EOSRefreshToken != "" {
+			bot.credentialType = "eos_refresh"
+		}
 		json.NewEncoder(w).Encode(map[string]string{"status": "linked"})
 	})
 	mux.HandleFunc("GET /auth/nightbot/egs", handler)

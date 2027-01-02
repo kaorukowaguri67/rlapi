@@ -215,21 +215,23 @@ func (b *nightbotBroker) ready(primary string) bool {
 	var cfg nightbotAccountConfig
 	var token string
 	if device.EOSRefreshToken != "" {
-        b.credentialType = "eos_refresh"
-        var refreshed *rlapi.EOSTokenResponse
-        refreshed, err = egs.RefreshEOSToken(device.EOSRefreshToken)
-        if err != nil {
-            if invalidRefresh(err) { b.reauthRequired = true }
-            err = errors.New(epicBotFailure(err))
-        } else {
-            cfg, err = verifiedNightbotEOS(refreshed, device.AccountID, primary)
-            if err == nil {
-                rotated := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, EOSRefreshToken: refreshed.RefreshToken}
-                err = persistBotCredential(l, rotated)
-                token = refreshed.AccessToken
-            }
-        }
-    } else if device.RefreshToken != "" {
+		b.credentialType = "eos_refresh"
+		var refreshed *rlapi.EOSTokenResponse
+		refreshed, err = egs.RefreshEOSToken(device.EOSRefreshToken)
+		if err != nil {
+			if invalidRefresh(err) {
+				b.reauthRequired = true
+			}
+			err = errors.New(epicBotFailure(err))
+		} else {
+			cfg, err = verifiedNightbotEOS(refreshed, device.AccountID, primary)
+			if err == nil {
+				rotated := &rlapi.EpicDeviceAuth{AccountID: device.AccountID, EOSRefreshToken: refreshed.RefreshToken}
+				err = persistBotCredential(l, rotated)
+				token = refreshed.AccessToken
+			}
+		}
+	} else if device.RefreshToken != "" {
 		var refreshed *rlapi.TokenResponse
 		refreshed, err = egs.AuthenticateWithRefreshToken(device.RefreshToken)
 		if err != nil || refreshed == nil || !strings.EqualFold(refreshed.AccountID, device.AccountID) || refreshed.RefreshToken == "" {

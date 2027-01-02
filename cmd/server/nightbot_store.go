@@ -124,9 +124,13 @@ func (l *botLease) request(method, action string, device *rlapi.EpicDeviceAuth) 
 }
 
 func validStoredNightbotCredential(d rlapi.EpicDeviceAuth) bool {
-	if !nbEpicID.MatchString(d.AccountID) { return false }
- if d.EOSRefreshToken != "" { return len(d.EOSRefreshToken) <= 4096 && d.RefreshToken == "" && d.DeviceID == "" && d.DeviceSecret == "" }
- return (d.RefreshToken != "" && len(d.RefreshToken) <= 4096 && d.DeviceID == "" && d.DeviceSecret == "") || (d.RefreshToken == "" && d.DeviceID != "" && d.DeviceSecret != "")
+	if !nbEpicID.MatchString(d.AccountID) {
+		return false
+	}
+	if d.EOSRefreshToken != "" {
+		return len(d.EOSRefreshToken) <= 4096 && d.RefreshToken == "" && d.DeviceID == "" && d.DeviceSecret == ""
+	}
+	return (d.RefreshToken != "" && len(d.RefreshToken) <= 4096 && d.DeviceID == "" && d.DeviceSecret == "") || (d.RefreshToken == "" && d.DeviceID != "" && d.DeviceSecret != "")
 }
 
 // A diagnostic never reads credentials or acquires a new session slot.
